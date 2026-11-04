@@ -135,7 +135,7 @@ async function journey(page, info, noScript) {
     await shuffle.press('Enter');
     await expect(shuffle).toHaveAttribute('aria-pressed','true');
     await repeat.press('Enter');
-    await expect(repeat).toHaveText('Repeat: all');
+    await expect(repeat).toHaveAccessibleName('Repeat: all');
     await expect(shuffle).toHaveAttribute('aria-pressed','true');
     await player.getByText('Advanced playback', {exact: true}).press('Enter');
     await expect(player.getByLabel('Position in seconds', {exact: true})).toBeVisible();

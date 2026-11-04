@@ -157,7 +157,10 @@ fn render(
             h1{(l.text("music-player-title"))}
         (super::music::workspace_navigation(l,true,"player"))
             img.music-artwork.music-player-artwork src=[selected.and_then(|p|p.image_url.as_deref())] alt=(selected.map_or("",|p|p.title.as_str())) hidden[selected.and_then(|p|p.image_url.as_ref()).is_none()] width="256" height="256";
+            div.music-player-track {
             a.music-player-now href=[selected.map(|p|p.url.as_str())] aria-live="polite"{(selected.map_or_else(||l.text(if queue.entries.is_empty(){"music-player-empty"}else{"music-player-choose-track"}),|p|format!("{} — {}",p.title,p.artist)))}
+            p.music-player-error role="status" data-error=(l.text("music-player-error")) data-playback-error=(l.text("music-playback-failed")) data-autoplay-blocked=(l.text("music-playback-paused")){}
+            }
             @if let Some(output)=&page.output {
                 audio.music-output-audio controls preload="none" aria-label=(output.name) src=[(output.enabled && output.transport=="playing").then(||format!("/music/live/{}",output.mount))] {}
                 p{(l.text("music-stream-window-hint"))}
@@ -170,10 +173,9 @@ fn render(
             p{(l.text("music-player-window-hint"))}p{a href="/music" {(l.text("music-player-browse"))}}
             }
             p{a href="/music/history" {(l.text("music-history-title"))}}
-            p.music-player-error role="status" data-error=(l.text("music-player-error")) data-playback-error=(l.text("music-playback-failed")) data-autoplay-blocked=(l.text("music-playback-paused")){}
             p.music-history-feedback role="status" data-recorded=(l.text("music-history-recorded")){}
         }
-        section.column.music-player data-device=(device) data-revision=(queue.revision) data-current=(queue.current_entry_id.as_deref().unwrap_or_default()) data-position=(queue.position_seconds) data-stream=(selected.map_or("",|p|p.stream_url.as_str())) data-url=(selected.map_or("",|p|p.url.as_str())) data-image=(selected.and_then(|p|p.image_url.as_deref()).unwrap_or_default()) data-title=(selected.map_or_else(||l.text(if queue.entries.is_empty(){"music-player-empty"}else{"music-player-choose-track"}),|p|format!("{} — {}",p.title,p.artist))) {
+        section.column.music-player id="music-player-panel" aria-label=(l.text("music-player-queue")) data-device=(device) data-revision=(queue.revision) data-current=(queue.current_entry_id.as_deref().unwrap_or_default()) data-position=(queue.position_seconds) data-stream=(selected.map_or("",|p|p.stream_url.as_str())) data-url=(selected.map_or("",|p|p.url.as_str())) data-image=(selected.and_then(|p|p.image_url.as_deref()).unwrap_or_default()) data-title=(selected.map_or_else(||l.text(if queue.entries.is_empty(){"music-player-empty"}else{"music-player-choose-track"}),|p|format!("{} — {}",p.title,p.artist))) {
             @if addition.is_some() || collection.is_some(){(device_picker(page,device,l))}
             @if let Some(preview)=&page.podcast_preview{(preview)}
             @if let Some(item)=&addition {
@@ -197,6 +199,10 @@ fn render(
                 @for (action,label) in [("previous","music-player-previous"),("next","music-player-next")] {
                     form.music-player-command method="post" action="/web/music/player" {(hidden(user,queue,action))button type="submit"{(l.text(label))}}
                 }
+            }
+            div.music-queue-heading {
+                h2 tabindex="-1"{(l.text("music-player-queue"))}
+                @if !queue.entries.is_empty(){form.music-player-command method="post" action="/web/music/player"{(hidden(user,queue,"clear"))button.button--quiet type="submit"{(l.text("music-player-clear"))}}}
             }
             div.music-playback-modes {
                 form.music-player-command data-mode="shuffle" method="post" action="/web/music/player" {
@@ -263,7 +269,6 @@ fn queue_contents(user: &WebUser, queue: &Queue) -> Markup {
                     }
                 }
             }}}
-            @if !queue.entries.is_empty(){form.music-player-command method="post" action="/web/music/player"{(hidden(user,queue,"clear"))button type="submit"{(l.text("music-player-clear"))}}}
             }
     }
 }

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Give audio a consistent JavaScript player with labelled playback icons, a seek
+  slider, elapsed time and volume controls; preserve native controls without JavaScript.
+- Keep the music player compact when opening its queue. Show queue options above
+  scrolling panels, keep them inside the viewport, and dismiss the queue when
+  returning to the page. Reconcile stopped playback with the displayed queue state.
+
 - Reorganize Music around discovery, a personal library, live radio and podcasts.
   Move specialist tools into explained Music settings, add browse categories and
   cover grids, and simplify track pages around one persistent player.

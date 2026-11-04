@@ -26,6 +26,7 @@ async function journey(page,info,expanded) {
   await form.locator('summary').press('Enter');
   if(expanded) await dock.locator('[data-music-queue-toggle]').press('Enter');
   await form.locator('[name=file]').focus();
+  if(expanded) await expect(dock.locator('[data-music-queue-toggle]')).toHaveAttribute('aria-expanded','false');
   const positions=[];
   for(let step=0;step<6;step++) {
     await page.keyboard.press('Tab');
@@ -72,4 +73,4 @@ async function journey(page,info,expanded) {
   expect(await page.evaluate(()=>document.documentElement.style.getPropertyValue('--music-dock-clearance'))).toBe('');
 }
 test('keyboard focus stays above the music dock while editing an upload',async({page},info)=>journey(page,info,false));
-test('keyboard focus stays above an expanded music queue while editing an upload',async({page},info)=>journey(page,info,true));
+test('editing an upload dismisses the music queue without hiding playback',async({page},info)=>journey(page,info,true));

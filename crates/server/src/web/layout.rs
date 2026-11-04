@@ -318,7 +318,7 @@ fn render_with_locale(
         // script is blocked, leaving the no-JS fallbacks in force.
         html lang=(locale.tag()) dir=(locale.direction()) class="no-js" {
             (head(title, meta))
-            body data-live-notifications=(live_notifications)
+            body data-audio-labels=(audio_labels(locale)) data-live-notifications=(live_notifications)
                 data-p2p-default=[user.map(|user|user.p2p_enabled)]
                 data-p2p-configured=[user.map(|user|user.p2p_configured)]
                 data-notification-sound=(notification_sound)
@@ -375,12 +375,28 @@ pub fn focused_shell_p2p(
         // script is blocked, leaving the no-JS fallbacks in force.
         html lang=(locale.tag()) dir=(locale.direction()) class="no-js" {
             (head(title, &PageMeta::default()))
-            body data-p2p-default=[p2p] data-p2p-configured=[configured] data-p2p-locked=[locked.then_some("true")] {
+            body data-audio-labels=(audio_labels(locale)) data-p2p-default=[p2p] data-p2p-configured=[configured] data-p2p-locked=[locked.then_some("true")] {
                 (lightbox_labels(locale))
                 main.focused-main { (content) }
             }
         }
     }
+}
+
+/// Shared controls enhance the native audio fallback only after script setup.
+fn audio_labels(locale: Locale) -> String {
+    serde_json::json!({
+        "play": locale.text("video-player-play"),
+        "pause": locale.text("video-player-pause"),
+        "seek": locale.text("video-player-seek"),
+        "mute": locale.text("video-player-mute"),
+        "unmute": locale.text("video-player-unmute"),
+        "volume": locale.text("video-player-volume"),
+        "live": locale.text("audio-player-live"),
+        "loading": locale.text("audio-player-loading"),
+        "error": locale.text("music-playback-failed"),
+    })
+    .to_string()
 }
 
 /// A single navigation entry: an icon plus a label.

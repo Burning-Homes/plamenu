@@ -63,12 +63,7 @@ async function journey(page,info,noScript){
     const preview=page.locator('[data-compose-preview] audio');
     await expect(preview).toHaveCount(1);
     await expect.poll(()=>preview.evaluate(a=>a.readyState)).toBeGreaterThan(0);
-    if(info.project.name.startsWith('webkit')){
-      const box=await preview.boundingBox();
-      // WebKit's loaded desktop player places Play after its 15-second
-      // rewind control; its narrow player uses the compact layout.
-      await preview.click({position:{x:info.project.name==='webkit-desktop'?56:20,y:box.height/2}});
-    }else await preview.press('Space');
+    await playNativeAudio(preview,info);
     await expect.poll(()=>preview.evaluate(a=>a.currentTime)).toBeGreaterThan(0);
     expect(await preview.evaluate(a=>a.error?.code||null)).toBeNull();
   }
@@ -110,10 +105,7 @@ async function journey(page,info,noScript){
   await expect(page.locator('.status__music')).toContainText('Edited QA artist');
   await page.goto(publication);
   const audio=page.locator('audio');
-  if(info.project.name.startsWith('webkit')){
-    const box=await audio.boundingBox();
-    await audio.click({position:{x:20,y:box.height/2}});
-  }else await audio.press('Space');
+  await playNativeAudio(audio,info);
   await expect.poll(()=>audio.evaluate(a=>a.currentTime),{timeout:15000}).toBeGreaterThan(0);
   expect(await audio.evaluate(a=>a.error?.code||null)).toBeNull();
 }

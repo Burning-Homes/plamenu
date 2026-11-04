@@ -9587,13 +9587,29 @@ html:has(.vod-player:fullscreen) { scrollbar-gutter: auto; }
 .music-dock .music-player-error:empty { display: none; }
 .music-dock > section.music-player { display: none; }
 .music-dock--expanded > section.music-player {
+  position: absolute;
+  inset-inline-end: .75rem;
+  inset-block-end: calc(100% + .5rem);
+  inline-size: min(26rem, calc(100vw - 1.5rem));
+  max-block-size: min(24rem, calc(100dvh - var(--music-dock-controls-clearance, 8rem) - 1.5rem));
   display: grid;
-  /* Preserve page-editing space in short windows while the queue keeps its
-     existing scrollport and enough room for a focused queue control. */
-  max-block-size: min(55dvh, max(3.5rem, calc(100dvh - var(--music-dock-controls-clearance, 10rem) - 8rem)));
+  align-content: start;
+  gap: .5rem;
   overflow: auto;
-  padding: 1rem;
+  overscroll-behavior: contain;
+  padding: .75rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
 }
+.music-dock .music-player-entries > li { margin: 0; padding-block: .4rem; }
+.music-dock .music-player-queue { margin: 0; }
+.music-dock .music-advanced-playback > summary { min-block-size: 36px; padding-block: .35rem; cursor: pointer; }
+.music-queue-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
+.music-queue-heading h2 { margin: 0; font-size: 1rem; }
+.music-queue-heading form { margin: 0; }
+.music-dock .music-queue-heading { order: -3; }
 /* Keep page and sidebar focus above the actual dock, including its open queue. */
 html:has(body.has-music-dock) {
   scroll-padding-block-end: calc(var(--music-dock-clearance, 0px) + var(--space-3));
@@ -9601,15 +9617,12 @@ html:has(body.has-music-dock) {
 .has-music-dock .app-main :focus-visible { scroll-margin-block-end: var(--space-3); }
 .has-music-dock .sidebar { block-size: calc(100dvh - var(--music-dock-clearance, 0px)); }
 .has-music-dock .app-main { padding-block-end: max(8rem, calc(var(--music-dock-clearance, 0px) + var(--space-4))); }
-@media(max-width: 60rem) {
+@media(max-width: 40rem) {
   .music-dock { inset-block-end: calc(3.5rem + env(safe-area-inset-bottom)); padding: .45rem .75rem; }
   .music-dock .music-player-media { grid-template-columns: 2rem minmax(0,1fr) auto; gap: .4rem; }
   .music-dock .music-player-artwork { inline-size: 2rem; block-size: 2rem; }
   .music-dock audio { grid-column: 1 / -1; grid-row: 2; }
   .music-dock__actions button { font-size: .75rem; padding: .35rem; }
-  .music-dock__actions button:first-child { display: none; }
-  .music-dock__actions button:last-child { inline-size: 2rem; overflow: hidden; font-size: 0; }
-  .music-dock__actions button:last-child::after { content: '×'; font-size: 1.3rem; }
   .music-dock .music-player-now { font-size: .8rem; }
   .has-music-dock .app-main { padding-block-end: max(12rem, calc(var(--music-dock-clearance, 0px) + var(--space-4))); }
 }
@@ -9641,7 +9654,11 @@ html:has(body.has-music-dock) {
 .music-queue-title > span { display: block; color: var(--text-muted); font-size: .85rem; }
 .music-queue-options { position: relative; }
 .music-queue-options > summary { min-inline-size: 40px; min-block-size: 44px; display: flex; align-items: center; justify-content: center; cursor: pointer; }
-.music-queue-options > div { position: absolute; z-index: 5; inset-inline-end: 0; inline-size: 10rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: .5rem; display: grid; gap: .5rem; }
+/* Native details stay in flow without JS; enhanced menus use the top layer. */
+.music-queue-options:not([data-music-menu])[open] { grid-column: 1 / -1; }
+.music-queue-options > div { inline-size: min(12rem, 100%); background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: .5rem; display: grid; gap: .35rem; }
+.music-queue-options > [popover] { position: fixed; inset: auto; margin: 0; inline-size: min(12rem, calc(100vw - 1rem)); max-block-size: calc(100dvh - 1rem); overflow: auto; box-shadow: var(--shadow-sm); color: var(--text); }
+.music-queue-options > [popover]:not(:popover-open) { display: none; }
 .music-queue-options button { inline-size: 100%; }
 
 .music-podcast-search { grid-template-columns: minmax(0,1fr) auto; gap: .5rem; }
@@ -9937,3 +9954,49 @@ html:has(body.has-music-dock) {
 .music-playlist-tracks .music-queue-options form { display: grid; }
 .music-playlist-tracks .music-play-now { margin: 0; }
 .music-playlist-tracks audio { grid-column: 1 / -1; }
+
+/* Audio uses the same controls on every JS-capable browser. The native
+   element is hidden only once its replacement has been successfully wired. */
+audio[data-audio-controls][hidden] { display: none !important; }
+.music-audio-controls { display: grid; grid-template-columns: auto minmax(3rem,1fr) 44px; align-items: center; gap: .5rem; inline-size: 100%; min-inline-size: 0; }
+.music-audio-transport { display: flex; align-items: center; justify-content: center; gap: .25rem; }
+.music-audio-button, .music-dock__actions > button { position: relative; display: inline-flex; align-items: center; justify-content: center; flex: 0 0 44px; inline-size: 44px; block-size: 44px; min-inline-size: 44px; min-block-size: 44px; padding: .6rem; border: 0; border-radius: 50%; cursor: pointer; }
+.music-audio-button .icon, .music-dock__actions .icon { inline-size: 22px; block-size: 22px; }
+.music-audio-button[aria-pressed=true] { color: var(--accent); background: var(--surface-hover); }
+.music-audio-button[aria-pressed=true]::after { content: ''; position: absolute; bottom: 3px; inline-size: 4px; block-size: 4px; border-radius: 50%; background: currentColor; }
+.music-audio-play { background: var(--accent); color: var(--accent-contrast); }
+.music-audio-play:hover { background: var(--accent); filter: brightness(1.1); }
+.music-audio-repeat-one { position: absolute; inset: 0; display: grid; place-items: center; font-size: .65rem; font-weight: 700; }
+.music-audio-timeline { display: flex; align-items: center; gap: .5rem; min-inline-size: 0; }
+.music-audio-time { flex-shrink: 0; font-size: .75rem; font-variant-numeric: tabular-nums; color: var(--text-muted); }
+.music-audio-controls input[type=range] { appearance: auto; padding: 0; margin: 0; block-size: 24px; min-block-size: 24px; min-inline-size: 0; inline-size: 100%; accent-color: var(--accent); cursor: pointer; }
+.music-audio-volume { position: relative; margin: 0; }
+.music-audio-volume > summary { list-style: none; }
+.music-audio-volume > summary::-webkit-details-marker { display: none; }
+.music-audio-volume > .music-audio-volume-panel { inline-size: min(13rem,calc(100vw - 1rem)); grid-template-columns: 44px minmax(0,1fr); align-items: center; }
+.music-audio-volume:not([data-music-menu]) > div { position: absolute; bottom: 100%; right: 0; z-index: 40; }
+.music-audio-status { grid-column: 1/-1; font-size: .8rem; color: var(--text-muted); }
+.music-audio-status:empty { display: none; }
+.has-audio-controls > section.music-player > :is(.music-playback-modes,.video-explore__links) { display: none; }
+.has-audio-controls .music-audio-controls { grid-template-columns: minmax(0,1fr) 44px; gap: 0 .5rem; }
+.has-audio-controls .music-audio-transport { grid-column: 1; grid-row: 1; }
+.has-audio-controls .music-audio-volume { grid-column: 2; grid-row: 1; }
+.has-audio-controls .music-audio-timeline { grid-column: 1/-1; grid-row: 2; }
+.music-dock .music-player-media { grid-template-columns: 2.75rem minmax(6rem,1fr) minmax(18rem,32rem) minmax(6rem,1fr); }
+.music-dock__actions { justify-content: end; }
+@media(max-width:40rem) {
+  .music-dock .music-player-media { grid-template-columns: 2rem minmax(0,1fr) auto; }
+  .music-dock .music-audio-controls { grid-column: 1/-1; grid-row: 2; }
+  .music-dock .music-audio-transport { justify-content: center; }
+  .music-dock__actions button { padding: .6rem; }
+}
+
+.music-audio-button[aria-disabled=true] { opacity: .5; cursor: default; }
+
+/* Track status shares the metadata slot, so buffering cannot move transport
+   or queue controls to another row. */
+.music-player-track { min-inline-size: 0; }
+.music-dock .music-player-track { display: grid; align-content: center; gap: .2rem; }
+.music-dock .music-player-track .music-player-error { font-size: .75rem; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.music-dock .music-player-track .music-player-error:empty { display: none; }
+.music-player-error[data-audio-state=loading] { color: var(--text-muted); }

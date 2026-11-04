@@ -2128,6 +2128,7 @@
         audioPreview.controls = true; audioPreview.playsInline = true; audioPreview.preload = "metadata"; audioPreview.src = url;
         audioPreview.setAttribute("aria-label", file.name);
         bodyEl.prepend(audioPreview);
+        bindAudioControls(bodyEl);
       }
       li.append(preview, filename, remove, bodyEl);
 
@@ -2662,6 +2663,7 @@
     if (music) music.after(gallery);
     else if (content) content.after(gallery);
     else card.appendChild(gallery);
+    bindAudioControls(gallery);
   }
 
   // Server-side draft preview: the Preview button posts the text fields to
@@ -7223,9 +7225,7 @@
       return;
     }
     const bottom = Math.max(0, parseFloat(getComputedStyle(player).bottom) || 0);
-    const queue = player.querySelector(':scope > section.music-player');
-    const queueHeight = queue?.getBoundingClientRect().height || 0;
-    const controls = Math.ceil(player.getBoundingClientRect().height - queueHeight + bottom);
+    const controls = Math.ceil(player.getBoundingClientRect().height + bottom);
     root.style.setProperty('--music-dock-controls-clearance', `${controls}px`);
     const clearance = Math.ceil(player.getBoundingClientRect().height + bottom);
     root.style.setProperty('--music-dock-clearance', `${clearance}px`);
@@ -7248,6 +7248,114 @@
       if (distance > 0) window.scrollBy(0, distance);
     }
   }
+  // The media element remains the playback engine; native controls are the
+  // progressive fallback until this complete, keyboard-operable UI is wired.
+  const audioIcons = {
+    play: '<path d="m8 5 11 7-11 7Z" fill="currentColor" stroke="none"/>',
+    pause: '<path d="M8 5v14M16 5v14" stroke-width="4"/>',
+    previous: '<path d="M5 5v14m14-14L8 12l11 7Z"/>',
+    next: '<path d="M19 5v14M5 5l11 7-11 7Z"/>',
+    sound: '<path d="m11 5-6 4H2v6h3l6 4Z"/><path d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',
+    muted: '<path d="m11 5-6 4H2v6h3l6 4Z"/><path d="m16 9 6 6m0-6-6 6"/>',
+    shuffle: '<path d="M3 6h3c5 0 7 12 12 12h3m-4-4 4 4-4 4M3 18h3c2 0 3-2 4-4m4-4c1-2 2-4 4-4h3m-4-4 4 4-4 4"/>',
+    repeat: '<path d="m17 2 4 4-4 4M3 11V9a3 3 0 0 1 3-3h15M7 22l-4-4 4-4m14-1v2a3 3 0 0 1-3 3H3"/>',
+    queue: '<path d="M3 5h18M3 11h12M3 17h8m5-3 5 4-5 4Z"/>',
+    close: '<path d="m6 6 12 12M6 18 18 6"/>',
+  };
+  function bindAudioControls(root) {
+    let labels;
+    try { labels=JSON.parse(document.body.dataset.audioLabels); } catch { return; }
+    root.querySelectorAll('audio[controls]').forEach(audio => {
+      if (audio.dataset.audioControls) return;
+      const player=audio.matches('.music-player-audio') ? audio.closest('.music-player-page') : null;
+      const element=(tag,cls)=>{const el=document.createElement(tag);el.className=cls;return el;};
+      const controls=element('div','music-audio-controls');
+      controls.setAttribute('role','group');
+      controls.setAttribute('aria-label',audio.getAttribute('aria-label') || labels.play);
+      const transport=element('div','music-audio-transport');
+      const button=(label,icon,action)=>{
+        const el=element('button','button--quiet music-audio-button');el.type='button';
+        el.setAttribute('aria-label',label);el.title=label;el.innerHTML=svgIcon(audioIcons[icon]);
+        el.addEventListener('click',event=>{if(el.getAttribute('aria-disabled')!=='true')action(event);});return el;
+      };
+      const setLabel=(el,label)=>{el.setAttribute('aria-label',label);el.title=label;};
+      const setIcon=(el,icon)=>{if(el.dataset.icon!==icon){el.innerHTML=svgIcon(audioIcons[icon]);el.dataset.icon=icon;}};
+      const command=action=>audio.dispatchEvent(new CustomEvent('plamenu:music-command',{detail:action}));
+      const mode=key=>player?.querySelector(`form[data-mode=${key}]`);
+      const shuffle=player ? button('', 'shuffle',()=>mode('shuffle')?.requestSubmit()) : null;
+      const repeat=player ? button('', 'repeat',()=>mode('repeat')?.requestSubmit()) : null;
+      const skip=action=>button(player.querySelector(`input[name=action][value=${action}]`).form.querySelector('button').textContent, action,()=>command(action));
+      const previous=player ? skip('previous') : null, next=player ? skip('next') : null;
+      const status=player?.querySelector('.music-player-error') || element('span','music-audio-status');status.setAttribute('role','status');
+      const play=button(labels.play,'play',()=>{
+        if (!audio.paused) audio.pause();
+        else audio.play().catch(error=>{if(error.name!=='AbortError')status.textContent=labels.error;});
+      });
+      play.dataset.audioPlay='';play.classList.add('music-audio-play');
+      if(player)transport.append(shuffle,previous);
+      transport.append(play);
+      if(player)transport.append(next,repeat);
+      const timeline=element('div','music-audio-timeline');
+      const elapsed=element('span','music-audio-time'),duration=element('span','music-audio-time');
+      const seek=element('input','music-audio-seek');seek.type='range';seek.min='0';seek.max='0';seek.step='1';seek.value='0';
+      seek.setAttribute('aria-label',labels.seek);
+      const clock=seconds=>{
+        const value=Number.isFinite(seconds) ? Math.max(0,Math.floor(seconds)) : 0, minutes=Math.floor(value/60);
+        return minutes>=60 ? `${Math.floor(minutes/60)}:${String(minutes%60).padStart(2,'0')}:${String(value%60).padStart(2,'0')}` : `${minutes}:${String(value%60).padStart(2,'0')}`;
+      };
+      let scrubbing=false;
+      const preview=()=>{elapsed.textContent=clock(Number(seek.value));seek.setAttribute('aria-valuetext',`${clock(Number(seek.value))} / ${clock(audio.duration)}`);};
+      seek.addEventListener('input',()=>{scrubbing=true;preview();});
+      seek.addEventListener('change',()=>{if(Number.isFinite(audio.duration))audio.currentTime=Number(seek.value);scrubbing=false;sync();audio.dispatchEvent(new Event('plamenu:music-seek'));});
+      seek.addEventListener('blur',()=>{scrubbing=false;sync();});
+      timeline.append(elapsed,seek,duration);
+      const volumeMenu=element('details','music-queue-options music-audio-volume');
+      const volumeTrigger=element('summary','music-audio-button');setLabel(volumeTrigger,labels.volume);
+      const volumePanel=element('div','music-audio-volume-panel');
+      const mute=button(labels.mute,'sound',()=>{audio.muted=!audio.muted;});
+      const volume=element('input','music-audio-volume-range');volume.type='range';volume.min='0';volume.max='1';volume.step='.05';volume.setAttribute('aria-label',labels.volume);
+      volume.addEventListener('input',()=>{audio.volume=Number(volume.value);audio.muted=false;});
+      volumePanel.append(mute,volume);volumeMenu.append(volumeTrigger,volumePanel);
+      controls.append(transport,timeline,volumeMenu);
+      if(!player)controls.append(status);
+      function sync() {
+        const hasSource=!!(audio.getAttribute('src') || audio.querySelector('source[src]'));
+        play.disabled=!hasSource;
+        setIcon(play,audio.paused ? 'play' : 'pause');setLabel(play,audio.paused ? labels.play : labels.pause);
+        const finite=Number.isFinite(audio.duration) && audio.duration>0;
+        seek.disabled=!finite;seek.max=finite ? String(audio.duration) : '0';
+        if(!scrubbing){seek.value=finite ? String(audio.currentTime) : '0';elapsed.textContent=clock(audio.currentTime);preview();}
+        duration.textContent=audio.duration===Infinity ? labels.live : clock(finite ? audio.duration : 0);
+        const muted=audio.muted || audio.volume===0;
+        volume.value=String(audio.volume);volume.setAttribute('aria-valuetext',`${Math.round(audio.volume*100)}%`);
+        setIcon(mute,muted ? 'muted' : 'sound');setLabel(mute,audio.muted ? labels.unmute : labels.mute);
+        setIcon(volumeTrigger,muted ? 'muted' : 'sound');
+        if(player){
+          for(const [key,el] of [['shuffle',shuffle],['repeat',repeat]]){
+            const original=mode(key).querySelector('button');setLabel(el,original.textContent.trim());
+            el.setAttribute('aria-pressed',original.getAttribute('aria-pressed'));
+            el.setAttribute('aria-disabled',String(original.disabled));
+          }
+          const one=mode('shuffle').elements.namedItem('repeat_mode').value==='one';
+          if(!one)repeat.querySelector('.music-audio-repeat-one')?.remove();
+          if(one && !repeat.querySelector('.music-audio-repeat-one')){const badge=element('span','music-audio-repeat-one');badge.textContent='1';badge.setAttribute('aria-hidden','true');repeat.append(badge);}
+          previous.disabled=next.disabled=!player.querySelector('.music-player-entries > li');
+          previous.setAttribute('aria-disabled',String(player.getAttribute('aria-busy')==='true'));
+          next.setAttribute('aria-disabled',String(player.getAttribute('aria-busy')==='true'));
+        }
+        if(!hasSource)status.textContent='';
+      }
+      for(const event of ['play','pause','ended','durationchange','loadedmetadata','timeupdate','volumechange','emptied','plamenu:music-state'])audio.addEventListener(event,sync);
+      audio.addEventListener('waiting',()=>{if(!audio.paused){status.dataset.audioState='loading';status.textContent=labels.loading;}});
+      audio.addEventListener('playing',()=>{delete status.dataset.audioState;status.textContent='';});
+      audio.addEventListener('pause',()=>{if(!audio.error)status.textContent='';});
+      audio.addEventListener('error',()=>{delete status.dataset.audioState;status.textContent=labels.error;});
+      sync();audio.after(controls);bindMusicMenus(controls);
+      audio.dataset.audioControls='true';audio.controls=false;audio.hidden=true;
+      if(player)player.classList.add('has-audio-controls');
+    });
+  }
+
   function dockMusicPlayer(player) {
     if (musicDock) return musicDock;
     musicPageFocus = document.activeElement;
@@ -7256,28 +7364,23 @@
     player.setAttribute('role','region');
     player.setAttribute('aria-label', player.querySelector('h1')?.textContent || 'Music player');
     const tools = document.createElement('div'); tools.className = 'music-dock__actions';
-    for (const action of ['previous','next']) {
-      const button = document.createElement('button'); button.type = 'button';
-      const existing = player.querySelector(`form.music-player-command input[name=action][value=${action}]`)?.form.querySelector('button');
-      button.textContent = existing?.textContent || action;
-      button.className = 'button--quiet';
-      button.addEventListener('click', () => player.querySelector('audio.music-player-audio').dispatchEvent(new CustomEvent('plamenu:music-command', {detail:action})));
-      tools.append(button);
-    }
     const queue = document.createElement('button'); queue.type = 'button'; queue.className = 'button--quiet';
-    queue.dataset.musicQueueToggle = '';
-    queue.textContent = player.dataset.queueLabel || 'Queue'; queue.setAttribute('aria-expanded','false');
+    queue.dataset.musicQueueToggle = ''; queue.setAttribute('aria-controls','music-player-panel');
+    queue.setAttribute('aria-label',player.dataset.queueLabel || 'Queue'); queue.title=player.dataset.queueLabel || 'Queue'; queue.innerHTML=svgIcon(audioIcons.queue); queue.setAttribute('aria-expanded','false');
     queue.addEventListener('click', () => setMusicQueue(player,!player.classList.contains('music-dock--expanded')));
     const details = player.querySelector('.music-player-detail');
     if(details) {details.classList.add('button--quiet'); tools.append(details);}
     tools.append(queue);
     const close = document.createElement('button'); close.type = 'button'; close.className = 'button--quiet';
-    close.textContent = player.dataset.closeLabel || 'Close player';
+    close.setAttribute('aria-label',player.dataset.closeLabel || 'Close player');
+    close.title = player.dataset.closeLabel || 'Close player';
+    close.innerHTML=svgIcon(audioIcons.close); close.classList.add('music-dock-close');
     close.addEventListener('click', () => {
       const restoreFocus = player.contains(document.activeElement);
       const previous = musicPageFocus;
       // Keep the controller's references valid; this also preserves its queue.
       player.querySelector('audio.music-player-audio').pause();
+      setMusicQueue(player,false);
       player.hidden = true; document.body.classList.remove('has-music-dock');
       updateMusicDockClearance(player);
       if (restoreFocus) {
@@ -7297,8 +7400,18 @@
       if (event.target instanceof HTMLElement && event.target !== document.body
         && event.target !== document.documentElement && !player.contains(event.target)) {
         musicPageFocus = event.target;
+        if (player.classList.contains('music-dock--expanded')) setMusicQueue(player,false);
       }
       requestAnimationFrame(() => revealMusicPageFocus(player, event.target));
+    });
+    document.addEventListener('click', event => {
+      if (!event.composedPath().includes(player)) setMusicQueue(player,false);
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape' || !player.classList.contains('music-dock--expanded')
+        || player.querySelector('.music-queue-options [popover]:popover-open')) return;
+      event.preventDefault(); setMusicQueue(player,false);
+      player.querySelector('[data-music-queue-toggle]').focus();
     });
     history.scrollRestoration = 'manual';
     let scrollTimer;
@@ -7310,6 +7423,7 @@
     player.classList.toggle('music-dock--expanded',open);
     player.querySelector('[data-music-queue-toggle]').setAttribute('aria-expanded',String(open));
     const queue=player.querySelector('.music-player-queue'); if(queue)queue.open=open;
+    if (!open) player.querySelectorAll('.music-queue-options[open]').forEach(menu => { menu.open=false; menu.querySelector('[popover]:popover-open')?.hidePopover(); });
     updateMusicDockClearance(player);
   }
   function restoreMusicDock() {
@@ -7473,11 +7587,13 @@
     bindBlurhashes(root);
     bindHlsVideos(root);
     bindVodControls(root);
+    bindAudioControls(root);
     bindVideoChapters(root);
     bindVideoHistory(root);
     bindPlaylistClips(root);
     bindPlaylistMoves(root);
     bindPodcastEpisodes(root);
+    bindMusicMenus(root);
     bindCaptionTranscript(root);
     bindMediaWarmup(root);
     bindCompose(root);
@@ -7590,24 +7706,82 @@ document.querySelectorAll("a.music-player-open").forEach(link => {
     }
   });
 });
+// Menus escape scrolling panels and remain within the visible viewport.
+const musicMenuPositions = new WeakMap();
+function bindMusicMenus(root) {
+  if (!('showPopover' in HTMLElement.prototype)) return;
+  root.querySelectorAll('.music-queue-options').forEach(details => {
+    if (details.dataset.musicMenu) return;
+    details.dataset.musicMenu='true';
+    const trigger=details.querySelector(':scope > summary');
+    const menu=details.querySelector(':scope > div');
+    menu.setAttribute('popover','auto');
+    const sync=() => {
+      if (!details.open) { if(menu.matches(':popover-open'))menu.hidePopover(); return; }
+      if (!menu.matches(':popover-open')) menu.showPopover();
+      const anchor=trigger.getBoundingClientRect(), box=menu.getBoundingClientRect();
+      const viewport=window.visualViewport;
+      const left=viewport?.offsetLeft || 0, top=viewport?.offsetTop || 0;
+      const width=viewport?.width || innerWidth, height=viewport?.height || innerHeight;
+      menu.style.maxHeight=`${Math.max(44,height-16)}px`;
+      menu.style.left=`${Math.max(left+8,Math.min(anchor.right-box.width,left+width-box.width-8))}px`;
+      const y=anchor.bottom+box.height+8<=top+height ? anchor.bottom+4 : anchor.top-box.height-4;
+      menu.style.top=`${Math.max(top+8,Math.min(y,top+height-box.height-8))}px`;
+    };
+    musicMenuPositions.set(details,sync);
+    details.addEventListener('toggle',sync);
+    menu.addEventListener('toggle',event=>{
+      if(event.newState==='closed') {
+        const focused=menu.contains(document.activeElement);
+        details.open=false;
+        if(focused)trigger.focus({preventScroll:true});
+      }
+    });
+    if(details.open)sync();
+  });
+}
+// Follow an anchor while its list scrolls; dismiss only after it leaves view.
+window.addEventListener('resize',()=>document.querySelectorAll('.music-queue-options[open]').forEach(menu=>menu.open=false));
+document.addEventListener('scroll',event=>{
+  if(event.target instanceof Element && event.target.closest('.music-queue-options'))return;
+  document.querySelectorAll('.music-queue-options[open]').forEach(menu=>{
+    const anchor=menu.querySelector('summary').getBoundingClientRect();
+    const panel=menu.closest('section.music-player')?.getBoundingClientRect();
+    const top=panel ? Math.max(0,panel.top) : 0;
+    const bottom=panel ? Math.min(innerHeight,panel.bottom) : innerHeight;
+    if(anchor.bottom<=top || anchor.top>=bottom)menu.open=false;
+    else musicMenuPositions.get(menu)?.();
+  });
+},true);
+
 function bindMusicPlayer() {
 const musicAudio = document.querySelector("audio.music-player-audio");
 if (musicAudio && !musicAudio.dataset.playerBound) {
   musicAudio.dataset.playerBound = "true";
-  const error = document.querySelector(".music-player-error");
-  const now = document.querySelector(".music-player-now");
-  const device = document.querySelector(".music-player").dataset.device;
+  const player = musicAudio.closest('.music-player-page');
+  const error = player.querySelector(".music-player-error");
+  const now = player.querySelector(".music-player-now");
+  const device = player.querySelector(".music-player").dataset.device;
   const playerUrl = new URL("/music/player", location.origin);
   playerUrl.searchParams.set("device", device);
-  let current = document.querySelector(".music-player").dataset.current;
+  let current = player.querySelector(".music-player").dataset.current;
   let pending = Promise.resolve();
   let saving = false;
+  let saveAgain = false;
   let lastSaved = Date.now();
   let refreshing = false;
   let manualBusy = 0;
   function busyButtons() {
-    document.querySelector(".music-player-page").setAttribute("aria-busy", String(manualBusy > 0));
-    document.querySelectorAll("form.music-player-command button").forEach(button => {
+    player.setAttribute("aria-busy", String(manualBusy > 0));
+    // Disabling a submitted button drops focus to the document in Chromium.
+    // Keep it on a stable queue control until the refreshed list arrives.
+    const active=document.activeElement;
+    if(manualBusy>0 && active?.matches('form.music-player-command button') && player.contains(active)) {
+      const anchor=active.closest('.music-player-entries > li')?.querySelector('summary')
+        || player.querySelector('[data-music-queue-toggle], .music-queue-heading h2');
+      anchor?.focus({preventScroll:true});
+    }
+    player.querySelectorAll("form.music-player-command button").forEach(button => {
       if (manualBusy > 0) {
         if (!button.dataset.playerDisabled) button.dataset.playerDisabled = button.disabled ? "yes" : "no";
         button.disabled = true;
@@ -7616,6 +7790,7 @@ if (musicAudio && !musicAudio.dataset.playerBound) {
         delete button.dataset.playerDisabled;
       }
     });
+    musicAudio.dispatchEvent(new Event('plamenu:music-state'));
   }
   function formKey(form) {
     return (form.dataset.mode || "") + ":" + ["action", "entry_id", "direction", "asset_id", "status_id", "episode_id", "remote_id", "collection_id", "podcast_id", "offset", "oldest"].map(key => form.elements.namedItem(key)?.value || "").join(":");
@@ -7641,11 +7816,11 @@ if (musicAudio && !musicAudio.dataset.playerBound) {
     }
     return focus;
   }
-  function reportError() { error.textContent = error.dataset.error; }
+  function reportError() { delete error.dataset.audioState; error.textContent = error.dataset.error; }
   musicAudio.addEventListener('error', () => { error.textContent = error.dataset.playbackError; });
   musicAudio.addEventListener('playing', () => { error.textContent = ''; });
   function formData(action) {
-    const form = document.querySelector("form.music-player-command");
+    const form = player.querySelector("form.music-player-command");
     if (!form) return null;
     const data = new URLSearchParams();
     for (const key of ["csrf", "device", "revision"]) data.set(key, form.elements.namedItem(key).value);
@@ -7660,31 +7835,34 @@ if (musicAudio && !musicAudio.dataset.playerBound) {
     if (!next) throw new Error("Player unavailable");
     const changed = current !== next.dataset.current;
     const wasPlaying = !musicAudio.paused;
-    const previous = document.querySelector("section.music-player");
+    const previous = player.querySelector("section.music-player");
     for (const opened of previous.querySelectorAll("details[open]")) {
       const label = opened.querySelector("summary")?.textContent;
       const entry=opened.closest("[data-entry-id]")?.dataset.entryId;
       const replacement = [...next.querySelectorAll("details")].find(detail => detail.querySelector("summary")?.textContent === label && detail.closest("[data-entry-id]")?.dataset.entryId === entry);
       if (replacement) replacement.open = true;
     }
+    const hadFocus = previous.contains(document.activeElement);
     const focus = preserveDrafts(previous, next);
     previous.replaceWith(next);
+    bindMusicMenus(next);
     busyButtons();
     if (focus) focus.focus({ preventScroll: true });
+    else if (hadFocus) (player.querySelector('[data-music-queue-toggle]') || next.querySelector('.music-queue-heading h2'))?.focus({preventScroll:true});
     now.textContent = next.dataset.title;
     if(next.dataset.url)now.href=next.dataset.url;else now.removeAttribute("href");
-    const detail = document.querySelector(".music-player-detail");
+    const detail = player.querySelector(".music-player-detail");
     detail.hidden = !next.dataset.url;
     if (next.dataset.url) detail.href = next.dataset.url;
     else detail.removeAttribute("href");
-    const cover = document.querySelector(".music-player-artwork");
+    const cover = player.querySelector(".music-player-artwork");
     cover.hidden = !next.dataset.image;
     if (next.dataset.image) { cover.src = next.dataset.image; cover.alt = next.dataset.title; }
     else cover.removeAttribute("src");
     if ("mediaSession" in navigator && "MediaMetadata" in window) {
       navigator.mediaSession.metadata = next.dataset.current ? new MediaMetadata({ title: next.dataset.title }) : null;
     }
-    if (changed) {
+    if (changed || (!next.dataset.stream && (musicAudio.getAttribute('src') || musicAudio.querySelector('source')))) {
       current = next.dataset.current;
       musicAudio.pause();
       if (next.dataset.stream) musicAudio.src = next.dataset.stream;
@@ -7707,6 +7885,7 @@ if (musicAudio && !musicAudio.dataset.playerBound) {
       });
     }
     bindQueueForms();
+    musicAudio.dispatchEvent(new Event('plamenu:music-state'));
     if (["add", "collection"].includes(action)) history.replaceState(null, "", playerUrl);
     error.textContent = "";
   }
@@ -7717,7 +7896,7 @@ if (musicAudio && !musicAudio.dataset.playerBound) {
     pending = pending.catch(() => {}).then(async () => {
       const fields = formData(action);
       if (!fields) return;
-      if (action === "save" && document.querySelector(".music-player").dataset.current !== data.get("entry_id")) return;
+      if (action === "save" && player.querySelector(".music-player").dataset.current !== data.get("entry_id")) return;
       data.set("revision", fields.get("revision"));
       const response = await fetch("/web/music/player", {
         method: "POST", body: data, credentials: "same-origin",
@@ -7735,7 +7914,7 @@ if (musicAudio && !musicAudio.dataset.playerBound) {
     return pending;
   }
   function bindQueueForms() {
-    document.querySelectorAll("form.music-player-command").forEach(form => {
+    player.querySelectorAll("form.music-player-command").forEach(form => {
       if (form.dataset.playerBound) return;
       form.dataset.playerBound = "1";
       form.addEventListener("input", () => { form.dataset.playerDirty = "1"; });
@@ -7749,21 +7928,25 @@ if (musicAudio && !musicAudio.dataset.playerBound) {
     });
   }
   function savePosition() {
-    if (!current || saving || !Number.isFinite(musicAudio.currentTime)) return;
+    if (!current || musicAudio.readyState < 1 || !Number.isFinite(musicAudio.currentTime)) return;
+    if(saving){saveAgain=true;return;}
     const data = formData("seek");
     if (!data) return;
     data.set("seconds", String(musicAudio.currentTime));
     data.set("entry_id", current);
     saving = true;
     lastSaved = Date.now();
-    submit(data, "save").finally(() => { saving = false; });
+    submit(data, "save").finally(() => {
+      saving = false;
+      if(saveAgain){saveAgain=false;savePosition();}
+    });
   }
   // Only real playback events start a history session. Metadata, byte ranges
   // and queue reads never report a listen. Credit time advances, not seeks.
   let listening = null;
-  const historyFeedback = document.querySelector(".music-history-feedback");
+  const historyFeedback = player.querySelector(".music-history-feedback");
   function listeningData() {
-    const form = document.querySelector("form.music-player-command");
+    const form = player.querySelector("form.music-player-command");
     if (!form) return null;
     return new URLSearchParams({ csrf: form.elements.namedItem("csrf").value });
   }
@@ -7890,7 +8073,10 @@ if (musicAudio && !musicAudio.dataset.playerBound) {
   musicAudio.addEventListener("timeupdate", () => {
     if (!musicAudio.paused && Date.now() - lastSaved > 5000) savePosition();
   });
-  musicAudio.addEventListener("pause", () => { if (!refreshing) savePosition(); });
+  musicAudio.addEventListener("pause", () => {
+    if (!refreshing) savePosition();
+  });
+  musicAudio.addEventListener("plamenu:music-seek", savePosition);
   musicAudio.addEventListener("ended", () => {
     const data = formData("next");
     if (!data) return;
@@ -7922,7 +8108,9 @@ if (musicAudio && !musicAudio.dataset.playerBound) {
   musicAudio.addEventListener('plamenu:music-refresh', event => {
     pending = pending.catch(() => {}).then(() => refresh(event.detail?.keepPaused ? undefined : 'select')).catch(reportError);
   });
+  bindMusicMenus(player);
   bindQueueForms();
+  bindAudioControls(player);
 }
 
 }

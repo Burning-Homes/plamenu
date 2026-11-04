@@ -87,7 +87,7 @@ async function journey(page, info, noScript) {
   await page.goto('/music?posts=true&q=' + encodeURIComponent(title));
   const post = page.locator('.status').filter({hasText: title});
   await expect(post.locator('audio')).toHaveCount(1);
-  await expect(post.getByRole('button', {name: 'Play', exact: true})).toHaveCount(0);
+  await expect(post.getByRole('button', {name: 'Play', exact: true})).toHaveCount(noScript?0:1);
   await expect(post.getByRole('button', {name: 'Like', exact: true})).toBeHidden();
   await expect(post.getByRole('link', {name: 'Open in music player', exact: true})).toBeHidden();
   await page.setViewportSize({width: 390, height: 800});

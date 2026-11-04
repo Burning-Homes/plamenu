@@ -37,6 +37,8 @@ async function journey(page,info,height) {
   expect.soft(geometry.top).toBeGreaterThanOrEqual(0);
   expect.soft(geometry.bottom).toBeLessThanOrEqual(geometry.dockTop+1);
   expect.soft(geometry.dockTop).toBeGreaterThanOrEqual(0);
+  await expect(dock.locator('[data-music-queue-toggle]')).toHaveAttribute('aria-expanded','false');
+  await dock.locator('[data-music-queue-toggle]').press('Enter');
   const play=dock.getByRole('button',{name:'Play this track',exact:true,includeHidden:true}).first();
   await play.focus();
   await page.evaluate(()=>new Promise(requestAnimationFrame));

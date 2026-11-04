@@ -3542,3 +3542,6 @@ music-playlist-choose = Choose a playlist for this song. Adding it keeps the son
 music-playlist-picker-empty = No matching playlists. Create one below or try another search.
 music-play-action-error = Could not complete this action. Try again, or open the music’s details to check availability.
 music-playlist-manage = Manage this playlist or library
+
+audio-player-live = Live
+audio-player-loading = Loading audio…

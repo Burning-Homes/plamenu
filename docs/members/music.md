@@ -76,7 +76,14 @@ music. Track pages use this same player, so there is one set of playback control
 **Add to queue** appends a song without interrupting the current song. Without
 JavaScript, it opens the queue without starting sound.
 
-Open **Queue** for the track list and the **Shuffle** and **Repeat** buttons.
+The player has Play/Pause, Previous/Next, Shuffle and Repeat buttons, a seek slider,
+time display and a Volume menu. The same Play/Pause, seek and volume controls are
+available on inline audio. Without JavaScript, use the browser’s audio controls
+and the ordinary queue forms.
+
+Open **Queue** for a compact panel above the player with the track list and its
+track options. Press Escape or return to the page to close
+it. Track options open outside the scrolling list and stay on screen.
 Repeat cycles through off, all tracks and one track. **Advanced playback** contains
 saved players, server broadcasts and precise seeking. **Queue options** retains
 the separate player window for choosing another playback destination.

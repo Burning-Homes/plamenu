@@ -1,4 +1,4 @@
-import {freshMusicAudio} from '../session.mjs';
+import {freshMusicAudio,playNativeAudio} from '../session.mjs';
 import {test,expect} from '../fixtures.mjs';
 import AxeBuilder from '@axe-core/playwright';
 import {signIn,openDetailsFor} from '../session.mjs';
@@ -28,12 +28,11 @@ async function command(player,name){
   await submitForm(player,button);
 }
 async function nativePlay(audio,info){
-  if(await audio.evaluate(a=>a.paused)){
-  if(info.project.name.startsWith('webkit')){
-    const box=await audio.boundingBox();
-    await audio.click({position:{x:20,y:box.height/2}});
-  }else await audio.press('Space');
+  if(info.project.name.includes('no-javascript')) {
+    await expect(audio).toBeVisible();
+    expect(await audio.evaluate(a=>a.controls)).toBe(true);
   }
+  await playNativeAudio(audio,info);
   await expect.poll(()=>audio.evaluate(a=>a.currentTime),{timeout:15000}).toBeGreaterThan(0);
   await expect.poll(()=>audio.evaluate(a=>a.paused)).toBe(false);
   expect(await audio.evaluate(a=>a.error?.code||null)).toBeNull();
@@ -203,9 +202,9 @@ async function journey(page,info,noScript){
     await expect(shuffle).toBeVisible();
     await submitForm(player,shuffle);
     await submitForm(player,repeat);
-    await expect(repeat).toHaveText('Repeat: all');
+    await expect(repeat).toHaveAccessibleName('Repeat: all');
     await submitForm(player,repeat);
-    await expect(repeat).toHaveText('Repeat: one');
+    await expect(repeat).toHaveAccessibleName('Repeat: one');
     await expect(shuffle).toHaveAttribute('aria-pressed','true');
     const seek=player.locator('form.music-player-command').filter({has:player.locator('input[name="seconds"]')});
     await openDetailsFor(seek);
@@ -214,7 +213,7 @@ async function journey(page,info,noScript){
     await expect(player.getByLabel('Position in seconds',{exact:true})).toHaveValue('2.12345');
     await player.reload();
     await expect(entries).toHaveCount(noScript?1:2);
-    await expect(repeat).toHaveText('Repeat: one');
+    await expect(repeat).toHaveAccessibleName('Repeat: one');
     await expect(shuffle).toHaveAttribute('aria-pressed','true');
     await expect(player.getByLabel('Position in seconds',{exact:true})).toHaveValue('2.12345');
     if(info.project.name.endsWith('mobile')){await player.setViewportSize({width:320,height:800});}

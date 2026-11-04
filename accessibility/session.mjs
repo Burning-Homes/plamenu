@@ -19,11 +19,13 @@ export async function freshMusicAudio(seconds = 9) {
   return { name: 'native-audio.wav', mimeType: 'audio/wav', buffer };
 }
 
-// WebKit's native audio control does not map Space to play. Exercise its
-// visible play button; other engines retain the native keyboard path.
+// Exercise the enhanced button when available, or the real native fallback.
+// WebKit's native audio control does not map Space to play.
 export async function playNativeAudio(audio, info) {
   if (await audio.evaluate(a => a.paused)) {
-    if (info.project.name.startsWith('webkit')) {
+    const custom=audio.locator('xpath=following-sibling::*[1][contains(@class,"music-audio-controls")]').locator('[data-audio-play]');
+    if (await custom.count()) await custom.click();
+    else if (info.project.name.startsWith('webkit')) {
       const box = await audio.boundingBox();
       // Wide controls add Rewind after metadata loads. Cold preload=none
       // controls still have Play at the left edge, as on narrow controls.

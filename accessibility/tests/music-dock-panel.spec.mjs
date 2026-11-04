@@ -1,0 +1,95 @@
+import {test,expect} from '../fixtures.mjs';
+import {signIn,freshMusicAudio,playNativeAudio} from '../session.mjs';
+import AxeBuilder from '@axe-core/playwright';
+
+test('queue floats above a compact bar and its last-row menu fits the viewport',async({page},info)=>{
+  test.setTimeout(180000);
+  await page.emulateMedia({colorScheme:'dark'});
+  await signIn(page);
+  await page.goto('/music/assets?upload=true');
+  const upload=page.locator('form.music-upload');
+  await upload.locator('[name=file]').setInputFiles(await freshMusicAudio(30));
+  await upload.locator('[name=title]').fill('Compact queue recording');
+  await upload.locator('button[value=store]').press('Enter');
+  await page.getByRole('button',{name:'Play',exact:true}).press('Enter');
+  const dock=page.locator('.music-dock');
+  const toggle=dock.locator('[data-music-queue-toggle]');
+  const panel=dock.locator('section.music-player');
+  const audio=dock.locator('audio');
+  await playNativeAudio(audio,info);
+  await expect(dock.locator('.music-player-now')).toContainText('Compact queue recording');
+  await audio.evaluate(a=>a.dataset.original='yes');
+  await expect(audio).toBeHidden();
+  expect(await audio.evaluate(a=>a.controls)).toBe(false);
+  const controls=dock.locator('.music-audio-controls');
+  await controls.getByRole('button',{name:'Pause',exact:true}).click();
+  await expect.poll(()=>audio.evaluate(a=>a.paused)).toBe(true);
+  const seek=controls.getByRole('slider',{name:'Seek',exact:true});
+  await expect(seek).toBeEnabled();
+  await seek.focus();await seek.press('Home');await seek.press('ArrowRight');await seek.press('ArrowRight');
+  await expect.poll(()=>audio.evaluate(a=>a.currentTime)).toBeCloseTo(2,0);
+  await expect(panel).toHaveAttribute('data-position','2');
+  const volume=controls.locator('.music-audio-volume');
+  await volume.locator('summary').click();
+  await volume.getByRole('button',{name:'Mute',exact:true}).click();
+  await expect.poll(()=>audio.evaluate(a=>a.muted)).toBe(true);
+  await volume.getByRole('button',{name:'Unmute',exact:true}).click();
+  await volume.getByRole('slider',{name:'Volume',exact:true}).fill('0.5');
+  await expect.poll(()=>audio.evaluate(a=>a.volume)).toBeCloseTo(.5,3);
+  await page.keyboard.press('Escape');
+  await controls.getByRole('button',{name:'Play',exact:true}).click();
+  await expect.poll(()=>audio.evaluate(a=>a.paused)).toBe(false);
+  for(const [width,height] of [[1729,900],[390,844],[800,320]]){
+    await page.setViewportSize({width,height});
+    if(await toggle.getAttribute('aria-expanded')==='true')await toggle.click();
+    const collapsed=(await dock.boundingBox()).height;
+    expect(collapsed).toBeLessThanOrEqual(width>960?96:160);
+    await toggle.click();
+    await expect(panel).toBeVisible();
+    const bar=await dock.boundingBox(),box=await panel.boundingBox();
+    expect(bar.height).toBeCloseTo(collapsed,0);
+    expect(box.width).toBeLessThanOrEqual(418);
+    expect(box.height).toBeLessThanOrEqual(260);
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y+box.height).toBeLessThanOrEqual(bar.y);
+    const options=dock.locator('.music-player-entries > li').last().locator('.music-queue-options');
+    await options.locator('summary').click();
+    const menu=options.locator('[popover]');
+    await expect(menu).toBeVisible();
+    const bounds=await menu.boundingBox();
+    expect(bounds.x).toBeGreaterThanOrEqual(0);
+    expect(bounds.x+bounds.width).toBeLessThanOrEqual(width);
+    expect(bounds.y).toBeGreaterThanOrEqual(0);
+    expect(bounds.y+bounds.height).toBeLessThanOrEqual(height);
+    for(const button of await menu.locator('button').all()){
+      expect(await button.evaluate(el=>{
+        const r=el.getBoundingClientRect();
+        return document.elementFromPoint(r.x+r.width/2,r.y+r.height/2)?.closest('button')===el;
+      })).toBe(true);
+    }
+    await menu.getByRole('button',{name:'Remove from queue',exact:true}).focus();
+    await page.screenshot({path:info.outputPath(`compact-queue-${width}-${height}.png`)});
+    await page.keyboard.press('Escape');
+    await expect(menu).toBeHidden();
+    await expect(options.locator('summary')).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(panel).toBeHidden();
+    await expect(toggle).toBeFocused();
+    await expect(audio).toHaveAttribute('data-original','yes');
+  }
+  // Ending the queue must stop the actual media as well as updating its label.
+  await audio.evaluate(a=>{a.currentTime=a.duration-.15;});
+  await expect(dock.locator('.music-player-now')).toHaveText('Choose a queued track to play.');
+  await expect.poll(()=>audio.evaluate(a=>a.paused && a.readyState===0 && !a.getAttribute('src') && !a.querySelector('source'))).toBe(true);
+  await page.locator('main').getByRole('button',{name:'Play',exact:true}).click();
+  await expect(dock.locator('.music-player-now')).toContainText('Compact queue recording');
+  await toggle.click();
+  const options=dock.locator('.music-player-entries .music-queue-options').last();
+  await options.locator('summary').click();
+  await options.getByRole('button',{name:'Remove from queue',exact:true}).click();
+  await expect(dock.locator('.music-player-entries > li')).toHaveCount(0);
+  await expect(toggle).toBeFocused();
+  await expect.poll(()=>audio.evaluate(a=>a.paused && a.readyState===0 && !a.getAttribute('src') && !a.querySelector('source'))).toBe(true);
+  const audit=await new AxeBuilder({page}).withTags(['wcag2a','wcag2aa','wcag21aa','wcag22aa']).analyze();
+  expect(audit.violations.map(v=>({id:v.id,targets:v.nodes.map(n=>n.target)}))).toEqual([]);
+});
