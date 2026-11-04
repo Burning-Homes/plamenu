@@ -11,6 +11,7 @@ async function journey(page,browser,info,noScript){
   await upload.getByRole('button',{name:'Save privately',exact:true}).press('Enter');
   await page.waitForURL(url=>/^\/music\/assets\/\d+$/.test(url.pathname));
   const id=new URL(page.url()).pathname.split('/').at(-1);
+  await openDetailsFor(page.getByRole('link',{name:'Create share link',exact:true,includeHidden:true}));
   await page.getByRole('link',{name:'Create share link',exact:true}).press('Enter');
   await page.getByRole('button',{name:'Create share link',exact:true}).press('Enter');
   const shared=await page.locator('#music-share-url').inputValue();

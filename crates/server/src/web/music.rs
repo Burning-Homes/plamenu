@@ -24,6 +24,8 @@ pub(super) fn total_duration(l: Locale, seconds: f64) -> maud::Markup {
 #[derive(Default, Deserialize)]
 pub struct CatalogueQuery {
     pub q: Option<String>,
+    #[serde(default)]
+    pub posts: bool,
     pub mine: Option<bool>,
     pub max_id: Option<i64>,
     pub tracks_before: Option<i64>,
@@ -38,28 +40,21 @@ pub(super) fn term_links(
     html! {span.music-term-links{@for (index,value) in values.iter().enumerate(){@if index>0{" · "}a href=(format!("/music/{}/{}",kind.path(),crate::music_feeds::term_segment(value))){(value)}}span.visually-hidden{(l.text(if matches!(kind,crate::music_feeds::Term::Tag){"music-entity-tags"}else{"music-entity-genres"}))}}}
 }
 pub(super) fn workspace_navigation(l: Locale, signed_in: bool, selected: &str) -> maud::Markup {
-    let library_selected = matches!(
+    let library_selected = matches!(selected, "mine" | "favourites" | "history" | "collections");
+    let tools_selected = matches!(
         selected,
-        "mine"
-            | "favourites"
-            | "history"
-            | "stats"
-            | "shares"
-            | "folders"
-            | "downloads"
-            | "collections"
+        "tools" | "stats" | "shares" | "folders" | "downloads" | "clients" | "radios" | "upload"
     );
-    let radio_selected = matches!(selected, "radios" | "streams");
     let browse_selected = !library_selected
-        && !radio_selected
-        && !matches!(selected, "upload" | "player" | "podcasts");
+        && !tools_selected
+        && !matches!(selected, "streams" | "player" | "podcasts");
     html! {
         div.music-workspace-navigation {
             nav.music-primary aria-label=(l.text("music-title")) {
                 @for (href, label, active) in [
                     ("/music", "music-discovery-browse", browse_selected),
                     ("/music/mine", "music-mine-title", library_selected),
-                    ("/music/streams", "music-live-radio", radio_selected),
+                    ("/music/streams", "music-live-radio", selected=="streams"),
                     ("/music/podcasts", "music-podcasts-title", selected=="podcasts"),
                 ] {
                     @if signed_in || !matches!(href,"/music/mine"|"/music/podcasts") {
@@ -68,25 +63,78 @@ pub(super) fn workspace_navigation(l: Locale, signed_in: bool, selected: &str) -
                 }
             }
             @if signed_in {
-                details.music-tools {
-                    summary {(l.text("music-more"))}
-                    nav.music-tools__links aria-label=(l.text("music-tools")) {
-                        a href="/music/player" {(l.text("music-now-playing"))}
-                        a href="/music/assets?mine=true&upload=true" {(l.text("music-upload-audio"))}
-                        a href="/music/collections?mine=true" {(l.text("music-collections-title"))}
-                        a href="/music/favourites" {(l.text("music-favourites-title"))}
-                        a href="/music/history" {(l.text("music-history-title"))}
-                        a href="/music/shares" {(l.text("music-shares-title"))}
-                        a href="/music/downloads" {(l.text("music-downloads-title"))}
-                        a href="/music/radios" {(l.text("music-radios-title"))}
-                        a href="/music/clients" {(l.text("music-clients-title"))}
-                        a href="/music/folders" {(l.text("music-folders-title"))}
-                        a href="/music/stats" {(l.text("music-stats-title"))}
-                    }
-                }
+                a.music-settings-link href="/music/player" aria-current=[(selected=="player").then_some("page")] {(l.text("music-now-playing"))}
+                a.music-settings-link href="/music/tools" aria-label=(l.text("music-tools")) aria-current=[tools_selected.then_some("page")] {(l.text("music-tools-short"))}
             }
         }
     }
+}
+
+/// Shared browse categories preserve the search when switching resource types.
+pub(super) fn browse_navigation(l: Locale, selected: &str, query: &str) -> maud::Markup {
+    html! {nav.music-browse-types aria-label=(l.text("music-browse-types")) {
+        @for (path,label,key) in [
+            ("/music", "music-mine-tracks", "tracks"),
+            ("/music/albums", "music-albums-title", "albums"),
+            ("/music/artists", "music-artists-title", "artists"),
+            ("/music/collections?kind=playlist", "music-mine-playlists", "playlists"),
+            ("/music?posts=true", "music-community", "posts"),
+        ] {
+            a href=(format!("{path}{}{}",if path.contains('?'){"&"}else{"?"},serde_urlencoded::to_string([("q",query)]).unwrap_or_default())) aria-current=[(selected==key).then_some("page")] {(l.text(label))}
+        }
+    }}
+}
+
+pub async fn tools(
+    State(state): State<AppState>,
+    user: super::session::WebUser,
+) -> Result<Response, ApiError> {
+    user.current.require_scope("read:statuses")?;
+    let l = user.locale;
+    let subscriptions = crate::music_follows::list(&state, user.current.account.id).await?;
+    let body = html! {section.column.music-library.music-settings {
+        h1{(l.text("music-tools"))}
+        (workspace_navigation(l,true,"tools"))
+        p.music-intro{(l.text("music-tools-intro"))}
+        @for (heading, items) in [
+            ("music-tools-library", vec![
+                ("/music/assets?mine=true&upload=true", "music-upload-audio", "music-tools-upload-hint"),
+                ("/music/collections?mine=true", "music-collections-title", "music-tools-collections-hint"),
+                ("/music/artists?mine=true", "music-manage-catalogue", "music-tools-catalogue-hint"),
+                ("/music/saved", "music-saved-manager", "music-tools-saved-hint"),
+            ]),
+            ("music-tools-listening", vec![
+                ("/music/history", "music-history-title", "music-tools-history-hint"),
+                ("/music/stats", "music-stats-title", "music-tools-stats-hint"),
+                ("/music/downloads", "music-downloads-title", "music-tools-downloads-hint"),
+                ("/music/shares", "music-shares-title", "music-tools-shares-hint"),
+            ]),
+            ("music-tools-connect", vec![
+                ("/music/clients", "music-clients-title", "music-tools-clients-hint"),
+                ("/music/folders", "music-folders-title", "music-tools-folders-hint"),
+                ("/music/streams?mine=true", "music-tools-broadcast", "music-tools-broadcast-hint"),
+                ("/music/radios", "music-radios-title", "music-tools-radios-hint"),
+            ]),
+        ] {section.music-settings-group {
+            h2{(l.text(heading))}
+            ul.music-tool-cards {@for (href,title,hint) in items {li{a href=(href) aria-labelledby=(format!("{title}-label")) aria-describedby=(format!("{title}-hint")){strong id=(format!("{title}-label")){(l.text(title))}span id=(format!("{title}-hint")){(l.text(hint))}}}}}
+        }}
+        section.music-settings-group {
+            h2{(l.text("music-tools-sources"))}
+            p{(l.text("music-tools-sources-hint"))}
+            (super::music_discovery::lookup(&user,""))
+            (super::music_remote::lookup(&user))
+            (subscriptions_view(l,Some(&user),&subscriptions))
+        }
+    }};
+    Ok((
+        [
+            (header::CACHE_CONTROL, "private, no-store"),
+            (header::VARY, "Cookie"),
+        ],
+        layout::shell(&l.text("music-tools"), Some(&user), &body),
+    )
+        .into_response())
 }
 
 /// Native resource pages expose their existing music subscription directly.
@@ -155,11 +203,6 @@ pub async fn index(
         )
         .await;
     }
-    let subscriptions = if let Some(viewer) = viewer {
-        crate::music_follows::list(&state, viewer).await?
-    } else {
-        Vec::new()
-    };
     let page = crate::audio::catalogue(&state, viewer, mine, query, q.max_id).await?;
     let entities =
         crate::entities::render_statuses(&state.pool, &state.config.domain, &page.items, viewer)
@@ -192,16 +235,21 @@ pub async fn index(
 
         form.settings-form.music-search method="get" action="/music" {
             @if mine {input type="hidden" name="mine" value="true";}
+            @if q.posts {input type="hidden" name="posts" value="true";}
             label.visually-hidden for="music-search" {(l.text("music-hub-search"))}
             input id="music-search" type="search" name="q" value=(query) maxlength="2048" placeholder=(l.text("music-hub-placeholder"));
             button type="submit" {(l.text("music-search-submit"))}
         }
-        @if query.is_empty() {p.music-search-hint{(l.text("music-hub-search-hint"))}}
-        (available)
-        @if !entities.is_empty(){h2{(l.text("music-audio-posts"))}(view::feed(&entities,&ctx))}
-        (subscriptions_view(l,user.as_ref(),&subscriptions))
-
-        @if let Some(before)=page.before {a href=(format!("/music?mine={mine}&max_id={before}&{}",serde_urlencoded::to_string([("q",query)]).unwrap_or_default())) {(l.text("music-older"))}}
+        (browse_navigation(l,if q.posts {"posts"} else {"tracks"},query))
+        @if q.posts {
+            p.music-intro{(l.text("music-community-hint"))}
+            @if entities.is_empty(){p.music-empty-state{(l.text("music-community-empty"))}}
+            (view::feed(&entities,&ctx))
+            @if let Some(before)=page.before {a href=(format!("/music?posts=true&mine={mine}&max_id={before}&{}",serde_urlencoded::to_string([("q",query)]).unwrap_or_default())) {(l.text("music-older"))}}
+        } @else {
+            @if query.is_empty(){p.music-intro{(l.text("music-listen-intro"))}}
+            (available)
+        }
     }};
     let mut response = layout::shell(&l.text("music-title"), user.as_ref(), &body).into_response();
     response
@@ -225,7 +273,7 @@ fn subscriptions_view(
                 p {(l.text("music-subscription-hint"))}
                 form.settings-form method="post" action="/web/music/follows" {
                     input type="hidden" name="csrf" value=(user.csrf);
-                    input type="hidden" name="operation" value="follow";
+                    input type="hidden" name="operation" value="follow";input type="hidden" name="return_to" value="/music/tools";
                     label for="music-follow-url" {(l.text("music-follow-url"))}
                     input id="music-follow-url" type="url" name="url" required maxlength="2048";
                     button type="submit" {(l.text("music-follow"))}
@@ -235,7 +283,7 @@ fn subscriptions_view(
                     @if subscription.pending {" — " (l.text("music-follow-pending"))}
                     form method="post" action="/web/music/follows" {
                         input type="hidden" name="csrf" value=(user.csrf);
-                        input type="hidden" name="operation" value="unfollow";
+                        input type="hidden" name="operation" value="unfollow";input type="hidden" name="return_to" value="/music/tools";
                         input type="hidden" name="url" value=(subscription.target_uri);
                         button type="submit" {(l.text("music-unfollow"))}
                     }
@@ -275,7 +323,7 @@ pub async fn follow_action(
             p.settings__error role="alert" {(message)}
             form.settings-form method="post" action="/web/music/follows" {
                 input type="hidden" name="csrf" value=(user.csrf);
-                input type="hidden" name="operation" value="follow";
+                input type="hidden" name="operation" value="follow";input type="hidden" name="return_to" value="/music/tools";
                 label for="music-follow-url" {(user.locale.text("music-follow-url"))}
                 input id="music-follow-url" type="url" name="url" required maxlength="2048" value=(target);
                 button type="submit" {(user.locale.text("music-follow"))}

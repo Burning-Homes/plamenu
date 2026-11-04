@@ -7362,6 +7362,21 @@
     document.addEventListener('submit', async event => {
       const form = event.target;
       if (event.defaultPrevented || !(form instanceof HTMLFormElement)) return;
+      if (form.matches('.music-enqueue')) {
+        event.preventDefault();
+        const button = event.submitter; if (button) button.disabled = true;
+        let feedback = form.querySelector('[role=status]');
+        if (!feedback) { feedback = document.createElement('p'); feedback.setAttribute('role','status'); form.append(feedback); }
+        feedback.textContent = '';
+        try {
+          const response = await fetch(form.action, {method:'POST',body:new URLSearchParams(new FormData(form)),credentials:'same-origin',headers:{Accept:'application/json'}});
+          if (!response.ok || response.redirected) throw new Error('Queue unavailable');
+          feedback.textContent = form.dataset.success;
+          document.querySelector('audio.music-player-audio')?.dispatchEvent(new CustomEvent('plamenu:music-refresh',{detail:{keepPaused:true}}));
+        } catch { feedback.textContent = form.dataset.error; }
+        finally { if(button) button.disabled = false; }
+        return;
+      }
       if (form.matches('.music-play-now')) {
         event.preventDefault();
         const button = event.submitter; if (button) button.disabled=true;
@@ -7378,7 +7393,10 @@
             musicDock.querySelector('audio.music-player-audio').dispatchEvent(new Event('plamenu:music-refresh'));
           } else {
             dockMusicPlayer(player);
-            player.querySelector('audio.music-player-audio').play().catch(()=>{});
+            player.querySelector('audio.music-player-audio').play().catch(reason=>{
+              const feedback=player.querySelector('.music-player-error');
+              feedback.textContent=reason?.name==='NotAllowedError' ? feedback.dataset.autoplayBlocked : feedback.dataset.playbackError;
+            });
           }
         } catch {
           let error=form.querySelector('[role=alert]');
@@ -7600,7 +7618,7 @@ if (musicAudio && !musicAudio.dataset.playerBound) {
     });
   }
   function formKey(form) {
-    return ["action", "entry_id", "direction", "asset_id", "status_id", "episode_id", "remote_id", "collection_id", "podcast_id", "offset", "oldest"].map(key => form.elements.namedItem(key)?.value || "").join(":");
+    return (form.dataset.mode || "") + ":" + ["action", "entry_id", "direction", "asset_id", "status_id", "episode_id", "remote_id", "collection_id", "podcast_id", "offset", "oldest"].map(key => form.elements.namedItem(key)?.value || "").join(":");
   }
   function preserveDrafts(old, next) {
     let focus = null;
@@ -7624,6 +7642,8 @@ if (musicAudio && !musicAudio.dataset.playerBound) {
     return focus;
   }
   function reportError() { error.textContent = error.dataset.error; }
+  musicAudio.addEventListener('error', () => { error.textContent = error.dataset.playbackError; });
+  musicAudio.addEventListener('playing', () => { error.textContent = ''; });
   function formData(action) {
     const form = document.querySelector("form.music-player-command");
     if (!form) return null;
@@ -7682,7 +7702,9 @@ if (musicAudio && !musicAudio.dataset.playerBound) {
       listening = null;
     }
     if (current && (wasPlaying || ["select", "next", "previous"].includes(action))) {
-      musicAudio.play().then(startListening).catch(() => { /* Native play controls remain available. */ });
+      musicAudio.play().then(startListening).catch(reason => {
+        error.textContent = reason?.name === 'NotAllowedError' ? error.dataset.autoplayBlocked : error.dataset.playbackError;
+      });
     }
     bindQueueForms();
     if (["add", "collection"].includes(action)) history.replaceState(null, "", playerUrl);
@@ -7897,8 +7919,8 @@ if (musicAudio && !musicAudio.dataset.playerBound) {
     const data = formData(event.detail);
     if (data) submit(data, event.detail);
   });
-  musicAudio.addEventListener('plamenu:music-refresh', () => {
-    pending = pending.catch(() => {}).then(() => refresh('select')).catch(reportError);
+  musicAudio.addEventListener('plamenu:music-refresh', event => {
+    pending = pending.catch(() => {}).then(() => refresh(event.detail?.keepPaused ? undefined : 'select')).catch(reportError);
   });
   bindQueueForms();
 }

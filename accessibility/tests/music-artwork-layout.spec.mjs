@@ -47,8 +47,8 @@ async function journey(page, info, noScript) {
   await upload.getByText('More music details (optional)',{exact:true}).click();
   await upload.getByLabel('Artist', {exact: true}).fill('Rage Against The Machine');
   await upload.getByRole('button', {name: 'Publish now', exact: true}).press('Enter');
-  await expect(page.locator('section.music-library > audio')).toHaveCount(1);
-  await expect(page.locator('form[action="/web/music/play"]')).toHaveCount(0);
+  await expect(page.locator('section.music-library audio')).toHaveCount(0);
+  await expect(page.locator('form[action="/web/music/play"]')).toHaveCount(1);
   await openDetailsFor(page.getByText('Change artwork', {exact: true}));
   await page.getByLabel('Image file', {exact: true}).setInputFiles(largeArtwork());
   const artworkButton = page.getByRole('button', {name: 'Upload image', exact: true});
@@ -84,6 +84,7 @@ async function journey(page, info, noScript) {
     }
     await page.screenshot({path: info.outputPath(`artwork-${width}.png`), fullPage: true});
   }
+  await page.goto('/music?posts=true&q=' + encodeURIComponent(title));
   const post = page.locator('.status').filter({hasText: title});
   await expect(post.locator('audio')).toHaveCount(1);
   await expect(post.getByRole('button', {name: 'Play', exact: true})).toHaveCount(0);

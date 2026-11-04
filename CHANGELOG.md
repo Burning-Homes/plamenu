@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Reorganize Music around discovery, a personal library, live radio and podcasts.
+  Move specialist tools into explained Music settings, add browse categories and
+  cover grids, and simplify track pages around one persistent player.
+- Add a playlist picker so songs can be added without copying links, plus direct
+  queue additions and individual playlist playback with current access checks.
+  Make shuffle and repeat ordinary player controls; keep destinations and precise seeking in
+  Advanced playback. Preserve server-rendered forms and English/Russian labels.
+
 ## [0.7.0] — 2026-10-27
 
 - Add a music catalogue with native audio publication, artist and album metadata,

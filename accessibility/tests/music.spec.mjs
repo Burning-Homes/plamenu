@@ -22,6 +22,7 @@ async function journey(page,info,noScript){
   await signIn(page);
   await page.goto('/music');
   await expect(page.getByRole('heading',{name:'Music',exact:true})).toBeVisible();
+  await page.getByRole('link',{name:'Music settings',exact:true}).press('Enter');
   await page.getByText('Music subscriptions',{exact:true}).press('Enter');
   const publisher=info.project.name==='chromium-no-javascript'?'a11y_chromium_desktop':'a11y_chromium_no_javascript';
   const account=await page.request.get('/api/v1/accounts/lookup?acct='+publisher);
@@ -89,7 +90,7 @@ async function journey(page,info,noScript){
   await playNativeAudio(page.locator('audio'),info);
   await expect.poll(()=>page.locator('audio').evaluate(a=>a.currentTime),{timeout:15000}).toBeGreaterThan(0);
   expect(await page.locator('audio').evaluate(a=>a.error?.code||null)).toBeNull();
-  await page.goto('/music?mine=true');
+  await page.goto('/music?mine=true&posts=true');
   await page.getByRole('searchbox',{name:'Search music or paste a link'}).fill(title);
   await page.getByRole('searchbox',{name:'Search music or paste a link'}).press('Enter');
   await expect(page.locator('audio')).toHaveCount(1);

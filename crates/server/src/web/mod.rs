@@ -153,6 +153,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/", get(pages::home))
         .route("/music", get(music::index))
+        .route("/music/tools", get(music::tools))
         .route("/music/open", get(music_discovery::open))
         .route("/music/discover", get(music_discovery::browse))
         .route("/web/music/remote/{id}/play", post(music_remote::play))
@@ -283,6 +284,7 @@ pub fn router() -> Router<AppState> {
         )
         .route("/web/music/player", post(music_player::command))
         .route("/web/music/play", post(music_player::play))
+        .route("/web/music/enqueue", post(music_player::enqueue))
         .merge(music_artworks::router())
         .route("/music/artists", get(music_entities::artists))
         .route("/music/artists/new", get(music_entities::new_artist))
@@ -334,6 +336,10 @@ pub fn router() -> Router<AppState> {
         )
         .route("/music/assets", get(music_assets::index))
         .route("/music/collections", get(music_collections::index))
+        .route(
+            "/music/collections/add",
+            get(music_collections::choose_playlist),
+        )
         .route("/music/radios", get(music_radios::index))
         .route("/music/radios/{id}", get(music_radios::show))
         .route("/web/music/radios/create", post(music_radios::create))

@@ -170,7 +170,7 @@ fn render(
             p{(l.text("music-player-window-hint"))}p{a href="/music" {(l.text("music-player-browse"))}}
             }
             p{a href="/music/history" {(l.text("music-history-title"))}}
-            p.music-player-error role="status" data-error=(l.text("music-player-error")){}
+            p.music-player-error role="status" data-error=(l.text("music-player-error")) data-playback-error=(l.text("music-playback-failed")) data-autoplay-blocked=(l.text("music-playback-paused")){}
             p.music-history-feedback role="status" data-recorded=(l.text("music-history-recorded")){}
         }
         section.column.music-player data-device=(device) data-revision=(queue.revision) data-current=(queue.current_entry_id.as_deref().unwrap_or_default()) data-position=(queue.position_seconds) data-stream=(selected.map_or("",|p|p.stream_url.as_str())) data-url=(selected.map_or("",|p|p.url.as_str())) data-image=(selected.and_then(|p|p.image_url.as_deref()).unwrap_or_default()) data-title=(selected.map_or_else(||l.text(if queue.entries.is_empty(){"music-player-empty"}else{"music-player-choose-track"}),|p|format!("{} — {}",p.title,p.artist))) {
@@ -198,16 +198,24 @@ fn render(
                     form.music-player-command method="post" action="/web/music/player" {(hidden(user,queue,action))button type="submit"{(l.text(label))}}
                 }
             }
-            details.music-advanced-playback id="music-player-advanced"{summary{(l.text("music-player-advanced"))}
-            form.music-player-command.settings-form method="post" action="/web/music/player" {
-                (hidden(user,queue,"settings"))
-                label for="music-player-repeat"{(l.text("music-player-repeat"))}
-                select id="music-player-repeat" name="repeat_mode"{
-                    @for (value,label) in [("off","music-player-repeat-off"),("one","music-player-repeat-one"),("all","music-player-repeat-all")] {option value=(value) selected[queue.repeat_mode==value]{(l.text(label))}}
+            div.music-playback-modes {
+                form.music-player-command data-mode="shuffle" method="post" action="/web/music/player" {
+                    (hidden(user,queue,"settings"))
+                    input type="hidden" name="repeat_mode" value=(queue.repeat_mode);
+                    input type="hidden" name="shuffle" value=(!queue.shuffle);
+                    button.button--quiet type="submit" aria-pressed=(queue.shuffle.to_string()) {(l.text("music-player-shuffle"))}
                 }
-                label {input type="checkbox" name="shuffle" value="true" checked[queue.shuffle];(l.text("music-player-shuffle"))}
-                button type="submit"{(l.text("music-player-save-settings"))}
+                form.music-player-command data-mode="repeat" method="post" action="/web/music/player" {
+                    (hidden(user,queue,"settings"))
+                    input type="hidden" name="shuffle" value=(queue.shuffle);
+                    input type="hidden" name="repeat_mode" value=(match queue.repeat_mode.as_str(){"off"=>"all","all"=>"one",_=>"off"});
+                    button.button--quiet type="submit" aria-pressed=(if queue.repeat_mode=="off"{"false"}else{"true"}) {
+                        (l.text(match queue.repeat_mode.as_str(){"all"=>"music-repeat-all","one"=>"music-repeat-one",_=>"music-repeat-off"}))
+                    }
+                }
             }
+            details.music-advanced-playback id="music-player-advanced"{summary{(l.text("music-player-advanced"))}
+                p{(l.text("music-player-advanced-hint"))}
                 @if addition.is_none() && collection.is_none(){(device_picker(page,device,l))}
             @if let Some(item)=selected {
                 form.music-player-command.settings-form method="post" action="/web/music/player" {
@@ -323,7 +331,28 @@ pub fn link(user: &WebUser, kind: &str, id: i64) -> Markup {
 }
 
 pub(super) fn queue_link(user: &WebUser, kind: &str, id: i64) -> Markup {
+    html! {(enqueue_form(user,kind,id))(advanced_queue_link(user,kind,id))}
+}
+
+pub(super) fn enqueue_form(user: &WebUser, kind: &str, id: i64) -> Markup {
+    html! {form.music-enqueue data-error=(user.locale.text("music-play-action-error")) data-success=(user.locale.text("music-queue-added")) method="post" action="/web/music/enqueue" {
+        input type="hidden" name="csrf" value=(user.csrf);
+        input type="hidden" name=(format!("{kind}_id")) value=(id);
+        button.button--quiet type="submit"{(user.locale.text("music-player-add"))}
+    }}
+}
+
+pub(super) fn advanced_queue_link(user: &WebUser, kind: &str, id: i64) -> Markup {
     html! {details {summary{(user.locale.text("music-player-queue-tools"))}p{a.music-player-open href=(format!("/music/player?{kind}_id={id}")) target="plamenu-music-player"{(user.locale.text("music-player-open"))}}}}
+}
+
+pub(super) fn playlist_entry_form(user: &WebUser, collection: i64, entry: &str) -> Markup {
+    html! {form.music-play-now data-error=(user.locale.text("music-play-action-error")) method="post" action="/web/music/play" {
+        input type="hidden" name="csrf" value=(user.csrf);
+        input type="hidden" name="collection_id" value=(collection);
+        input type="hidden" name="collection_entry_id" value=(entry);
+        button type="submit"{(user.locale.text("music-play-now"))}
+    }}
 }
 
 /// Listening is an explicit mutation; viewing a song never replaces a queue.
@@ -332,7 +361,7 @@ pub(super) fn play_form(user: &WebUser, kind: &str, id: i64) -> Markup {
 }
 
 pub(super) fn source_play_form(l: super::i18n::Locale, csrf: &str, kind: &str, id: &str) -> Markup {
-    html! {form.music-play-now data-error=(l.text("music-player-error")) method="post" action="/web/music/play" {
+    html! {form.music-play-now data-error=(l.text("music-play-action-error")) method="post" action="/web/music/play" {
         input type="hidden" name="csrf" value=(csrf);
         input type="hidden" name=(format!("{kind}_id")) value=(id);
         button type="submit"{(l.text("music-play-now"))}
@@ -353,6 +382,46 @@ pub async fn play(
         Ok(response) => Ok(response),
         Err(error) => play_problem(&user, error),
     }
+}
+
+/// Append without replacing the current track or starting playback.
+pub async fn enqueue(
+    State(state): State<AppState>,
+    user: WebUser,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    user.current.require_scope("write:statuses")?;
+    let pairs = settings::form_pairs(&body).map_err(ApiError::Unprocessable)?;
+    if settings::field(&pairs, "csrf") != Some(user.csrf.as_str()) {
+        return Ok(super::session::csrf_rejection());
+    }
+    let source = Source {
+        asset_id: settings::field(&pairs, "asset_id").map(str::to_owned),
+        status_id: settings::field(&pairs, "status_id").map(str::to_owned),
+        remote_id: settings::field(&pairs, "remote_id").map(str::to_owned),
+        episode_id: settings::field(&pairs, "episode_id").map(str::to_owned),
+    };
+    let sources = selection_sources(&state, &user, &pairs, source).await?;
+    let queue = music_queues::get(&state, user.current.account.id, "web").await?;
+    // The queue service rechecks source access and uses its revision to reject races.
+    music_queues::change(
+        &state,
+        user.current.account.id,
+        "web",
+        &music_queues::Change {
+            revision: queue.revision,
+            action: music_queues::Action::Add { sources },
+        },
+    )
+    .await?;
+    if headers
+        .get(header::ACCEPT)
+        .is_some_and(|value| value == "application/json")
+    {
+        return Ok(Json(json!({"added":true})).into_response());
+    }
+    Ok(settings::redirect_to("/music/player"))
 }
 
 async fn play_selection(
@@ -405,7 +474,7 @@ async fn play_selection(
 }
 
 pub(super) fn url_play_form(user: &WebUser, url: &str) -> Markup {
-    html! {form.music-play-now data-error=(user.locale.text("music-player-error")) method="post" action="/web/music/play"{
+    html! {form.music-play-now data-error=(user.locale.text("music-play-action-error")) method="post" action="/web/music/play"{
         input type="hidden" name="csrf" value=(user.csrf);input type="hidden" name="url" value=(url);
         button type="submit"{(user.locale.text("music-play-now"))}
     }}
@@ -447,6 +516,13 @@ async fn selection_sources(
     .into_iter()
     .filter_map(|(kind, id)| id.map(|id| (kind, id)))
     .collect::<Vec<_>>();
+    if settings::field(pairs, "collection_entry_id").is_some()
+        && (groups.len() != 1 || groups[0].0 != "collection")
+    {
+        return Err(ApiError::Unprocessable(
+            "Choose a playlist for this entry".into(),
+        ));
+    }
     if groups.is_empty() {
         return Ok(vec![source]);
     }
@@ -466,6 +542,21 @@ async fn selection_sources(
     }
     let (kind, id) = groups[0];
     if kind == "collection" {
+        if let Some(entry) = settings::field(pairs, "collection_entry_id") {
+            let row = crate::music_collections::readable_entry(
+                state,
+                id.parse().map_err(|_| ApiError::NotFound)?,
+                entry.parse().map_err(|_| ApiError::NotFound)?,
+                user.current.account.id,
+            )
+            .await?;
+            return Ok(vec![Source {
+                asset_id: row.asset_id.map(|id| id.to_string()),
+                status_id: row.status_id.map(|id| id.to_string()),
+                remote_id: row.remote_id.map(|id| id.to_string()),
+                episode_id: row.episode_id.map(|id| id.to_string()),
+            }]);
+        }
         return music_queues::collection_sources(state, user.current.account.id, id).await;
     }
     let kind = if kind == "album" {
@@ -492,7 +583,7 @@ async fn selection_sources(
 }
 
 pub(super) fn group_play_form(user: &WebUser, kind: &str, id: i64, after: Option<i64>) -> Markup {
-    html! {form.music-play-now data-error=(user.locale.text("music-player-error")) method="post" action="/web/music/play"{
+    html! {form.music-play-now data-error=(user.locale.text("music-play-action-error")) method="post" action="/web/music/play"{
         input type="hidden" name="csrf" value=(user.csrf);input type="hidden" name=(format!("{kind}_id")) value=(id);
         @if let Some(after)=after{input type="hidden" name="after" value=(after);}
         button type="submit"{(user.locale.text("music-play-all"))}

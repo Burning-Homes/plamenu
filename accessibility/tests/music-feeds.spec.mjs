@@ -90,6 +90,7 @@ async function journey(page,browser,info,noScript){
   await page.getByRole('link',{name:tag,exact:true}).press('Enter');
   await expect(page.getByRole('link',{name:title+' playlist',exact:true})).toBeVisible();
   await page.goto(collection);
+  await openDetailsFor(page.getByRole('link',{name:'Create share link',exact:true,includeHidden:true}));
   await page.getByRole('link',{name:'Create share link',exact:true}).press('Enter');
   await page.getByRole('button',{name:'Create share link',exact:true}).press('Enter');
   const shared=await page.locator('#music-share-url').inputValue();

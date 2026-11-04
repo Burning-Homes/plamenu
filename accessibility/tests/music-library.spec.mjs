@@ -1,4 +1,4 @@
-import {freshMusicAudio} from '../session.mjs';
+import {freshMusicAudio,playNativeAudio} from '../session.mjs';
 import {test,expect} from '../fixtures.mjs';
 import AxeBuilder from '@axe-core/playwright';
 import {signIn,openDetailsFor} from '../session.mjs';
@@ -219,14 +219,14 @@ async function journey(page,browser,info,noScript){
     await expect(page.getByRole('link',{name:albumName,exact:true})).toHaveAttribute('href',new URL(createdAlbumUrl).pathname);
     await expect(page.locator('section.music-library .status__content strong')).toHaveText('reviewed');
     expect((await anonymous.request.get(trackImage)).status()).toBe(200);
-    const audio=page.locator('audio');
-    await expect.poll(()=>audio.evaluate(a=>a.readyState)).toBeGreaterThan(0);
-    if(info.project.name.startsWith('webkit')){
-      const box=await audio.boundingBox();
-      await audio.click({position:{x:info.project.name==='webkit-desktop'?56:20,y:box.height/2}});
-    }else await audio.press('Space');
+    const trackUrl=page.url();
+    await page.getByRole('button',{name:'Play',exact:true}).press('Enter');
+    const audio=page.locator('audio.music-player-audio');
+    await expect.poll(()=>audio.evaluate(a=>a.readyState)).toBeGreaterThan(1);
+    await playNativeAudio(audio,info);
     await expect.poll(()=>audio.evaluate(a=>a.currentTime),{timeout:15000}).toBeGreaterThan(0);
     expect(await audio.evaluate(a=>a.error?.code||null)).toBeNull();
+    await page.goto(trackUrl);
     await page.getByRole('link',{name:artistName,exact:true}).press('Enter');
     await page.waitForURL(url=>/^\/music\/artists\/\d+$/.test(url.pathname));
     const artistUrl=page.url();
@@ -357,6 +357,7 @@ async function journey(page,browser,info,noScript){
     expect(Number(await page.locator('.music-total-duration').getAttribute('data-seconds'))).toBeCloseTo(trackDuration*2,3);
     await expect(page.locator('section.music-library')).toContainText('Readable tracks: 2');
     const firstId=await entries.first().locator('input[name="entry"]').inputValue();
+    await openDetailsFor(entries.first().getByRole('button',{name:'Move down',exact:true,includeHidden:true}));
     await entries.first().getByRole('button',{name:'Move down',exact:true}).press('Enter');
     await expect(entries.last().locator('input[name="entry"]')).toHaveValue(firstId);
     const exported=await anonymous.request.get(new URL(`/music/collections/${collectionId}/export.m3u`,collectionUrl).href);
@@ -372,6 +373,7 @@ async function journey(page,browser,info,noScript){
       {url:libraryUrl,name:libraryName},{url:collectionUrl,name},
     ]);
     await page.goto(collectionUrl);
+    await openDetailsFor(entries.first().getByRole('button',{name:'Remove from collection',exact:true,includeHidden:true}));
     await entries.first().getByRole('button',{name:'Remove from collection',exact:true}).press('Enter');
     await expect(entries).toHaveCount(1);
     expect(Number(await page.locator('.music-total-duration').getAttribute('data-seconds'))).toBeCloseTo(trackDuration,3);
@@ -407,6 +409,22 @@ async function journey(page,browser,info,noScript){
     expect(await guest.content()).not.toContain(artistName);
     await audit(guest,noScript);
     await guest.close();
+    // A stale playlist row must not play a source whose access was revoked.
+    const listenerContext=await browser.newContext({...info.project.use,baseURL:process.env.A11Y_BASE_URL,javaScriptEnabled:!noScript});
+    try {
+      const listener=await listenerContext.newPage();
+      await listener.goto('/login');
+      await listener.locator('input[name=identifier]').fill('music_viewer_'+info.project.name.replaceAll('-','_'));
+      await listener.locator('input[name=password]').fill(process.env.A11Y_PASSWORD);
+      await Promise.all([listener.waitForURL(url=>url.pathname==='/'),listener.locator('button[type=submit]').click()]);
+      await listener.goto('/music/player');
+      const token=await listener.locator('form.music-player-command input[name=csrf]').first().inputValue();
+      const current=await listener.locator('section.music-player').getAttribute('data-current');
+      const denied=await listener.request.post('/web/music/play',{form:{csrf:token,collection_id:collectionId,collection_entry_id:firstId},maxRedirects:0});
+      expect(denied.status()).toBe(404);
+      await listener.reload();
+      await expect(listener.locator('section.music-player')).toHaveAttribute('data-current',current);
+    } finally {await listenerContext.close();}
     await page.goto(collectionUrl);
     const sharing=page.locator(`form[action="/web/music/collections/${collectionId}/contents-sharing"]`);
     await openDetailsFor(sharing);

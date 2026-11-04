@@ -254,6 +254,31 @@ pub async fn delete(
 pub async fn entries(state: &AppState, collection: i64) -> Result<Vec<Entry>, ApiError> {
     Ok(sqlx::query_as("SELECT * FROM music_collection_entries WHERE collection_id=$1 ORDER BY position,id LIMIT 10000").bind(collection).fetch_all(&state.pool).await.map_err(DbError::from)?)
 }
+/// Resolve one playlist row with both collection and current source permissions.
+pub(crate) async fn readable_entry(
+    state: &AppState,
+    collection: i64,
+    entry: i64,
+    viewer: i64,
+) -> Result<Entry, ApiError> {
+    get(state, collection, Some(viewer)).await?;
+    let row: Entry =
+        sqlx::query_as("SELECT * FROM music_collection_entries WHERE collection_id=$1 AND id=$2")
+            .bind(collection)
+            .bind(entry)
+            .fetch_optional(&state.pool)
+            .await
+            .map_err(DbError::from)?
+            .ok_or(ApiError::NotFound)?;
+    if sources(state, std::slice::from_ref(&row), Some(viewer))
+        .await?
+        .is_empty()
+    {
+        return Err(ApiError::NotFound);
+    }
+    Ok(row)
+}
+
 #[derive(Debug, Serialize)]
 pub struct Statistics {
     pub track_count: i64,

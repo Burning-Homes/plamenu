@@ -253,19 +253,32 @@ pub async fn show(
     let l = user
         .as_ref()
         .map_or_else(|| super::i18n::Locale::from_headers(&headers), |u| u.locale);
-    let body = html! {section.column.music-library {
-        h1{(asset.title)}
-        @if q.reused.unwrap_or(false) && user.as_ref().is_some_and(|user|user.current.account.id==asset.owner_id){p role="status"{(l.text("music-upload-reused"))}}
+    let body = html! {section.column.music-library.music-track-page {
         (super::music::workspace_navigation(l,user.is_some(),"tracks"))
-        (super::music_artworks::images(l,&asset.title,&artworks))
-        (collected)
-        @if artworks.is_empty(){@if let Some(art)=asset.artwork_id{img.music-artwork src=(format!("/music/artwork/{art}")) width=(asset.artwork_width.unwrap_or(1)) height=(asset.artwork_height.unwrap_or(1)) alt=(format!("{}: {}",asset.title,l.text("music-artwork-cover")));}}
-        (credits)
-        dl.status__music {
-            @if !asset.genre.is_empty(){dt{(l.text("music-genre"))}dd{(super::music::term_links(l,crate::music_feeds::Term::Genre,&asset.genre.split([';',',','|']).map(str::trim).filter(|term|!term.is_empty()).map(str::to_owned).collect::<Vec<_>>()))}}
-            @for (label,value) in [("music-year",asset.release_year),("music-track-number",asset.track_number),("music-disc-number",asset.disc_number)]{@if let Some(value)=value{dt{(l.text(label))}dd{(value)}}}
-            @if let Some(mbid)=&asset.musicbrainz_id{dt{(l.text("music-mbid"))}dd{(mbid)}}
+        header.music-release-header {
+            div.music-release-art {
+                (super::music_artworks::images(l,&asset.title,&artworks))
+                @if artworks.is_empty(){@if let Some(art)=asset.artwork_id{img.music-artwork src=(format!("/music/artwork/{art}")) width=(asset.artwork_width.unwrap_or(1)) height=(asset.artwork_height.unwrap_or(1)) alt=(format!("{}: {}",asset.title,l.text("music-artwork-cover")));}
+                @else {span.music-release-placeholder aria-hidden="true"{(super::view::icon("music"))}}}
+            }
+            div.music-release-info {
+                p.music-eyebrow{(l.text("music-kind-track"))}
+                h1{(asset.title)}
+                (credits)
+                @if let Some(year)=asset.release_year{p{(year)}}
+                @if !asset.genre.is_empty(){p{(super::music::term_links(l,crate::music_feeds::Term::Genre,&asset.genre.split([';',',','|']).map(str::trim).filter(|term|!term.is_empty()).map(str::to_owned).collect::<Vec<_>>()))}}
+                div.music-release-actions {
+                    @if let Some(user)=&user{(super::music_player::play_form(user,"asset",id))
+                        (super::music_favourites::form(l,&user.csrf,Some(&id.to_string()),None,saved,&format!("/music/assets/{id}")))
+                        (super::music_player::enqueue_form(user,"asset",id))
+                        (super::music_collections::playlist_link(user,"asset",id))
+                    }
+                }
+                (collected)
+                @if user.is_none(){audio controls preload="none" aria-label=(asset.title) src=(format!("/music/assets/{id}/stream")){}}
+            }
         }
+        @if q.reused.unwrap_or(false) && user.as_ref().is_some_and(|user|user.current.account.id==asset.owner_id){p role="status"{(l.text("music-upload-reused"))}}
         @if !asset.description.is_empty(){(super::music_track_details::description(&asset))}
         @if !asset.tags.is_empty(){p{(l.text("music-entity-tags")) ": "(super::music::term_links(l,crate::music_feeds::Term::Tag,&asset.tags))}}
         @if !asset.extra_artists.is_empty(){p{(l.text("music-track-credits")) ": "(asset.extra_artists.join(", "))}}
@@ -273,9 +286,7 @@ pub async fn show(
             p{(l.text(if publication_url.is_some(){"music-upload-published"}else if asset.visibility=="private"{"music-upload-private"}else{"music-upload-unpublished"}))}
             p{(l.text(match asset.visibility.as_str(){"public"=>"music-public","local"=>"music-assets-local",_=>"music-assets-private"}))}
         }
-        audio controls preload="metadata" aria-label=(asset.title) src=(format!("/music/assets/{id}/stream")){}
-        @if let Some(user)=&user{(super::music_player::queue_link(user,"asset",id))}
-        @if let Some(user)=&user{(super::music_favourites::form(l,&user.csrf,Some(&id.to_string()),None,saved,&format!("/music/assets/{id}")))}
+        @if let Some(user)=&user{(super::music_player::advanced_queue_link(user,"asset",id))}
         @if let Some(url)=&publication_url {p{a href=(url){(l.text("music-assets-view-publication"))}}}
         @if let Some(user)=&user { @if user.current.account.id==asset.owner_id {
             @if publication_url.is_none() && asset.visibility=="public"{
@@ -301,6 +312,10 @@ pub async fn show(
             }
         }}
         details{summary{(l.text("music-resource-tools"))}
+        dl.status__music {
+            @for (label,value) in [("music-track-number",asset.track_number),("music-disc-number",asset.disc_number)]{@if let Some(value)=value{dt{(l.text(label))}dd{(value)}}}
+            @if let Some(mbid)=&asset.musicbrainz_id{dt{(l.text("music-mbid"))}dd{(mbid)}}
+        }
         @if let Some(user)=&user{
             (super::music_downloads::link(user,"asset",id))
             @if user.current.account.id==asset.owner_id{

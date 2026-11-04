@@ -18,6 +18,14 @@ async function journey(page, info, noScript) {
   await expect(page.getByRole('searchbox', {name: 'Search music or paste a link', exact: true})).toBeVisible();
   await expect(page.getByRole('link', {name: 'Live radio', exact: true})).toBeVisible();
   await expect(page.getByRole('link', {name: 'Podcasts', exact: true})).toBeVisible();
+  await expect(page.getByText('Music subscriptions',{exact:true})).toHaveCount(0);
+  await expect(page.getByRole('link',{name:'Music clients',exact:true})).toHaveCount(0);
+  await page.getByRole('link',{name:'Music settings',exact:true}).press('Enter');
+  await expect(page.getByRole('heading',{name:'Music settings',exact:true})).toBeVisible();
+  await expect(page.getByRole('heading',{name:'Apps, files and broadcasting',exact:true})).toBeVisible();
+  await expect(page.locator('.music-tool-cards a')).toHaveCount(12);
+  await audit(page,noScript);
+  await page.screenshot({path:info.outputPath('music-settings.png'),fullPage:true,animations:'disabled'});
   await page.getByRole('link', {name: 'Your library', exact: true}).click();
   await page.getByRole('link', {name: 'Upload audio', exact: true}).press('Enter');
   const upload = page.locator('form[action="/web/music/assets/import"]');
@@ -32,9 +40,42 @@ async function journey(page, info, noScript) {
   await upload.getByRole('button', {name: 'Publish now', exact: true}).press('Enter');
   await page.waitForURL(url => /^\/music\/assets\/\d+$/.test(url.pathname));
   const assetUrl = page.url();
+  const csrf=await page.locator('form.music-enqueue input[name=csrf]').inputValue();
+  const assetId=new URL(assetUrl).pathname.split('/').at(-1);
+  const rejected=await page.request.post('/web/music/enqueue',{form:{csrf:'invalid',asset_id:assetId},maxRedirects:0});
+  expect(rejected.status()).toBe(403);
+  const ambiguous=await page.request.post('/web/music/enqueue',{form:{csrf,asset_id:assetId,status_id:assetId},maxRedirects:0});
+  expect(ambiguous.status()).toBe(422);
+
   await expect(page.getByRole('heading', {name: title, exact: true})).toBeVisible();
   await expect(page.getByText('Published. People can find and listen to this audio; it is also in your library.', {exact: true})).toBeVisible();
   await page.screenshot({path:info.outputPath('music-track-details.png'),fullPage:true,animations:'disabled',timeout:30000});
+  // Build a playlist using named controls; no resource links need to be copied.
+  await page.getByRole('link',{name:'Add to playlist',exact:true}).press('Enter');
+  const create=page.locator('form[action="/web/music/collections/create"]');
+  await expect(create.getByLabel('Who can listen',{exact:true})).toHaveValue('private');
+  await expect(create.locator('select[name=kind]')).toHaveCount(0);
+  await create.getByLabel('Name',{exact:true}).fill('My listening playlist');
+  await create.getByRole('button',{name:'Create playlist',exact:true}).press('Enter');
+  const choice=page.locator('.music-playlist-picker > li').filter({has:page.getByRole('link',{name:'My listening playlist',exact:true})});
+  await choice.getByRole('button',{name:'Add to playlist',exact:true}).press('Enter');
+  await expect(page.getByRole('heading',{name:'My listening playlist',exact:true})).toBeVisible();
+  await expect(page.locator('section.music-library ol > li')).toHaveCount(1);
+  const playlistUrl=page.url();
+  await page.locator('.music-playlist-tracks > li').getByRole('button',{name:'Play',exact:true}).press('Enter');
+  const playlistAudio=page.locator('audio.music-player-audio');
+  await expect.poll(()=>playlistAudio.evaluate(a=>a.readyState)).toBeGreaterThan(1);
+  await playNativeAudio(playlistAudio,info);
+  await expect.poll(()=>playlistAudio.evaluate(a=>a.currentTime)).toBeGreaterThan(0);
+  await page.goto(playlistUrl);
+  await page.getByRole('button',{name:'Add to queue',exact:true}).press('Enter');
+  if(noScript){
+    await expect(page).toHaveURL(/\/music\/player$/);
+    await expect(page.locator('.music-player-entries > li')).toHaveCount(2);
+    expect(await page.locator('audio').evaluate(a=>a.paused)).toBe(true);
+  }else await expect(page.getByRole('status').filter({hasText:'Added to queue.'})).toBeVisible();
+  await page.goto(assetUrl);
+
   await page.getByRole('link', {name: 'Listener album', exact: true}).press('Enter');
   await page.screenshot({path:info.outputPath('music-album.png'),fullPage:true,animations:'disabled',timeout:30000});
   const windowCount = page.context().pages().length;
@@ -88,9 +129,37 @@ async function journey(page, info, noScript) {
     }
     await audit(player, noScript);
     await player.screenshot({path: info.outputPath('music-immediate-player.png'), fullPage: true,animations:'disabled',timeout:30000});
+    const shuffle=player.getByRole('button',{name:'Shuffle',exact:true});
+    const repeat=player.getByRole('button',{name:/^Repeat: /});
+    await expect(shuffle).toBeVisible();
+    await shuffle.press('Enter');
+    await expect(shuffle).toHaveAttribute('aria-pressed','true');
+    await repeat.press('Enter');
+    await expect(repeat).toHaveText('Repeat: all');
+    await expect(shuffle).toHaveAttribute('aria-pressed','true');
     await player.getByText('Advanced playback', {exact: true}).press('Enter');
     await expect(player.getByLabel('Position in seconds', {exact: true})).toBeVisible();
     await expect(player.getByLabel('Playback destination', {exact: true})).toBeVisible();
+    if(!noScript){
+      // Append on the track page without replacing the audio node or pausing it.
+      await player.locator('.music-dock__actions').getByRole('button',{name:'Queue',exact:true}).click();
+      await player.locator('.music-player-now').press('Enter');
+      await expect(page.getByRole('heading',{name:title,exact:true})).toBeVisible();
+      await playNativeAudio(audio,info);
+      await audio.evaluate(a=>a.dataset.continuity='original');
+      const before=await audio.evaluate(a=>a.currentTime);
+      await page.locator('main').getByRole('button',{name:'Add to queue',exact:true}).press('Enter');
+      await expect(page.getByRole('status').filter({hasText:'Added to queue.'})).toBeVisible();
+      await expect(audio).toHaveAttribute('data-continuity','original');
+      await expect.poll(()=>audio.evaluate(a=>a.currentTime)).toBeGreaterThan(before);
+      await expect(page.locator('.music-player-entries > li')).toHaveCount(2);
+    } else {
+      await page.goto(assetUrl);
+      await page.getByRole('button',{name:'Add to queue',exact:true}).press('Enter');
+      await expect(page).toHaveURL(/\/music\/player$/);
+      await expect(page.locator('.music-player-entries > li')).toHaveCount(2);
+      expect(await page.locator('audio').evaluate(a=>a.paused)).toBe(true);
+    }
   } finally {
     await page.goto('/music');
   }

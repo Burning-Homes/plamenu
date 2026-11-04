@@ -18,6 +18,7 @@ async function journey(page,info,height) {
   await page.getByRole('button',{name:'Play these tracks',exact:true}).press('Enter');
   const dock=page.locator('.music-dock');
   await expect(dock).toBeVisible();
+  await page.locator('main').getByRole('link',{name:'Music settings',exact:true}).press('Enter');
   const upload=page.locator('main').getByRole('link',{name:'Upload audio',exact:true,includeHidden:true});
   await openDetailsFor(upload);
   await upload.press('Enter');

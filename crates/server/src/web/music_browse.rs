@@ -31,22 +31,17 @@ pub(super) async fn available(
     let remote_more = remote.len() > limit;
     let native_next = tracks.last().map(|item| item.id);
     let remote_next = remote.iter().take(limit).next_back().map(|item| item.id);
-    let mut servers = std::collections::BTreeSet::new();
-    for resource in &remote {
-        if resource.catalogue_kind.is_some() {
-            servers.insert(crate::music_remote::catalogue::origin(&resource.uri)?);
-        }
-    }
     Ok(html! {
-        nav.music-browse-types aria-label=(l.text("music-browse-types")) {
-            a href="/music" aria-current="page" {(l.text("music-mine-all"))}
-            a href="/music/albums" {(l.text("music-albums-title"))}
-            a href="/music/artists" {(l.text("music-artists-title"))}
-        }
-        @if tracks.is_empty() && remote.is_empty() {p.music-empty-hint{(l.text("music-browse-empty"))}}
+        @if tracks.is_empty() && remote.is_empty() {section.music-empty-state {
+            (super::view::icon("music"))
+            h2{(l.text(if query.trim().is_empty(){"music-discover-empty"}else{"music-library-no-results"}))}
+            p{(l.text(if !query.trim().is_empty(){"music-search-empty-hint"}else if user.is_some(){"music-discover-empty-hint"}else{"music-discover-guest-hint"}))}
+            @if !query.trim().is_empty(){a.button.button--quiet href="/music"{(l.text("music-search-clear"))}}
+            @else if user.is_some(){a.button href="/music/assets?mine=true&upload=true"{(l.text("music-upload-audio"))}}
+        }}
         @if !tracks.is_empty() || remote.iter().take(limit).any(|item| matches!(item.kind.as_str(),"track"|"audio") && !matches!(item.catalogue_kind.as_deref(),Some("live"|"stream"))) {
             section.music-shelf {
-                h2{(l.text("music-browse-available"))}
+                h2{(l.text(if query.trim().is_empty(){"music-browse-available"}else{"music-search-results"}))}
                 ul.music-listening-results {
                     @for track in &tracks {li {
                         @if let Some(art)=track.artwork_id {img.music-artwork src=(format!("/music/artwork/{art}")) alt="" width="64" height="64" loading="lazy";}
@@ -83,10 +78,6 @@ pub(super) async fn available(
                 }
             }
         }
-        @if !servers.is_empty(){details.music-source-sites {
-            summary{(l.text("music-browse-servers"))}
-            div.music-sources {@for server in servers {a href=(format!("/music/discover?{}",serde_urlencoded::to_string([("server",server.as_str())]).unwrap_or_default())){(server.trim_start_matches("https://").trim_start_matches("http://"))}}}
-        }}
         @if native_more && let Some(next)=native_next {a rel="next" href=(format!("/music?tracks_before={next}&remote_before={}&{}",remote_before.unwrap_or(i64::MAX),serde_urlencoded::to_string([("q",query)]).unwrap_or_default())){(l.text("music-more-local"))}}
         @if remote_more && let Some(next)=remote_next {a rel="next" href=(format!("/music?remote_before={next}&tracks_before={}&{}",tracks_before.unwrap_or(i64::MAX),serde_urlencoded::to_string([("q",query)]).unwrap_or_default())){(l.text("music-more-remote"))}}
     })
@@ -115,10 +106,14 @@ pub(super) async fn remote_section(
     items.truncate(60);
     let next = items.last().map(|item| item.id);
     Ok(html! {
-        @if !items.is_empty(){h2{(l.text("music-from-other-sites"))}ul.music-listening-results{@for item in &items{li{
-            div{h3{a href=(format!("/music/remote/{}",item.id)){(item.name)}}p{(kind_label(l,item.catalogue_kind.as_deref().unwrap_or(&item.kind))) @if !item.details.artist.is_empty(){" · "(item.details.artist)}}
-                @if matches!(item.kind.as_str(),"track"|"audio"){(super::music_player::play_form(user,"remote",item.id))}
+        @if !items.is_empty(){ul.music-cover-grid{@for item in &items{li{
+            a href=(format!("/music/remote/{}",item.id)) aria-label=(item.name) {
+                @if let Some(image)=item.artwork_url(){img src=(image) alt="" width="160" height="160" loading="lazy";}
+                @else {span.music-cover-placeholder aria-hidden="true"{(super::view::icon("music"))}}
+                span.music-cover-title{(item.name)}
+                span.music-cover-artist{(item.details.artist)}
             }
+            @if matches!(item.kind.as_str(),"track"|"audio"){(super::music_player::play_form(user,"remote",item.id))}
         }}}}
         @if more && let Some(next)=next{a rel="next" href=(format!("{path}?remote_before={next}&{}",serde_urlencoded::to_string([("q",query)]).unwrap_or_default())){(l.text("music-more-remote"))}}
     })
@@ -141,7 +136,7 @@ pub(super) async fn source_sites(
         }
     }
     Ok(
-        html! {@if !sites.is_empty(){h2{(l.text("music-browse-servers"))}div.music-browse-types{@for site in sites{a href=(format!("/music/discover?{}",serde_urlencoded::to_string([("server",site.as_str()),("kind",kind)]).unwrap_or_default())){(site.trim_start_matches("https://").trim_start_matches("http://"))}}}}},
+        html! {@if !sites.is_empty(){details.music-source-sites{summary{(l.text("music-browse-servers"))}p{(l.text("music-browse-servers-hint"))}div.music-browse-types{@for site in sites{a href=(format!("/music/discover?{}",serde_urlencoded::to_string([("server",site.as_str()),("kind",kind)]).unwrap_or_default())){(site.trim_start_matches("https://").trim_start_matches("http://"))}}}}}},
     )
 }
 

@@ -93,22 +93,20 @@ async fn index(
     let body = html! {section.column.music-library{
         h1{(l.text(title_key(kind)))}
         (super::music::workspace_navigation(l,user.is_some(),kind.path()))
-        nav.video-explore__links aria-label=(l.text("music-title")){
-            a href="/music"{(l.text("music-title"))} a href="/music/assets"{(l.text("music-assets-title"))}
-            a href="/music/artists"{(l.text("music-artists-title"))} a href="/music/albums"{(l.text("music-albums-title"))}
-            @if user.is_some(){a href=(format!("/music/{}?mine=true",kind.path())){(l.text("music-entities-mine"))}}
-        }
+        (super::music::browse_navigation(l,kind.path(),search))
         form.settings-form method="get" action=(format!("/music/{}",kind.path())){
             @if mine{input type="hidden" name="mine" value="true";}
             label for="music-entity-search"{(l.text("music-search"))}
             input id="music-entity-search" type="search" name="q" maxlength="200" value=(search);
             button type="submit"{(l.text("music-search-submit"))}
         }
-        @if user.is_some(){p{a href=(format!("/music/{}/new",kind.path())){(l.text(create_key(kind)))}}}
+        @if user.is_some(){details.music-management open[mine]{summary{(l.text("music-manage-catalogue"))}p{(l.text("music-tools-catalogue-hint"))}a href=(format!("/music/{}/new",kind.path())){(l.text(create_key(kind)))}}}
         @if entries.is_empty() && remote.0.is_empty(){p{(l.text("music-browse-empty"))}}
-        ul{@for entry in &entries{li{a href=(format!("/music/{}/{}",kind.path(),entry.id)){(entry.name)}
-            @if kind==Kind::Album{" — "(entry.artist) @if let Some(year)=entry.release_year{" · "(year)}}
-        }}}
+        ul.music-cover-grid{@for entry in &entries{li{a href=(format!("/music/{}/{}",kind.path(),entry.id)) aria-label=(entry.name){
+            span.music-cover-placeholder aria-hidden="true"{(super::view::icon("music"))}
+            span.music-cover-title{(entry.name)}
+            @if kind==Kind::Album{span.music-cover-artist{(entry.artist) @if let Some(year)=entry.release_year{" · "(year)}}}
+        }}}}
         (remote)
         @if let Some(before)=before{a href=(format!("/music/{}?mine={mine}&max_id={before}&{}",kind.path(),serde_urlencoded::to_string([("q",search)]).unwrap_or_default())){(l.text("music-older"))}}
     }};
@@ -154,7 +152,6 @@ async fn show(
     let body = html! {section.column.music-library{
         h1{(entity.name)}
         (super::music::workspace_navigation(l,user.is_some(),kind.path()))
-        (collected)
         (super::music_artworks::images(l,&entity.name,&artworks))
         @if kind==Kind::Album{p{a href=(format!("/music/artists/{}",entity.artist_id.unwrap_or_default())){(entity.artist)} @if let Some(year)=entity.release_year{" · "(year)}}}
         @if !entity.description.is_empty(){p{(entity.description)}}
@@ -164,7 +161,7 @@ async fn show(
         @if kind==Kind::Artist{p{(l.text("music-entity-albums")) ": "(counts.album_count)}}
         (super::music::total_duration(l,counts.total_duration))
         @if !page.items.is_empty() && let Some(user)=&user{(super::music_player::group_play_form(user,if kind==Kind::Album{"album"}else{"artist"},id,q.after))}
-        @if let Some(user)=&user {(super::music_downloads::link(user,if kind==Kind::Artist{"artist"}else{"album"},id))}
+        (collected)
         ol.music-album-tracks{@for track in &page.items{li{
             div {a href=(format!("/music/assets/{}",track.id)){(track.title)}
             @if let Some(disc)=track.disc_number{" · "(l.text("music-disc-number")) ": "(disc)}
@@ -212,6 +209,7 @@ async fn show(
         }}
         }}
         details{summary{(l.text("music-resource-tools"))}
+        @if let Some(user)=&user {(super::music_downloads::link(user,if kind==Kind::Artist{"artist"}else{"album"},id))}
         (super::music_activity::link(l,kind.path(),id))
         (super::music::subscription(&state,user.as_ref(),&music_entities::uri(&state.config.domain,kind,id),&format!("/music/{}/{id}",kind.path())).await?)
         (super::webmentions::for_target(

@@ -3,12 +3,19 @@
 Open **Music** to search for songs, artists and albums known to your server,
 or paste a supported music-site, album or track link. Use **Play** to listen;
 saving or subscribing is optional. Remote availability and access can change.
-**Live radio** and **Podcasts** are available from the same workspace.
+**Live radio** and **Podcasts** are available from the same workspace. Use the
+Songs, Albums, Artists and Playlists categories to browse; switching categories
+keeps your search. **Community** contains audio posts and their conversations.
+
+**Your library** brings saved music and your uploads together. Its category links,
+**Liked music** and **Listening history** are shortcuts to everyday listening.
+**Settings** opens a separate music settings page, with explanations for library
+management, sharing, apps, folders, broadcasts and music from other sites.
 
 ## Upload and publish
 
 Choose **Upload audio**, select a file and check its title, artist and album.
-**Save privately** keeps it in **My music**. **Publish now** also makes it public
+**Save privately** keeps it in **Your library**. **Publish now** also makes it public
 and shares an Audio post. Open the resulting track to edit metadata, artwork,
 access and publication. Publishing directly through the composer adds ordinary
 post description, warning and interaction controls; Audio posts cannot currently
@@ -21,20 +28,22 @@ Audio posts use ordinary post visibility and attachment URLs instead.
 
 ## Organize your library
 
-**My music** combines your uploads, saved references and music favourites.
+**Your library** combines your uploads, saved references and liked songs.
 Saving remote music keeps a reference, not an owned copy or permanent access.
-**Saved references** lets you remove references that have become unavailable.
+In Music settings, **Manage saved music** lets you remove references that have become unavailable.
 A music favourite is distinct from favouriting the social post. Saving another
 local member's track can notify its owner under their music notification policy.
 
-Create artists and albums from **Artists**, or edit the metadata found in
-uploaded tags. Track details support notes, additional artist credits, tags,
+In Music settings, choose **Manage catalogue** to create artists and
+albums, or edit the metadata found in uploaded tags. Track details support notes, additional artist credits, tags,
 genre, year and track/disc order. **Choose album** assigns an existing album
 without changing the recording. Artists, albums, tracks and collections can
 have artwork. Reload a stale edit form rather than overwriting a newer edit.
 
-Libraries and playlists hold ordered references to tracks, Audio posts and
-podcast episodes. **Add a track** accepts its link. Libraries deduplicate entries;
+Use **Add to playlist** on a song to choose a playlist by name, or create a
+private playlist there. You do not need to copy the song’s link. Playlists are
+the default when creating a collection. Libraries and playlists hold ordered
+references to tracks, Audio posts and podcast episodes. **Add a track** accepts its link. Libraries deduplicate entries;
 playlists permit repeats. Move or remove an entry without deleting its source.
 Use **Manage tags** to organize collections; tag and genre links open related
 music. Album/artist deletion has separate options for retaining or removing
@@ -62,10 +71,15 @@ separate capability-bearing feed URLs: protect those like the share link itself.
 
 ## Player, queues and listening history
 
-The player stays in the current tab. **Browse music while listening** opens a
-browsing window; **Open in music player** offers a separate player. Use **Queue
-options** to append/replace selections, and **Advanced playback** for saved
-players, output destinations and precise seeking.
+**Play** opens the player in the current tab. It stays available while you browse
+music. Track pages use this same player, so there is one set of playback controls.
+**Add to queue** appends a song without interrupting the current song. Without
+JavaScript, it opens the queue without starting sound.
+
+Open **Queue** for the track list and the **Shuffle** and **Repeat** buttons.
+Repeat cycles through off, all tracks and one track. **Advanced playback** contains
+saved players, server broadcasts and precise seeking. **Queue options** retains
+the separate player window for choosing another playback destination.
 
 Queues support ordering, repeats, shuffle and saved position. Reloading does
 not start sound automatically. Removing a queue entry does not delete music;
@@ -81,7 +95,7 @@ Music listening history and video watch history are separate settings.
 
 ## Subscriptions, podcasts and feeds
 
-**Music subscriptions** follows updates to a music library or track. It is
+In Music settings, **Music subscriptions** follows updates to a music library or track. It is
 separate from following the owner's account and does not unlock private music.
 A remote subscription can remain pending until accepted.
 
@@ -115,8 +129,12 @@ Now-playing sharing requires explicit opt-in.
 
 ## Live radio and server streams
 
+**Live radio** is for listening to stations. Music settings keeps station presets
+and broadcasting separate from this listening view.
+
 A saved **Radio station** stores station rules/settings; it does not by itself
-start a broadcast. **Live radio → Create stream** creates a server-hosted output.
+start a broadcast. **Settings → Manage broadcasts → Create stream** creates a
+server-hosted output.
 Choose its format, bitrate, stream address and public/private visibility, then
 use **Manage stream queue** and **Play**. Playback continues when you close the
 page; use **Pause**, **Stop** or **Disable** to stop it.

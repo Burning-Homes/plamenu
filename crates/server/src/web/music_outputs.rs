@@ -98,12 +98,17 @@ pub async fn index(
     };
     let sites = super::music_browse::source_sites(&state, user.as_ref(), l, "streams").await?;
     let body = html! {section.column.music-library {h1{(title)}(super::music::workspace_navigation(l,user.is_some(),"streams"))
-        nav.video-explore__links{a href="/music/streams"{(l.text("music-stations-all"))}a href="/music/radios"{(l.text("music-stations-saved"))}@if user.is_some(){a href="/music/streams?mine=true"{(l.text("music-streams-mine"))}}}
+        p.music-intro{(l.text(if page.mine{"music-tools-broadcast-hint"}else{"music-radio-intro"}))}
+        @if page.mine{a href="/music/streams"{(l.text("music-stations-all"))}}
         form.music-library-filter method="get" action="/music/streams"{input type="hidden" name="mine" value=(page.mine);label.visually-hidden for="stream-search"{(l.text("music-stations-search"))}input id="stream-search" placeholder=(l.text("music-stations-search")) type="search" name="q" maxlength="200" value=(page.q);button{(l.text("music-search-submit"))}}
-        @if let Some(user)=&user {details{summary{(l.text("music-stream-create"))}form.settings-form method="post" action="/web/music/streams/create"{input type="hidden" name="csrf" value=(user.csrf);(fields(l,None))button{(l.text("music-stream-create"))}}}}
+        @if page.mine && let Some(user)=&user {details{summary{(l.text("music-stream-create"))}form.settings-form method="post" action="/web/music/streams/create"{input type="hidden" name="csrf" value=(user.csrf);(fields(l,None))button{(l.text("music-stream-create"))}}}}
         @if rows.is_empty() && remote.0.is_empty(){p{(l.text("music-streams-empty"))}}
-        ul{@for row in &rows{li{a href=(format!("/music/streams/{}",row.id)){(row.name)}" · "(l.text(if row.transport=="playing"{"music-stream-playing"}else{"music-stream-paused"}))}}}
-        (remote)(sites)
+        ul.music-cover-grid{@for row in &rows{li{a href=(format!("/music/streams/{}",row.id)){
+            span.music-cover-placeholder aria-hidden="true"{(super::view::icon("music"))}
+            span.music-cover-title{(row.name)}
+            span.music-cover-artist{(l.text(if row.enabled && row.transport=="playing"{"music-stream-playing"}else{"music-stream-paused"}))}
+        }}}}
+        (remote) @if page.mine{(sites)}
         @if let Some(before)=before{a href=(format!("/music/streams?mine={}&before={before}&{}",page.mine,serde_urlencoded::to_string([("q",page.q.as_str())]).unwrap_or_default())){(l.text("music-older"))}}
     }};
     Ok(response(&title, user.as_ref(), &body))
@@ -122,9 +127,9 @@ pub async fn show(
     );
     let body = html! {section.column.music-library {h1{(row.name)}(super::music::workspace_navigation(l,user.is_some(),"streams"))
         p{(row.description)} @if !row.now_playing.is_empty(){p role="status"{(row.now_playing)}} @if !row.genre.is_empty(){p{(row.genre)}}
-        p{(row.format.to_uppercase())" · "(row.bitrate)" kbps · "(row.sample_rate)" Hz"}
+        details{summary{(l.text("music-resource-tools"))}p{(row.format.to_uppercase())" · "(row.bitrate)" kbps · "(row.sample_rate)" Hz"}}
         @if row.enabled && row.transport=="playing"{audio controls preload="none" src=(format!("/music/live/{}",row.mount)) aria-label=(row.name) {}}
-        @if let Some(user)=&user {@if viewer==Some(row.owner_id){(owner_controls(user,&row))}}
+        @if let Some(user)=&user {@if viewer==Some(row.owner_id){details.music-management{summary{(l.text("music-tools-broadcast"))}p{(l.text("music-tools-broadcast-hint"))}(owner_controls(user,&row))}}}
     }};
     Ok(response(&row.name, user.as_ref(), &body))
 }

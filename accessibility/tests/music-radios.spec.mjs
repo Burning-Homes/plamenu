@@ -26,6 +26,7 @@ async function journey(page, browser, info, noScript) {
   test.setTimeout(120000);
   await signIn(page);
   await page.goto('/music');
+  await page.getByRole('link',{name:'Music settings',exact:true}).press('Enter');
   const radioLink=page.getByRole('link', { name: 'Radio stations', exact: true, includeHidden: true });
   await openDetailsFor(radioLink); await radioLink.press('Enter');
   await page.locator('summary').filter({ hasText: /^Create station$/ }).press('Enter');

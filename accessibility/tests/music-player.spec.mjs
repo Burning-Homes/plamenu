@@ -198,13 +198,15 @@ async function journey(page,info,noScript){
       await expect.poll(()=>player.locator('input[name="seconds"]').inputValue()).not.toBe('0');
       expect(await player.getByLabel('Position in seconds',{exact:true}).evaluate(input=>input.checkValidity())).toBe(true);
     }
-    const settings=player.locator('form.music-player-command').filter({has:player.locator('select[name="repeat_mode"]')});
-    await openDetailsFor(settings);
-    await settings.getByLabel('Repeat',{exact:true}).selectOption('one');
-    await settings.getByLabel('Shuffle',{exact:true}).check();
-    await submitForm(player,settings.getByRole('button',{name:'Save player settings',exact:true}));
-    await expect(player.getByLabel('Repeat',{exact:true})).toHaveValue('one');
-    await expect(player.getByLabel('Shuffle',{exact:true})).toBeChecked();
+    const shuffle=player.getByRole('button',{name:'Shuffle',exact:true});
+    const repeat=player.getByRole('button',{name:/^Repeat: /});
+    await expect(shuffle).toBeVisible();
+    await submitForm(player,shuffle);
+    await submitForm(player,repeat);
+    await expect(repeat).toHaveText('Repeat: all');
+    await submitForm(player,repeat);
+    await expect(repeat).toHaveText('Repeat: one');
+    await expect(shuffle).toHaveAttribute('aria-pressed','true');
     const seek=player.locator('form.music-player-command').filter({has:player.locator('input[name="seconds"]')});
     await openDetailsFor(seek);
     await seek.getByLabel('Position in seconds',{exact:true}).fill('2.12345');
@@ -212,8 +214,8 @@ async function journey(page,info,noScript){
     await expect(player.getByLabel('Position in seconds',{exact:true})).toHaveValue('2.12345');
     await player.reload();
     await expect(entries).toHaveCount(noScript?1:2);
-    await expect(player.getByLabel('Repeat',{exact:true})).toHaveValue('one');
-    await expect(player.getByLabel('Shuffle',{exact:true})).toBeChecked();
+    await expect(repeat).toHaveText('Repeat: one');
+    await expect(shuffle).toHaveAttribute('aria-pressed','true');
     await expect(player.getByLabel('Position in seconds',{exact:true})).toHaveValue('2.12345');
     if(info.project.name.endsWith('mobile')){await player.setViewportSize({width:320,height:800});}
     await player.getByRole('heading',{name:'Music player',exact:true}).click();

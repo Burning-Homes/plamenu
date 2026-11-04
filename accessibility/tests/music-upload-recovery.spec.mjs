@@ -48,7 +48,10 @@ async function journey(page,info) {
   await expect(page.getByRole('heading',{name:title,exact:true})).toBeVisible();
   await expect(page.locator('.music-library')).toContainText(artist);
   await expect(page.locator('.music-library')).toContainText(album);
-  await playNativeAudio(page.locator('audio').first(),info);
+  await page.getByRole('button',{name:'Play',exact:true}).press('Enter');
+  // The no-JS Play form navigates with autoplay. A second Space press can
+  // pause it between checking paused and reaching the native control.
+  if(info.project.use.javaScriptEnabled!==false) await playNativeAudio(page.locator('audio').first(),info);
   await expect.poll(()=>page.locator('audio').first().evaluate(a=>a.currentTime)).toBeGreaterThan(0);
 }
 

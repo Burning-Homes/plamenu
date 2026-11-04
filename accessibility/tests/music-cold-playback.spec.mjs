@@ -15,7 +15,8 @@ async function journey(page,browser,coldEncoding,info,shared,format=shared?'aac'
   let context=null;let player=page;
   try{
     if(shared){
-      await page.getByRole('link',{name:'Create share link',exact:true}).press('Enter');
+      await openDetailsFor(page.getByRole('link',{name:'Create share link',exact:true,includeHidden:true}));
+  await page.getByRole('link',{name:'Create share link',exact:true}).press('Enter');
       await page.getByRole('button',{name:'Create share link',exact:true}).press('Enter');
       const link=await page.locator('#music-share-url').inputValue();
       context=await browser.newContext({baseURL:process.env.A11Y_BASE_URL,ignoreHTTPSErrors:false,javaScriptEnabled:false,extraHTTPHeaders:{},viewport:{width:320,height:800}});

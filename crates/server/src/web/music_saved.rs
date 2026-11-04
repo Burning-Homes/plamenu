@@ -54,11 +54,8 @@ pub(super) async fn control(
     };
     let saved = music_saved::contains(state, user.current.account.id, &reference).await?;
     Ok(html! {
-        p{a href="/music/mine"{(user.locale.text("music-mine-title"))}
-            @if owned{" — " (user.locale.text("music-mine-owned"))}
-        }
         @if !owned||saved{(form(user,&reference,saved,back))}
-        @if owned{p{a href=(format!("/music/shares/new?kind={}&id={}",reference.kind.text(),reference.id)){(user.locale.text("music-shares-create"))}}}
+        @if owned{details.music-share-options {summary{(user.locale.text("music-share-options"))}p{(user.locale.text("music-share-options-hint"))}a href=(format!("/music/shares/new?kind={}&id={}",reference.kind.text(),reference.id)){(user.locale.text("music-shares-create"))}}}
     })
 }
 fn membership(user: &WebUser, item: &music_mine::Item) -> Markup {
@@ -102,6 +99,15 @@ pub async fn index(
             a.button.button--quiet href="/music/assets?mine=true&upload=true"{(l.text("music-upload-audio"))}
         }
         (super::music::workspace_navigation(l,true,"mine"))
+        p.music-intro{(l.text("music-library-intro"))}
+        nav.music-browse-types aria-label=(l.text("music-library-categories")) {
+            @for (key,label) in [("all","music-mine-all"),("tracks","music-mine-tracks"),("albums","music-mine-albums"),("artists","music-mine-artists"),("playlists","music-mine-playlists")] {
+                a href=(format!("/music/mine?{}",serde_urlencoded::to_string([("kind",key),("q",input.q.as_str())]).unwrap_or_default())) aria-current=[(input.kind.text()==key).then_some("page")] {(l.text(label))}
+            }
+            a href="/music/favourites"{(l.text("music-favourites-title"))}
+            a href="/music/history"{(l.text("music-history-title"))}
+        }
+        @if input.kind.text()=="playlists"{a.button.button--quiet href="/music/collections?mine=true&kind=playlist"{(l.text("music-playlists-manage"))}}
         @if !page.items.is_empty() || !input.q.is_empty() || input.kind.text()!="all" {
             form.music-library-filter method="get" action="/music/mine" {
                 label.visually-hidden for="music-mine-kind"{(l.text("music-mine-kind"))}
@@ -129,6 +135,7 @@ pub async fn index(
                 } @else {span.music-artwork.music-artwork--placeholder aria-hidden="true"{(super::view::icon("music"))}}
                 div.music-track-info {
                     @if let Some(url)=item.source["url"].as_str(){h3{a href=(url){(item.source["name"].as_str().or_else(||item.source["title"].as_str()).unwrap_or_default())}}}
+                    @if let Some(artist)=item.source["artist"].as_str().filter(|value|!value.is_empty()){p{(artist)}}
                     (membership(&user,item))
                 }
                 div.music-row-actions {
@@ -140,11 +147,7 @@ pub async fn index(
                 }
             }}}
         }
-        details{summary{(l.text("music-library-tools"))}
-            a href="/music/saved"{(l.text("music-saved-manager"))}
-            a href="/music/shares"{(l.text("music-shares-title"))}
-            (super::music_remote::lookup(&user))
-        }
+
         @if let Some(before)=page.before{a href=(format!("{back}&before={before}")){(l.text("music-older"))}}
     }};
     Ok(response(&title, &user, &body))

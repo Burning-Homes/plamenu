@@ -20,20 +20,23 @@ pub async fn index(
     user.current.require_scope("read:statuses")?;
     let page = music_favourites::page(&state, user.current.account.id, page.max_id).await?;
     let l = user.locale;
-    let body = html! {section.column.music-favourites {
+    let body = html! {section.column.music-library.music-favourites {
         h1{(l.text("music-favourites-title"))}
         (super::music::workspace_navigation(l,true,"favourites"))
         p{(l.text("music-favourites-hint"))}
         nav.video-explore__links aria-label=(l.text("music-title")){a href="/music"{(l.text("music-title"))}a.music-player-open href="/music/player" target="plamenu-music-player"{(l.text("music-player-title"))}}
         @if page.items.is_empty(){p{(l.text("music-favourites-empty"))}}
-        ul{@for item in &page.items{li{
-            a href=(item.track.url){(item.track.title)} " — " (item.track.artist)
-            @if let Some(asset)=&item.asset_id{(super::music_player::link(&user,"asset",asset.parse().map_err(|_|ApiError::NotFound)?))}
-            @else if let Some(status)=&item.status_id{(super::music_player::link(&user,"status",status.parse().map_err(|_|ApiError::NotFound)?))}
-            @if let Some(remote)=&item.remote_id {
-                (super::music_player::link(&user,"remote",remote.parse().map_err(|_|ApiError::NotFound)?))
-                (remote_form(l,&user.csrf,remote,true,"/music/favourites"))
-            } @else {(form(l,&user.csrf,item.asset_id.as_deref(),item.status_id.as_deref(),true,"/music/favourites"))}
+        ul.music-listening-results{@for item in &page.items{li{
+            span.music-artwork.music-artwork--placeholder aria-hidden="true"{(super::view::icon("music"))}
+            div.music-track-info{h3{a href=(item.track.url){(item.track.title)}}p{(item.track.artist)}}
+            div.music-row-actions{
+                @if let Some(asset)=&item.asset_id{(super::music_player::play_form(&user,"asset",asset.parse().map_err(|_|ApiError::NotFound)?))}
+                @else if let Some(status)=&item.status_id{(super::music_player::play_form(&user,"status",status.parse().map_err(|_|ApiError::NotFound)?))}
+                @if let Some(remote)=&item.remote_id {
+                    (super::music_player::play_form(&user,"remote",remote.parse().map_err(|_|ApiError::NotFound)?))
+                    (remote_form(l,&user.csrf,remote,true,"/music/favourites"))
+                } @else {(form(l,&user.csrf,item.asset_id.as_deref(),item.status_id.as_deref(),true,"/music/favourites"))}
+            }
         }}}
         @if let Some(before)=&page.before{a href=(format!("/music/favourites?max_id={before}")){(l.text("music-older"))}}
     }};

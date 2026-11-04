@@ -39,6 +39,10 @@ pub struct Page {
     before: Option<i64>,
     offset: Option<usize>,
 }
+#[allow(
+    clippy::too_many_lines,
+    reason = "resource page assembles authorized playback and catalogue controls"
+)]
 pub async fn show(
     State(state): State<AppState>,
     user: WebUser,
@@ -105,15 +109,15 @@ pub async fn show(
     .await?;
     let body = html! {section.column.music-library{
         h1{(resource.name)}(super::music::workspace_navigation(l,true,"mine"))
-        p{a href=(format!("/music/discover?{}",serde_urlencoded::to_string([("server",music_remote::catalogue::origin(&resource.uri)?.as_str())]).unwrap_or_default())){(l.text("music-discovery-server"))}}
         @if let Some(image)=resource.artwork_url() {img.music-artwork src=(image) alt="" loading="lazy" width="256" height="256";}
         @if !resource.summary.is_empty(){details{summary{(l.text("music-about-audio"))}div{(maud::PreEscaped(resource.summary))}}}
-        (metadata(l, &resource.details, &resource.kind))
-        @if playable {audio controls preload="none" src=(format!("/music/remote/{id}/stream")) aria-label=(l.text("music-player-title")) {}}
+        @if !resource.details.artist.is_empty(){p{(resource.details.artist)}}
+        @if playable {(super::music_player::play_form(&user,"remote",id))}
 
         (super::music_saved::form(&user,&reference,saved,&back))
         @if playable {
             (super::music_player::queue_link(&user,"remote",id))
+            (super::music_collections::playlist_link(&user,"remote",id))
             (super::music_favourites::remote_form(l,&user.csrf,&id.to_string(),favourite,&back))
         }
         @if !playable && contents.items.is_empty(){p{(l.text("music-remote-no-audio"))}}
@@ -126,6 +130,8 @@ pub async fn show(
             button type="submit"{(l.text("music-remote-more"))}
         }}
         details{summary{(l.text("music-resource-tools"))}
+            (metadata(l, &resource.details, &resource.kind))
+            p{a href=(format!("/music/discover?{}",serde_urlencoded::to_string([("server",source_base.as_str())]).unwrap_or_default())){(l.text("music-discovery-server"))}}
             (super::music_activity::link(l,"remote",resource.id))
             p{(l.text("music-remote-origin")) " " a href=(source_page) rel="noopener noreferrer"{(source_base)}}
             @if playable && resource.catalogue_kind.as_deref()!=Some("stream") {(super::music_downloads::link(&user,"remote",id))}
@@ -198,15 +204,13 @@ async fn collection_controls(
     .await?;
     let l = user.locale;
     Ok(html! {
-        @if !tracks.is_empty() {form method="post" action=(format!("/web/music/remote/{}/play",root.id)){
+        @if !tracks.is_empty() {form.music-play-now data-error=(l.text("music-play-action-error")) method="post" action=(format!("/web/music/remote/{}/play",root.id)){
             input type="hidden" name="csrf" value=(user.csrf);@if let Some(offset)=offset{input type="hidden" name="offset" value=(offset);}@if let Some(before)=before{input type="hidden" name="before" value=(before);}
             button type="submit"{(l.text("music-play-all"))}
         }}
         @if !contents.items.is_empty(){h2{(l.text(if contents.items.iter().all(|child|matches!(child.kind.as_str(),"track"|"audio")){"music-remote-contents"}else{"music-title"}))}ul{@for child in &contents.items {li{
             a href=(format!("/music/remote/{}",child.id)){(child.name)}
-            @if tracks.contains_key(&child.id) {
-                audio controls preload="none" src=(format!("/music/remote/{}/stream",child.id)) aria-label=(child.name){}
-            }
+            @if tracks.contains_key(&child.id) {(super::music_player::play_form(user,"remote",child.id))}
         }}}}
         @if !collections.is_empty() && (playable || !tracks.is_empty()) {details{summary{(l.text("music-organise-playlist"))}
         @if !collections.is_empty() && (playable || !tracks.is_empty()) {

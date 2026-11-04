@@ -60,7 +60,16 @@ pub async fn index(
         }
         }
         @if page.items.is_empty(){p{(l.text("music-podcasts-empty"))}}
-        ul{@for show in &page.items{li{@if show["image_url"].is_string(){img.music-artwork loading="lazy" width="128" height="128" alt="" src=(format!("/music/podcasts/shows/{}/image",show["id"].as_str().unwrap_or_default()));}h2{a href=(show["url"].as_str().unwrap_or_default()){(show["title"].as_str().unwrap_or_default())}}p{(show["author"].as_str().unwrap_or_default())}p{(l.text("music-podcasts-count"))": "(show["episode_count"].as_i64().unwrap_or(0))" · "(l.text("music-podcasts-unplayed"))": "(show["unplayed_count"].as_i64().unwrap_or(0))}@if let Some(error)=show["last_error"].as_str(){p.settings__error role="status"{(error)}}}}}
+        ul.music-cover-grid{@for show in &page.items{li{
+            a href=(show["url"].as_str().unwrap_or_default()) aria-label=(show["title"].as_str().unwrap_or_default()) {
+                @if show["image_url"].is_string(){img.music-artwork loading="lazy" width="160" height="160" alt="" src=(format!("/music/podcasts/shows/{}/image",show["id"].as_str().unwrap_or_default()));}
+                @else {span.music-cover-placeholder aria-hidden="true"{(super::view::icon("music"))}}
+                span.music-cover-title{(show["title"].as_str().unwrap_or_default())}
+                span.music-cover-artist{(show["author"].as_str().unwrap_or_default())}
+            }
+            p.music-cover-artist{(l.text("music-podcasts-count"))": "(show["episode_count"].as_i64().unwrap_or(0))" · "(l.text("music-podcasts-unplayed"))": "(show["unplayed_count"].as_i64().unwrap_or(0))}
+            @if let Some(error)=show["last_error"].as_str(){p.settings__error role="status"{(error)}}
+        }}}
         @if let Some(next)=page.next{a href=(format!("/music/podcasts?{}",serde_urlencoded::to_string([("q",q.to_owned()),("sort",sort.to_owned()),("direction",query.direction.clone().unwrap_or_else(||if sort=="name"{"asc".into()}else{"desc".into()})),("offset",next.to_string())]).unwrap_or_default())){(l.text("music-older"))}}
     }};
     Ok(response(&title, &user, &body))
