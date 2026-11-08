@@ -153,20 +153,27 @@ pub(crate) async fn latest_segment(root: &std::path::Path) -> Option<PathBuf> {
     None
 }
 const MAX_HASHED_SEGMENTS: usize = 2_000;
-const MAX_HASH_SESSIONS: usize = 32;
-type SegmentHashes = Arc<Mutex<HashMap<String, String>>>;
-type HashSessions = Mutex<HashMap<String, (Instant, SegmentHashes)>>;
-static HASH_SESSIONS: LazyLock<HashSessions> = LazyLock::new(|| Mutex::new(HashMap::new()));
+const MAX_CACHED_SESSIONS: usize = 32;
+#[derive(Default)]
+struct SessionCache {
+    hashes: Mutex<HashMap<String, String>>,
+    // The encoder never rewrites a closed segment. Share its probe (including
+    // failure) among viewers, and try again when the live edge advances.
+    source: tokio::sync::Mutex<Option<(PathBuf, Option<SourceFormat>)>>,
+}
 
-fn session_hashes(media_id: i64, session: &str, directory: &std::path::Path) -> SegmentHashes {
-    let mut sessions = HASH_SESSIONS.lock_or_recover();
+type SessionCaches = Mutex<HashMap<PathBuf, (Instant, Arc<SessionCache>)>>;
+static SESSION_CACHES: LazyLock<SessionCaches> = LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn session_cache(directory: &std::path::Path) -> Arc<SessionCache> {
+    // The directory includes the media id and publisher generation.
+    let mut sessions = SESSION_CACHES.lock_or_recover();
     sessions.retain(|_, (at, _)| at.elapsed() < Duration::from_mins(30));
-    let key = format!("{media_id}/{session}/{}", directory.display());
-    if let Some((at, hashes)) = sessions.get_mut(&key) {
+    if let Some((at, cache)) = sessions.get_mut(directory) {
         *at = Instant::now();
-        return Arc::clone(hashes);
+        return Arc::clone(cache);
     }
-    if sessions.len() >= MAX_HASH_SESSIONS
+    if sessions.len() >= MAX_CACHED_SESSIONS
         && let Some(oldest) = sessions
             .iter()
             .min_by_key(|(_, (at, _))| at)
@@ -174,9 +181,9 @@ fn session_hashes(media_id: i64, session: &str, directory: &std::path::Path) -> 
     {
         sessions.remove(&oldest);
     }
-    let hashes = Arc::new(Mutex::new(HashMap::new()));
-    sessions.insert(key, (Instant::now(), Arc::clone(&hashes)));
-    hashes
+    let cache = Arc::new(SessionCache::default());
+    sessions.insert(directory.to_owned(), (Instant::now(), Arc::clone(&cache)));
+    cache
 }
 
 /// Only segments named by the atomic `FFmpeg` playlist are hashed. File names
@@ -246,10 +253,10 @@ pub async fn sha256_manifest(
             );
         }
     }
-    let hashes = session_hashes(media_id, &session, &directory);
+    let cache = session_cache(&directory);
     let replica = replica_directory(state, media_id, &session);
     let manifest = tokio::task::spawn_blocking(move || {
-        hash_segments_with_replica(&directory, replica.as_deref(), &names, &hashes)
+        hash_segments_with_replica(&directory, replica.as_deref(), &names, &cache.hashes)
     })
     .await
     .map_err(|e| ApiError::Internal(Box::new(e)))?
@@ -338,6 +345,56 @@ fn hash_segments_with_replica(
     (bytes.len() <= 2 * 1024 * 1024).then_some(bytes)
 }
 
+#[derive(Clone, Copy)]
+enum SourceFormat {
+    Video { width: u32, height: u32 },
+    Audio,
+}
+
+async fn probe_source(state: &AppState, segment: &std::path::Path) -> Option<SourceFormat> {
+    let probe = tokio::time::timeout(
+        Duration::from_secs(4),
+        crate::media_transcode::probe_live_segment(&state.config, segment),
+    )
+    .await
+    .ok()?
+    .ok()?;
+    if probe.video_codec.is_some() {
+        return Some(SourceFormat::Video {
+            width: u32::try_from(probe.width?).ok().filter(|&w| w > 0)?,
+            height: u32::try_from(probe.height?).ok().filter(|&h| h > 0)?,
+        });
+    }
+    probe.audio_codec.is_some().then_some(SourceFormat::Audio)
+}
+
+async fn source_format(state: &AppState, media_id: i64, session: &str) -> Option<SourceFormat> {
+    // At startup the session exists before FFmpeg closes its first segment.
+    // Players may keep their very first master for the whole broadcast.
+    let (directory, segment) = tokio::time::timeout(Duration::from_secs(8), async {
+        loop {
+            if let Some(directory) = playlist_directory(state, media_id, session).await
+                && let Some(segment) = latest_segment(&directory).await
+            {
+                return (directory, segment);
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+    })
+    .await
+    .ok()?;
+    let cache = session_cache(&directory);
+    let mut source = cache.source.lock().await;
+    if let Some((cached, format)) = source.as_ref()
+        && cached == &segment
+    {
+        return *format;
+    }
+    let format = probe_source(state, &segment).await;
+    *source = Some((segment, format));
+    format
+}
+
 pub async fn master(state: &AppState, media_id: i64) -> Result<Option<Response>, ApiError> {
     if plamenu_db::media::public_access_blocked(&state.pool, media_id).await? {
         return Err(ApiError::NotFound);
@@ -346,9 +403,24 @@ pub async fn master(state: &AppState, media_id: i64) -> Result<Option<Response>,
     else {
         return Ok(None);
     };
-    let mut body = format!(
-        "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=4000000\n/media/hls/{media_id}/local/{session}/index.m3u8\n"
-    );
+    let format = source_format(state, media_id, &session).await;
+    // Recheck after waiting for the encoder: a stop, reconnect or moderation
+    // action can invalidate this generation while the first segment is closing.
+    if plamenu_db::native_live::public_session(&state.pool, media_id)
+        .await?
+        .as_deref()
+        != Some(&session)
+    {
+        return Err(ApiError::NotFound);
+    }
+    let mut body = String::from("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=4000000");
+    match format.ok_or_else(|| ApiError::ServiceUnavailable("Live source is not ready".into()))? {
+        SourceFormat::Video { width, height } => {
+            write!(body, ",RESOLUTION={width}x{height}").expect("String write");
+        }
+        SourceFormat::Audio => {}
+    }
+    writeln!(body, "\n/media/hls/{media_id}/local/{session}/index.m3u8").expect("String write");
     let studio = plamenu_db::native_live::studio_options(&state.pool, media_id).await?;
     for height in plamenu_db::native_live::rendition_heights(studio.rendition_mask) {
         let (width, bandwidth) = match height {

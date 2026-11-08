@@ -227,19 +227,31 @@ fn transcode_failed(detail: String) -> ApiError {
 
 /// Runs ffprobe on the file and parses the metadata Mastodon reads.
 pub async fn probe(config: &Config, path: &Path) -> Result<Probe, ApiError> {
-    probe_with_tags(config, path, false).await
+    probe_input(config, path, local_input_options_for(path), false).await
 }
 
 pub(crate) async fn probe_music(config: &Config, path: &Path) -> Result<Probe, ApiError> {
-    probe_with_tags(config, path, true).await
+    probe_input(config, path, local_input_options_for(path), true).await
 }
 
-async fn probe_with_tags(config: &Config, path: &Path, tags: bool) -> Result<Probe, ApiError> {
+/// Only closed, locally muxed HLS segments reach this entry point. Keep the
+/// upload demuxer allowlist separate from the forced MPEG-TS input.
+pub(crate) async fn probe_live_segment(config: &Config, path: &Path) -> Result<Probe, ApiError> {
+    let input = os_args(&["-protocol_whitelist", "file", "-f", "mpegts"]);
+    probe_input(config, path, input, false).await
+}
+
+async fn probe_input(
+    config: &Config,
+    path: &Path,
+    input: Vec<std::ffi::OsString>,
+    tags: bool,
+) -> Result<Probe, ApiError> {
     use tokio::io::AsyncReadExt;
     // `kill_on_drop` reaps the subprocess when the timeout (or a cancelled
     // caller) drops this future — a wedged ffprobe must not linger.
     let mut child = Command::new(&config.ffprobe_path)
-        .args(local_input_options_for(path))
+        .args(input)
         .args(["-i"])
         .arg(path)
         .args([

@@ -623,6 +623,18 @@ async fn a_live_frame_replaces_the_announced_icon_and_survives_the_stream(pool: 
         .join(&session.session_id);
     std::fs::create_dir_all(&directory).unwrap();
     write_portrait_segment(&state.config.ffmpeg_path, &directory);
+    // Source dimensions come from the stream, even when the live poster is
+    // a 640x360 canvas and the encoder sent portrait video.
+    let master = plamenu::build_router(state.clone())
+        .oneshot(
+            Request::get(format!("/media/hls/{mid}/master.m3u8"))
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(master.status(), StatusCode::OK);
+    assert!(text(master).await.contains("RESOLUTION=120x160\n"));
     plamenu::live_ingest::refresh_preview(&state, mid)
         .await
         .unwrap();

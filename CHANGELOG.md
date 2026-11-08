@@ -8,6 +8,8 @@
   accounts, set role allowances, and promote uploads to the instance library
   while keeping the uploader credited.
 
+- Advertise the live source resolution so PeerTube shows video and offers the
+  correct quality in its player.
 - Use stream frames for live previews on Plamenu and PeerTube, and keep the last
   preview when a broadcast goes offline.
 - Manage stream health, output quality, announcements, replays, clips and chat
