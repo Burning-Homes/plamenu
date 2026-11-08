@@ -28,6 +28,8 @@ Enable **Save replay** to keep the full broadcast. A reusable broadcast can publ
 
 ## Watching and chat
 
+Once video arrives, Plamenu captures a preview from the stream and shares it with followers, including PeerTube. It refreshes about every five minutes. The last frame remains on the broadcast page after you stop, even with recording turned off.
+
 Theater mode widens the player on the current page. **Jump to live** returns from the rewind window to the live edge. The player shows concurrent viewers for a live stream and plays for a video. Use the scissors button to open a clip of the last 30 seconds in a new tab when the broadcaster allows clips. Remote counts depend on reports from the video’s home instance.
 
 The broadcaster can enable or disable chat on the dashboard. To add a room to an on-demand video, open its sharing settings and turn chat on. Open chat settings for moderation, chat presentation, the standalone room and a transparent OBS overlay. A compatible remote room connects to the video’s home instance. Signed-in Plamenu and PeerTube viewers can use their home account. Guest access and Fediverse sign-in depend on the host’s settings.

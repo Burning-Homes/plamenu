@@ -8,6 +8,8 @@
   accounts, set role allowances, and promote uploads to the instance library
   while keeping the uploader credited.
 
+- Use stream frames for live previews on Plamenu and PeerTube, and keep the last
+  preview when a broadcast goes offline.
 - Manage stream health, output quality, announcements, replays, clips and chat
   from the live dashboard.
 - Watch streams in theater mode, see the live audience, and clip the last 30

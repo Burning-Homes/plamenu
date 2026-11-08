@@ -13,6 +13,8 @@ use sha2::{Digest, Sha256};
 
 use crate::{AppState, error::ApiError};
 
+pub(crate) const LIVE_STANDBY_PATH: &str = "/static/live-standby.png";
+
 /// `PeerTube`'s supported description envelope, separate from short social posts.
 pub const MAX_DESCRIPTION_CHARACTERS: i32 = 10_000;
 
@@ -554,12 +556,12 @@ pub fn enrich_object(
         note["icon"] = json!([icon]);
     } else if live {
         // PeerTube requires at least one image icon even before a live has
-        // produced a frame. The bundled, always-available brand image keeps
+        // produced a frame. A neutral widescreen slate keeps
         // waiting announcements valid without fabricating a video file.
         note["icon"] = json!([{
             "type": "Image", "mediaType": "image/png",
-            "url": format!("https://{domain}/pwa/icon-512.png"),
-            "width": 512, "height": 512,
+            "url": format!("https://{domain}{LIVE_STANDBY_PATH}"),
+            "width": 640, "height": 360,
             "name": "Live broadcast placeholder",
         }]);
     }

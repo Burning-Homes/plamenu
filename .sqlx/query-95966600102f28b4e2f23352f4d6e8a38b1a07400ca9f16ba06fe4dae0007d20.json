@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE media_attachments SET small_file_name=$2,thumbnail_file_size=$3,\n        small_width=640,small_height=360 WHERE id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "95966600102f28b4e2f23352f4d6e8a38b1a07400ca9f16ba06fe4dae0007d20"
+}

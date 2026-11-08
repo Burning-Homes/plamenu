@@ -172,7 +172,7 @@ pub async fn public_file_allowed(pool: &PgPool, file_name: &str) -> Result<bool,
             SELECT m.id, m.account_id, m.status_id FROM media_attachments m
             JOIN media_hls_segments seg ON seg.media_id = m.id WHERE seg.cache_file = $1
         )
-        SELECT ($1 NOT LIKE '%.draft.%' AND $1 NOT LIKE '%.livereplay.%' OR EXISTS (
+        SELECT ($1 NOT LIKE '%.draft.%' AND $1 NOT LIKE '%.livereplay.%' AND $1 NOT LIKE '%.liveposter.jpg' OR EXISTS (
             SELECT 1 FROM candidates m
             JOIN public_native_videos v ON v.media_id = m.id
         )) AND ($1 NOT LIKE '%.liveclip.mp4' OR EXISTS (

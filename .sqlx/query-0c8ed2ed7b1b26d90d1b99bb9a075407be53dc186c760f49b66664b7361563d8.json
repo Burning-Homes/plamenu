@@ -1,0 +1,41 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.small_file_name, p.status_id AS \"status_id!\"\n        FROM native_live_sessions ls JOIN public_native_videos p ON p.media_id=ls.media_id\n        JOIN media_attachments m ON m.id=p.media_id\n        WHERE ls.media_id=$1 AND ls.session_id=$2 AND ls.ended_at IS NULL\n            AND m.live_state='live' AND m.file_name IS NULL FOR UPDATE OF ls,m",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "small_file_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media_attachments",
+            "name": "small_file_name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "status_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "public_native_videos",
+            "name": "status_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "0c8ed2ed7b1b26d90d1b99bb9a075407be53dc186c760f49b66664b7361563d8"
+}

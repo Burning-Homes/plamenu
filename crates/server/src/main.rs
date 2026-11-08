@@ -163,6 +163,8 @@ enum MediaCommand {
     /// emoji (backing the admin storage metrics). Stats each file on the
     /// media store; skips any whose file is missing.
     BackfillSizes,
+    /// Capture and federate a new preview from an on-air broadcast without interrupting it.
+    RefreshLivePreview { media_id: i64 },
     /// Find stored files no database row references — orphans left by deletions
     /// that ran before the durable cleanup queue existed — and (with `--delete`)
     /// schedule them for removal. Reports counts only by default. Run during low
@@ -775,6 +777,11 @@ async fn dispatch(command: Command, state: AppState) -> Result<(), AnyError> {
         Command::Role(RoleCommand::List) => role_list(&state).await,
         Command::Rule(cmd) => rule_command(&state, cmd).await,
         Command::Announcement(cmd) => announcement_command(&state, cmd).await,
+        Command::Media(MediaCommand::RefreshLivePreview { media_id }) => {
+            plamenu::live_ingest::refresh_preview(&state, media_id).await?;
+            println!("Updated the live preview for media {media_id}");
+            Ok(())
+        }
         Command::Media(MediaCommand::BackfillSizes) => media_backfill_sizes(&state).await,
         Command::Media(MediaCommand::ExpireCaches) => {
             plamenu::media_worker::run_retention(&state).await;

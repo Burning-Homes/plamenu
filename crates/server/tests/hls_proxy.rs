@@ -2800,7 +2800,10 @@ async fn a_live_attachment_is_playable_only_while_it_is_on_air(pool: PgPool) {
         assert_eq!(json["live"]["permanent"], false);
         // Without a remote poster, offer a usable built-in fallback instead
         // of asking the preview proxy to download an endless live stream.
-        assert_eq!(json["preview_url"], "https://plamenu.test/pwa/icon-512.png");
+        assert_eq!(
+            json["preview_url"],
+            "https://plamenu.test/static/live-standby.png"
+        );
         // A declared PeerTube poster remains reachable before it is cached.
         media.thumbnail_remote_url = Some("https://remote.example/poster.jpg".into());
         let with_poster =

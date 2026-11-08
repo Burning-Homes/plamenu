@@ -1166,6 +1166,15 @@ pub async fn publish_replay(
     replay: Replay<'_>,
 ) -> Result<bool, DbError> {
     let mut tx = pool.begin().await?;
+    // The VOD replaces the last on-air frame. Retire that independent file
+    // only if the generation-fenced replay publication actually commits.
+    let previous_poster: Option<String> = sqlx::query_scalar(
+        "SELECT small_file_name FROM media_attachments WHERE id = $1 FOR UPDATE",
+    )
+    .bind(session.media_id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .flatten();
     let changed = sqlx::query(
         "UPDATE media_attachments m SET
              file_name = $3, small_file_name = $4, content_type = 'video/mp4',
@@ -1199,6 +1208,9 @@ pub async fn publish_replay(
     .rows_affected()
         == 1;
     if changed {
+        if let Some(old) = previous_poster.filter(|name| name != replay.poster_name) {
+            crate::media_cleanup::enqueue_many(&mut *tx, &[old]).await?;
+        }
         sqlx::query("UPDATE native_live_sessions SET replay_media_id = $2 WHERE session_id = $1")
             .bind(&session.session_id)
             .bind(session.media_id)

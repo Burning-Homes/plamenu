@@ -589,3 +589,130 @@ async fn watch_link_and_chat_work_before_publication_without_creating_a_public_p
         );
     }
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn a_live_frame_replaces_the_announced_icon_and_survives_the_stream(pool: PgPool) {
+    let owner = common::create_local_account(&pool, "streamer", "Streamer").await;
+    let peer = common::RemoteUser::new("peer.test", "viewer");
+    let state = common::test_state_with(pool.clone(), common::StubFederation::with_users(&[&peer]));
+    let channel = plamenu::video::create_channel(&state, &owner, "films", "Films")
+        .await
+        .unwrap();
+    let follower = plamenu::remote::store_remote_actor(&pool, &peer.actor)
+        .await
+        .unwrap();
+    plamenu_db::follow::create(&pool, follower.id, channel.id, None)
+        .await
+        .unwrap();
+    let live = create(&state, &owner, channel.id, &Input::default())
+        .await
+        .unwrap();
+    let waiting = plamenu::note::note_for_status(&state, &live.status, &owner)
+        .await
+        .unwrap();
+    let session = native_live::claim_owned(&pool, live.status.id, owner.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let mid = session.media_id;
+    let directory = state
+        .config
+        .media_dir
+        .join("native-live")
+        .join(mid.to_string())
+        .join(&session.session_id);
+    std::fs::create_dir_all(&directory).unwrap();
+    write_portrait_segment(&state.config.ffmpeg_path, &directory);
+    plamenu::live_ingest::refresh_preview(&state, mid)
+        .await
+        .unwrap();
+    let wire = plamenu::note::note_for_status(&state, &live.status, &owner)
+        .await
+        .unwrap();
+    let icon = &wire["icon"][0];
+    assert_ne!(icon["url"], waiting["icon"][0]["url"]);
+    assert_eq!(icon["mediaType"], "image/jpeg");
+    assert_eq!(
+        (icon["width"].as_i64(), icon["height"].as_i64()),
+        (Some(640), Some(360))
+    );
+    let delivery:Value=sqlx::query_scalar("SELECT activity FROM delivery_jobs WHERE activity->>'type'='Update' AND activity->'object'->>'id'=$1 LIMIT 1")
+        .bind(wire["id"].as_str().unwrap()).fetch_one(&pool).await.unwrap();
+    assert_eq!(delivery["object"]["icon"], wire["icon"]);
+    let url = icon["url"].as_str().unwrap();
+    let key = url.rsplit('/').next().unwrap();
+    let bytes = state.media.get(key).await.unwrap();
+    let image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg)
+        .unwrap()
+        .to_rgb8();
+    assert_eq!(image.dimensions(), (640, 360));
+    let center = image.get_pixel(320, 180).0;
+    assert!(center[0] > 220 && center[1] < 20 && center[2] < 20);
+    assert!(
+        image
+            .get_pixel(0, 180)
+            .0
+            .into_iter()
+            .all(|value| value < 20),
+        "portrait video must be pillarboxed"
+    );
+    assert!(
+        native_live::finish(&pool, &session, native_live::FinishReason::Stopped)
+            .await
+            .unwrap()
+    );
+    std::fs::remove_dir_all(&directory).unwrap();
+    assert!(
+        plamenu_db::media::public_file_allowed(&pool, key)
+            .await
+            .unwrap()
+    );
+    let media = plamenu_db::media::find_by_ids(&pool, &[mid])
+        .await
+        .unwrap()
+        .pop()
+        .unwrap();
+    let attachment = plamenu::entities::media_json_hls("plamenu.test", &media, false, None);
+    assert_eq!(attachment["live"]["state"], "ended");
+    assert_eq!(attachment["preview_url"], url);
+    assert!(attachment["url"].is_null());
+    assert_eq!(
+        plamenu::note::note_for_status(&state, &live.status, &owner)
+            .await
+            .unwrap()["icon"][0],
+        *icon
+    );
+}
+
+fn write_portrait_segment(ffmpeg: &str, directory: &std::path::Path) {
+    let output = std::process::Command::new(ffmpeg)
+        .args([
+            "-v",
+            "error",
+            "-f",
+            "lavfi",
+            "-i",
+            "color=red:size=120x160:rate=10",
+            "-t",
+            "1",
+            "-c:v",
+            "mpeg2video",
+            "-threads",
+            "1",
+            "-f",
+            "mpegts",
+        ])
+        .arg(directory.join("segment000001.ts"))
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    std::fs::write(
+        directory.join("index.m3u8"),
+        "#EXTM3U\n#EXTINF:1,\nsegment000001.ts\n",
+    )
+    .unwrap();
+}

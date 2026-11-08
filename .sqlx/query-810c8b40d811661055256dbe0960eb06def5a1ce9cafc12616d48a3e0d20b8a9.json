@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO media_cleanup_jobs(id,file_name,run_at) VALUES($1,$2,now()+interval '1 hour')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "810c8b40d811661055256dbe0960eb06def5a1ce9cafc12616d48a3e0d20b8a9"
+}

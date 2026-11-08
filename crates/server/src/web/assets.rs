@@ -351,6 +351,16 @@ pub async fn live_broadcast_js() -> impl IntoResponse {
     )
 }
 
+pub async fn live_standby() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "image/png"),
+            (header::CACHE_CONTROL, "public, max-age=86400"),
+        ],
+        include_bytes!("assets/live-standby.png").as_slice(),
+    )
+}
+
 /// `GET /static/missing.png` — the default avatar/header for image-less
 /// accounts, mirroring Mastodon's `/avatars/original/missing.png`. The account
 /// serializer hands this URL out when an account has no avatar or header. Phanpy

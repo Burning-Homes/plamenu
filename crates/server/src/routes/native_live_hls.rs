@@ -118,45 +118,39 @@ pub(super) async fn ready(state: &AppState, media_id: i64, session: &str) -> boo
 }
 
 async fn ready_files(root: &std::path::Path) -> bool {
-    let Some(name) = crate::storage_mirror::checkpoint_playlist_file(root) else {
-        return false;
-    };
+    latest_segment(root).await.is_some()
+}
+
+/// A closed segment from the encoder's atomic, bounded source playlist.
+/// Never pass a playlist (or a URI supplied inside one) to the poster decoder.
+pub(crate) async fn latest_segment(root: &std::path::Path) -> Option<PathBuf> {
+    let name = crate::storage_mirror::checkpoint_playlist_file(root)?;
     let path = root.join(name);
-    let Ok(meta) = tokio::fs::symlink_metadata(&path).await else {
-        return false;
-    };
-    if !meta.is_file() || meta.file_type().is_symlink() || meta.len() > MAX_PLAYLIST {
-        return false;
+    let meta = tokio::fs::symlink_metadata(&path).await.ok()?;
+    if !meta.is_file() || meta.len() > MAX_PLAYLIST {
+        return None;
     }
-    let Ok(bytes) = tokio::fs::read(&path).await else {
-        return false;
-    };
-    if bytes.len() > usize::try_from(MAX_PLAYLIST).unwrap_or(0) {
-        return false;
-    }
-    let Ok(source) = std::str::from_utf8(&bytes) else {
-        return false;
-    };
-    if !source.starts_with("#EXTM3U") {
-        return false;
+    let source = tokio::fs::read_to_string(path).await.ok()?;
+    if source.len() > usize::try_from(MAX_PLAYLIST).unwrap_or(0) || !source.starts_with("#EXTM3U") {
+        return None;
     }
     for line in source
         .lines()
+        .rev()
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
     {
         if !valid_segment(line) {
-            return false;
+            return None;
         }
-        if let Ok(meta) = tokio::fs::symlink_metadata(root.join(line)).await
-            && meta.is_file()
-            && !meta.file_type().is_symlink()
-            && meta.len() > 0
-            && meta.len() <= MAX_SEGMENT
+        let path = root.join(line);
+        if tokio::fs::symlink_metadata(&path)
+            .await
+            .is_ok_and(|meta| meta.is_file() && meta.len() > 0 && meta.len() <= MAX_SEGMENT)
         {
-            return true;
+            return Some(path);
         }
     }
-    false
+    None
 }
 const MAX_HASHED_SEGMENTS: usize = 2_000;
 const MAX_HASH_SESSIONS: usize = 32;

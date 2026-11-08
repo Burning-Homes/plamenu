@@ -2,6 +2,8 @@
 //! media is remuxed once into a bounded sliding HLS window, never per viewer.
 //! Recorded sessions tee the same encoded packets into a replay MP4.
 mod outputs;
+mod preview;
+pub use preview::refresh as refresh_preview;
 
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -526,6 +528,8 @@ async fn pump(
             .kill_on_drop(true)
             .spawn()
     });
+    let (stop_preview, preview_worker) =
+        preview::start(state.clone(), session.media_id, session.session_id.clone());
     let mut checkpoint = LiveCheckpointWorker::start(&state, &session);
     let mut remux_failed = false;
     let mut recording_limit_reached = false;
@@ -636,6 +640,10 @@ async fn pump(
     }
     if let Some(target) = &mut replica {
         drop(target.bandwidth_reservation.take());
+    }
+    let _ = stop_preview.send(());
+    if let Err(error) = preview_worker.await {
+        tracing::warn!(%error, media=session.media_id, "live preview worker stopped");
     }
     checkpoint.finish(&state, &session).await;
     if let Ok(Some(best)) = state
