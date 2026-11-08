@@ -622,7 +622,7 @@ async fn a_live_frame_replaces_the_announced_icon_and_survives_the_stream(pool: 
         .join(mid.to_string())
         .join(&session.session_id);
     std::fs::create_dir_all(&directory).unwrap();
-    write_portrait_segment(&state.config.ffmpeg_path, &directory);
+    write_portrait_segment(&state.config.ffmpeg_path, &directory, false);
     // Source dimensions come from the stream, even when the live poster is
     // a 640x360 canvas and the encoder sent portrait video.
     let master = plamenu::build_router(state.clone())
@@ -696,15 +696,92 @@ async fn a_live_frame_replaces_the_announced_icon_and_survives_the_stream(pool: 
     );
 }
 
-fn write_portrait_segment(ffmpeg: &str, directory: &std::path::Path) {
-    let output = std::process::Command::new(ffmpeg)
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn live_audio_rendition_requires_completed_segments_and_follows_the_session(pool: PgPool) {
+    let owner = common::create_local_account(&pool, "streamer", "Streamer").await;
+    let state = common::test_state_with(pool.clone(), common::StubFederation::with_actors([]));
+    let channel = plamenu::video::create_channel(&state, &owner, "films", "Films")
+        .await
+        .unwrap();
+    let live = create(&state, &owner, channel.id, &Input::default())
+        .await
+        .unwrap();
+    let session = native_live::claim_owned(&pool, live.status.id, owner.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let mid = session.media_id;
+    let directory = state
+        .config
+        .media_dir
+        .join("native-live")
+        .join(mid.to_string())
+        .join(&session.session_id);
+    std::fs::create_dir_all(&directory).unwrap();
+    write_portrait_segment(&state.config.ffmpeg_path, &directory, true);
+    let app = plamenu::build_router(state);
+    let get = |uri: String| {
+        app.clone()
+            .oneshot(Request::get(uri).body(Body::empty()).unwrap())
+    };
+    let base = format!("/media/hls/{mid}");
+    let master = format!("{base}/master.m3u8");
+    let child = format!("{base}/local/{}", session.session_id);
+    let audio = format!("{child}/audio.m3u8");
+    let name = "audio-segment000001.ts";
+    let segment = format!("{child}/{name}");
+    std::fs::write(
+        directory.join("audio.m3u8"),
+        format!("#EXTM3U\n#EXTINF:1,\n{name}\n"),
+    )
+    .unwrap();
+    let pending = get(master.clone()).await.unwrap();
+    assert_eq!(pending.status(), StatusCode::OK);
+    assert!(!text(pending).await.contains("TYPE=AUDIO"));
+
+    std::fs::write(directory.join(name), b"abc").unwrap();
+    let body = text(get(master).await.unwrap()).await;
+    assert!(body.contains(&format!(r#"URI="{audio}""#)));
+    assert!(body.contains(r#"RESOLUTION=120x160,AUDIO="audio""#));
+    assert!(
+        text(get(audio.clone()).await.unwrap())
+            .await
+            .contains(&segment)
+    );
+    assert_eq!(text(get(segment.clone()).await.unwrap()).await, "abc");
+    let hashes: Value =
+        serde_json::from_str(&text(get(format!("{base}/sha256.json")).await.unwrap()).await)
+            .unwrap();
+    assert_eq!(
+        hashes[name],
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+
+    std::fs::write(directory.join("audio.m3u8"), "#EXTM3U\nsegment000001.ts\n").unwrap();
+    assert_eq!(get(audio).await.unwrap().status(), StatusCode::NOT_FOUND);
+    assert!(
+        native_live::finish(&pool, &session, native_live::FinishReason::Stopped)
+            .await
+            .unwrap()
+    );
+    assert_eq!(get(segment).await.unwrap().status(), StatusCode::NOT_FOUND);
+}
+
+fn write_portrait_segment(ffmpeg: &str, directory: &std::path::Path, with_audio: bool) {
+    let mut command = std::process::Command::new(ffmpeg);
+    command.args([
+        "-v",
+        "error",
+        "-f",
+        "lavfi",
+        "-i",
+        "color=red:size=120x160:rate=10",
+    ]);
+    if with_audio {
+        command.args(["-f", "lavfi", "-i", "sine", "-c:a", "aac"]);
+    }
+    let output = command
         .args([
-            "-v",
-            "error",
-            "-f",
-            "lavfi",
-            "-i",
-            "color=red:size=120x160:rate=10",
             "-t",
             "1",
             "-c:v",

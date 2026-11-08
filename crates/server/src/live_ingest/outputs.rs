@@ -98,8 +98,13 @@ pub(super) fn encoder(
         1
     };
     let slave = |prefix: &str| {
+        let hls = format!(
+            "hls_time={segment_seconds}:hls_list_size={list_size}:hls_delete_threshold={deletion}:hls_flags=delete_segments+omit_endlist+independent_segments+temp_file"
+        );
+        // The tee receives already-encoded packets. A video-only publisher
+        // has no matching audio packets and FFmpeg drops just that slave.
         let mut outputs = format!(
-            "[f=hls{failure}:hls_time={segment_seconds}:hls_list_size={list_size}:hls_delete_threshold={deletion}:hls_flags=delete_segments+omit_endlist+independent_segments+temp_file:hls_segment_filename={prefix}segment%06d.ts]{prefix}index.m3u8"
+            "[f=hls{failure}:{hls}:hls_segment_filename={prefix}segment%06d.ts]{prefix}index.m3u8|[select=a:f=hls:onfail=ignore:{hls}:hls_segment_filename={prefix}audio-segment%06d.ts]{prefix}audio.m3u8"
         );
         if studio.save_replay {
             use std::fmt::Write as _;

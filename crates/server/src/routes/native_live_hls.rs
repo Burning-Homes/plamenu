@@ -125,6 +125,14 @@ async fn ready_files(root: &std::path::Path) -> bool {
 /// Never pass a playlist (or a URI supplied inside one) to the poster decoder.
 pub(crate) async fn latest_segment(root: &std::path::Path) -> Option<PathBuf> {
     let name = crate::storage_mirror::checkpoint_playlist_file(root)?;
+    latest_playlist_segment(root, name, Rendition::Source).await
+}
+
+async fn latest_playlist_segment(
+    root: &std::path::Path,
+    name: &str,
+    rendition: Rendition,
+) -> Option<PathBuf> {
     let path = root.join(name);
     let meta = tokio::fs::symlink_metadata(&path).await.ok()?;
     if !meta.is_file() || meta.len() > MAX_PLAYLIST {
@@ -139,7 +147,7 @@ pub(crate) async fn latest_segment(root: &std::path::Path) -> Option<PathBuf> {
         .rev()
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
     {
-        if !valid_segment(line) {
+        if Rendition::from_segment(line) != Some(rendition) {
             return None;
         }
         let path = root.join(line);
@@ -238,8 +246,11 @@ pub async fn sha256_manifest(
         _ => return Err(ApiError::NotFound),
     };
     let studio = plamenu_db::native_live::studio_options(&state.pool, media_id).await?;
-    for height in plamenu_db::native_live::rendition_heights(studio.rendition_mask) {
-        let path = directory.join(format!("{height}p.m3u8"));
+    let extra_playlists = plamenu_db::native_live::rendition_heights(studio.rendition_mask)
+        .map(|height| (Rendition::Video(height), format!("{height}p.m3u8")))
+        .chain(std::iter::once((Rendition::Audio, "audio.m3u8".into())));
+    for (rendition, name) in extra_playlists {
+        let path = directory.join(name);
         if let Ok(meta) = tokio::fs::symlink_metadata(&path).await
             && meta.is_file()
             && meta.len() <= MAX_PLAYLIST
@@ -247,7 +258,7 @@ pub async fn sha256_manifest(
         {
             names.extend(
                 body.lines()
-                    .filter(|name| variant_segment(name) == Some(height))
+                    .filter(|name| Rendition::from_segment(name) == Some(rendition))
                     .take(MAX_HASHED_SEGMENTS)
                     .map(str::to_owned),
             );
@@ -347,7 +358,11 @@ fn hash_segments_with_replica(
 
 #[derive(Clone, Copy)]
 enum SourceFormat {
-    Video { width: u32, height: u32 },
+    Video {
+        width: u32,
+        height: u32,
+        has_audio: bool,
+    },
     Audio,
 }
 
@@ -363,12 +378,17 @@ async fn probe_source(state: &AppState, segment: &std::path::Path) -> Option<Sou
         return Some(SourceFormat::Video {
             width: u32::try_from(probe.width?).ok().filter(|&w| w > 0)?,
             height: u32::try_from(probe.height?).ok().filter(|&h| h > 0)?,
+            has_audio: probe.audio_codec.is_some(),
         });
     }
     probe.audio_codec.is_some().then_some(SourceFormat::Audio)
 }
 
-async fn source_format(state: &AppState, media_id: i64, session: &str) -> Option<SourceFormat> {
+async fn source_format(
+    state: &AppState,
+    media_id: i64,
+    session: &str,
+) -> Option<(PathBuf, SourceFormat)> {
     // At startup the session exists before FFmpeg closes its first segment.
     // Players may keep their very first master for the whole broadcast.
     let (directory, segment) = tokio::time::timeout(Duration::from_secs(8), async {
@@ -388,11 +408,11 @@ async fn source_format(state: &AppState, media_id: i64, session: &str) -> Option
     if let Some((cached, format)) = source.as_ref()
         && cached == &segment
     {
-        return *format;
+        return Some((directory, (*format)?));
     }
     let format = probe_source(state, &segment).await;
     *source = Some((segment, format));
-    format
+    Some((directory, format?))
 }
 
 pub async fn master(state: &AppState, media_id: i64) -> Result<Option<Response>, ApiError> {
@@ -403,7 +423,36 @@ pub async fn master(state: &AppState, media_id: i64) -> Result<Option<Response>,
     else {
         return Ok(None);
     };
-    let format = source_format(state, media_id, &session).await;
+    let source = source_format(state, media_id, &session).await;
+    let mut body = String::from("#EXTM3U\n#EXT-X-VERSION:3\n");
+    let mut audio_group = "";
+    if let Some((
+        directory,
+        SourceFormat::Video {
+            has_audio: true, ..
+        },
+    )) = &source
+    {
+        // Audio and video close their first segment independently. Only
+        // advertise the optional output once it can actually be played.
+        let ready = tokio::time::timeout(Duration::from_secs(2), async {
+            while latest_playlist_segment(directory, "audio.m3u8", Rendition::Audio)
+                .await
+                .is_none()
+            {
+                tokio::time::sleep(Duration::from_millis(100)).await;
+            }
+        })
+        .await
+        .is_ok();
+        if ready {
+            // PeerTube uses the first audio track's URI for its Audio only
+            // quality. Normal video playback uses its default in-band audio.
+            writeln!(body, r#"#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",NAME="Audio only",URI="/media/hls/{media_id}/local/{session}/audio.m3u8""#).expect("String write");
+            body.push_str("#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"audio\",NAME=\"Original\",DEFAULT=YES,AUTOSELECT=YES\n");
+            audio_group = ",AUDIO=\"audio\"";
+        }
+    }
     // Recheck after waiting for the encoder: a stop, reconnect or moderation
     // action can invalidate this generation while the first segment is closing.
     if plamenu_db::native_live::public_session(&state.pool, media_id)
@@ -413,12 +462,11 @@ pub async fn master(state: &AppState, media_id: i64) -> Result<Option<Response>,
     {
         return Err(ApiError::NotFound);
     }
-    let mut body = String::from("#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=4000000");
-    match format.ok_or_else(|| ApiError::ServiceUnavailable("Live source is not ready".into()))? {
-        SourceFormat::Video { width, height } => {
-            write!(body, ",RESOLUTION={width}x{height}").expect("String write");
-        }
-        SourceFormat::Audio => {}
+    let (_, format) =
+        source.ok_or_else(|| ApiError::ServiceUnavailable("Live source is not ready".into()))?;
+    body.push_str("#EXT-X-STREAM-INF:BANDWIDTH=4000000");
+    if let SourceFormat::Video { width, height, .. } = format {
+        write!(body, ",RESOLUTION={width}x{height}{audio_group}").expect("String write");
     }
     writeln!(body, "\n/media/hls/{media_id}/local/{session}/index.m3u8").expect("String write");
     let studio = plamenu_db::native_live::studio_options(&state.pool, media_id).await?;
@@ -428,7 +476,7 @@ pub async fn master(state: &AppState, media_id: i64) -> Result<Option<Response>,
             480 => (854, 1_350_000),
             _ => (1280, 2_700_000),
         };
-        writeln!(body,"#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={width}x{height}\n/media/hls/{media_id}/local/{session}/{height}p.m3u8").expect("String write");
+        writeln!(body,"#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={width}x{height}{audio_group}\n/media/hls/{media_id}/local/{session}/{height}p.m3u8").expect("String write");
     }
     Ok(Some(
         (
@@ -453,11 +501,12 @@ pub async fn child(
     if current.as_deref() != Some(session.as_str()) || !valid_uuid(&session) {
         return Err(ApiError::NotFound);
     }
-    let variant = [360, 480, 720]
-        .into_iter()
-        .find(|height| name == format!("{height}p.m3u8"))
-        .or_else(|| variant_segment(&name));
-    if let Some(height) = variant
+    let playlist_rendition = Rendition::from_playlist(&name);
+    let playlist = playlist_rendition.is_some();
+    let rendition = playlist_rendition
+        .or_else(|| Rendition::from_segment(&name))
+        .ok_or(ApiError::NotFound)?;
+    if let Rendition::Video(height) = rendition
         && !plamenu_db::native_live::rendition_heights(
             plamenu_db::native_live::studio_options(&state.pool, media_id)
                 .await?
@@ -465,11 +514,6 @@ pub async fn child(
         )
         .any(|h| h == height)
     {
-        return Err(ApiError::NotFound);
-    }
-    let playlist =
-        name == "index.m3u8" || (variant.is_some_and(|height| name == format!("{height}p.m3u8")));
-    if !playlist && !valid_segment(&name) && variant.is_none() {
         return Err(ApiError::NotFound);
     }
     let mut bytes = None;
@@ -482,7 +526,7 @@ pub async fn child(
     .into_iter()
     .flatten()
     {
-        let path = directory.join(if playlist && variant.is_none() {
+        let path = directory.join(if playlist && rendition == Rendition::Source {
             let Some(file) = crate::storage_mirror::checkpoint_playlist_file(&directory) else {
                 continue;
             };
@@ -518,9 +562,7 @@ pub async fn child(
         for line in source.lines() {
             if line.starts_with('#') || line.is_empty() {
                 output.push_str(line);
-            } else if (variant.is_none() && valid_segment(line))
-                || (variant.is_some() && variant_segment(line) == variant)
-            {
+            } else if Rendition::from_segment(line) == Some(rendition) {
                 write!(output, "/media/hls/{media_id}/local/{session}/{line}")
                     .expect("writing to a String cannot fail");
             } else {
@@ -559,12 +601,41 @@ pub(crate) fn valid_uuid(value: &str) -> bool {
         })
 }
 
-fn variant_segment(name: &str) -> Option<i32> {
-    let (height, segment) = name.split_once("p-")?;
-    if !matches!(height, "360" | "480" | "720") || !valid_segment(segment) {
-        return None;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Rendition {
+    Source,
+    Audio,
+    Video(i32),
+}
+
+impl Rendition {
+    fn from_playlist(name: &str) -> Option<Self> {
+        match name {
+            "index.m3u8" => Some(Self::Source),
+            "audio.m3u8" => Some(Self::Audio),
+            _ => Self::video(name.strip_suffix("p.m3u8")?),
+        }
     }
-    height.parse().ok()
+
+    fn from_segment(name: &str) -> Option<Self> {
+        let Some((prefix, segment)) = name.split_once('-') else {
+            return valid_segment(name).then_some(Self::Source);
+        };
+        if !valid_segment(segment) {
+            return None;
+        }
+        match prefix {
+            "audio" => Some(Self::Audio),
+            _ => Self::video(prefix.strip_suffix('p')?),
+        }
+    }
+
+    fn video(height: &str) -> Option<Self> {
+        match height {
+            "360" | "480" | "720" => Some(Self::Video(height.parse().ok()?)),
+            _ => None,
+        }
+    }
 }
 
 pub(crate) fn valid_segment(name: &str) -> bool {
