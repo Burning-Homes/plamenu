@@ -721,7 +721,7 @@ fn library_card(user: &WebUser, app: &webxdc::LibraryApp) -> Markup {
             div.webxdc-library-card__body {
                 div.webxdc-library-card__head {
                     h2 { (&app.name) }
-                    span.webxdc-badge { @if personal { "Personal" } @else { "Instance" } }
+                    span.webxdc-badge { @if personal && app.promoted_instance_app_id.is_some() { (user.locale.text("upload-promoted")) } @else if personal { "Personal" } @else { "Instance" } }
                 }
                 @if !app.summary.is_empty() { p { (&app.summary) } }
                 p.webxdc-card__meta {

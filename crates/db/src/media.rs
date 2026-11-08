@@ -357,6 +357,19 @@ pub async fn create_local<'e, E: PgExecutor<'e>>(
     Ok(media)
 }
 
+pub async fn create_local_sized(
+    pool: &PgPool,
+    input: NewLocalMedia<'_>,
+    size: i64,
+    thumbnail: Option<i64>,
+) -> Result<Media, DbError> {
+    let mut tx = pool.begin().await?;
+    let media = create_local(&mut *tx, input).await?;
+    set_file_sizes(&mut *tx, media.id, size, thumbnail).await?;
+    tx.commit().await?;
+    Ok(media)
+}
+
 #[derive(Debug)]
 pub struct NewQueuedMedia<'a> {
     pub account_id: i64,
@@ -373,6 +386,14 @@ pub struct NewQueuedMedia<'a> {
 /// Creates a queued attachment plus its transcoding job (one transaction —
 /// the worker must never see one without the other).
 pub async fn create_queued(pool: &PgPool, new: NewQueuedMedia<'_>) -> Result<Media, DbError> {
+    create_queued_sized(pool, new, None).await
+}
+
+pub async fn create_queued_sized(
+    pool: &PgPool,
+    new: NewQueuedMedia<'_>,
+    size: Option<i64>,
+) -> Result<Media, DbError> {
     let (focus_x, focus_y) = match new.focus {
         Some((x, y)) => (Some(x), Some(y)),
         None => (None, None),
@@ -404,6 +425,9 @@ pub async fn create_queued(pool: &PgPool, new: NewQueuedMedia<'_>) -> Result<Med
     )
     .fetch_one(&mut *tx)
     .await?;
+    if let Some(size) = size {
+        set_file_sizes(&mut *tx, new.media_id, size, None).await?;
+    }
     sqlx::query!(
         "INSERT INTO media_processing_jobs (id, media_id) VALUES ($1, $2)",
         id::next(),
@@ -662,6 +686,16 @@ pub async fn set_file_sizes_many(
     .execute(pool)
     .await?;
     Ok(())
+}
+
+pub async fn upload_limit_hit(pool: &PgPool, id: i64) -> Result<bool, DbError> {
+    Ok(
+        sqlx::query_scalar("SELECT upload_limit_hit FROM media_attachments WHERE id=$1")
+            .bind(id)
+            .fetch_optional(pool)
+            .await?
+            .unwrap_or(false),
+    )
 }
 
 /// Marks a queued attachment as permanently failed (clients get a 422 on
@@ -2308,6 +2342,22 @@ pub async fn find_owned_many(
     .fetch_all(pool)
     .await?;
     Ok(media)
+}
+
+/// Roll back only newly created uploads from a failed multi-attachment submit.
+pub async fn discard_unattached(pool: &PgPool, owner: i64, ids: &[i64]) -> Result<(), DbError> {
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let mut tx = pool.begin().await?;
+    let keys:Vec<String>=sqlx::query_scalar("WITH gone AS (
+        DELETE FROM media_attachments WHERE id=ANY($1) AND account_id=$2 AND status_id IS NULL
+        AND scheduled_status_id IS NULL RETURNING file_name,small_file_name)
+        SELECT key FROM gone CROSS JOIN LATERAL unnest(ARRAY[file_name,small_file_name]) key WHERE key IS NOT NULL")
+        .bind(ids).bind(owner).fetch_all(&mut *tx).await?;
+    crate::media_cleanup::enqueue_many(&mut *tx, &keys).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// Deletes an owned, unattached upload, returning the row (the caller

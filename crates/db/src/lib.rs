@@ -225,8 +225,23 @@ pub enum DbError {
     SingleWriterHeld,
     #[error("another Plamenu CLI command is using this database; retry after it completes")]
     CliWriterHeld,
+    #[error("This upload exceeds your storage limit. Check Storage in settings.")]
+    UploadLimit,
     #[error(transparent)]
-    Sqlx(#[from] sqlx::Error),
+    Sqlx(sqlx::Error),
+}
+
+impl From<sqlx::Error> for DbError {
+    fn from(error: sqlx::Error) -> Self {
+        if error
+            .as_database_error()
+            .is_some_and(|db| db.code().as_deref() == Some("PQU01"))
+        {
+            Self::UploadLimit
+        } else {
+            Self::Sqlx(error)
+        }
+    }
 }
 
 /// Embedded migrations, applied automatically on server start.

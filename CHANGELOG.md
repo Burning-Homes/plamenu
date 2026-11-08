@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Find and reuse uploads from the composer and inline replies with visual previews,
+  search, favorites and recent items. Reused attachments keep their alt text.
+- See storage usage by file type in Settings. Staff can inspect usage across
+  accounts, set role allowances, and promote uploads to the instance library
+  while keeping the uploader credited.
+
 - Manage stream health, output quality, announcements, replays, clips and chat
   from the live dashboard.
 - Watch streams in theater mode, see the live audience, and clip the last 30

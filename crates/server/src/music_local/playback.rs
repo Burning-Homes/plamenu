@@ -132,6 +132,7 @@ async fn reserve_playback(
         source.owner_id,
         std::slice::from_ref(&source.stream_file),
         &[bytes],
+        Some(source.id),
     )
     .await?;
     tx.commit().await.map_err(DbError::from)?;

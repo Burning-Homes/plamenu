@@ -123,7 +123,7 @@ async fn create_image(
         }
         None => None,
     };
-    let stored = media::create_local(
+    let stored = media::create_local_sized(
         &state.pool,
         media::NewLocalMedia {
             description: form.description.as_deref().filter(|d| !d.is_empty()),
@@ -140,12 +140,17 @@ async fn create_image(
                 }),
             ..media::NewLocalMedia::new(account_id, media_id, &file_name, processed.content_type)
         },
+        file_size,
+        thumbnail_file_size,
     )
-    .await?;
-    media::set_file_sizes(&state.pool, media_id, file_size, thumbnail_file_size)
-        .await
-        .ok();
-    Ok(media_json(&state.config.domain, &stored, false))
+    .await;
+    if stored.is_err() {
+        let _ = state.media.delete(&file_name).await;
+        if let Some((key, _, _)) = small {
+            let _ = state.media.delete(&key).await;
+        }
+    }
+    Ok(media_json(&state.config.domain, &stored?, false))
 }
 
 /// Transcodes a video/audio upload in-request (the v1 path — Mastodon only
@@ -169,7 +174,7 @@ async fn store_processed_av(
 ) -> Result<Value, ApiError> {
     let media_id = id::next();
     let out = store_av_output(state, media_id, &processed).await?;
-    let stored = media::create_local(
+    let stored = media::create_local_sized(
         &state.pool,
         media::NewLocalMedia {
             description: form.description.as_deref().filter(|d| !d.is_empty()),
@@ -196,17 +201,17 @@ async fn store_processed_av(
                 processed.content_type,
             )
         },
-    )
-    .await?;
-    media::set_file_sizes(
-        &state.pool,
-        media_id,
         out.file_size,
         out.thumbnail_file_size,
     )
-    .await
-    .ok();
-    Ok(media_json(&state.config.domain, &stored, false))
+    .await;
+    if stored.is_err() {
+        let _ = state.media.delete(&out.file_name).await;
+        if let Some((key, _, _)) = out.small {
+            let _ = state.media.delete(&key).await;
+        }
+    }
+    Ok(media_json(&state.config.domain, &stored?, false))
 }
 
 /// Spools a video/audio upload and queues it for the transcoding worker
@@ -220,12 +225,13 @@ async fn create_av_queued(
 ) -> Result<Value, ApiError> {
     let media_id = id::next();
     let orig_name = format!("{}.orig", crate::media_processing::storage_stem(media_id));
+    let size = i64::try_from(file.len()).unwrap_or(i64::MAX);
     state
         .media
         .put(&orig_name, file)
         .await
         .map_err(|e| ApiError::Internal(Box::new(e)))?;
-    let stored = media::create_queued(
+    let stored = media::create_queued_sized(
         &state.pool,
         media::NewQueuedMedia {
             account_id,
@@ -243,9 +249,13 @@ async fn create_av_queued(
             description: form.description.as_deref().filter(|d| !d.is_empty()),
             focus: form.focus,
         },
+        Some(size),
     )
-    .await?;
-    Ok(media_json(&state.config.domain, &stored, false))
+    .await;
+    if stored.is_err() {
+        let _ = state.media.delete(&orig_name).await;
+    }
+    Ok(media_json(&state.config.domain, &stored?, false))
 }
 
 /// Stores one uploaded file — an image in-request, or audio/video via ffmpeg
@@ -367,6 +377,9 @@ async fn owned_unattached(
         .filter(|m| m.status_id.is_none())
         .ok_or(ApiError::NotFound)?;
     if item.processing == "failed" {
+        if media::upload_limit_hit(&state.pool, media_id).await? {
+            return Err(ApiError::UploadLimit);
+        }
         return Err(ApiError::Unprocessable(PROCESSING_ERROR.into()));
     }
     Ok(item)

@@ -112,7 +112,12 @@ pub async fn run_one(
     if result.is_err() {
         // Failure never discards the original. On an uncertain commit or a
         // lost lease this is a fenced no-op, not a rollback of a newer result.
-        video_draft::fail(&state.pool, &claim).await?;
+        video_draft::fail_with_limit(
+            &state.pool,
+            &claim,
+            matches!(result, Err(ApiError::UploadLimit)),
+        )
+        .await?;
     }
     result.map(|()| true)
 }
@@ -217,7 +222,12 @@ async fn process(
         // Remove residual poster/hash scratch before releasing its budget.
         drop(processed);
         if result.is_err() {
-            video_draft::fail(&state.pool, &claim).await?;
+            video_draft::fail_with_limit(
+                &state.pool,
+                &claim,
+                matches!(result, Err(ApiError::UploadLimit)),
+            )
+            .await?;
         }
         result
     });

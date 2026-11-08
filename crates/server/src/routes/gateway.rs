@@ -1224,7 +1224,8 @@ pub async fn upload_media(
         return Err(ApiError::PayloadTooLarge);
     }
     let (hashlink, digest) = plamenu_ap::hashlink::encode(&body);
-    let existing = gateway::find_media(&state.pool, &digest).await?;
+    let mut tx = gateway::media_transaction(&state.pool, &digest).await?;
+    let existing = gateway::find_media(&mut *tx, &digest).await?;
     let needs_store = existing.is_none();
     let file_name = existing.map_or_else(
         || {
@@ -1242,14 +1243,22 @@ pub async fn upload_media(
             .await
             .map_err(|error| ApiError::Internal(Box::new(error)))?;
     }
-    gateway::insert_media(
-        &state.pool,
+    if let Err(error) = gateway::insert_media(
+        &mut *tx,
         signer.account_id,
         &digest,
         &file_name,
         content_type.split(';').next().unwrap_or(content_type),
+        i64::try_from(body.len()).unwrap_or(i64::MAX),
     )
-    .await?;
+    .await
+    {
+        if needs_store {
+            let _ = state.media.delete(&file_name).await;
+        }
+        return Err(error.into());
+    }
+    tx.commit().await?;
     Ok((
         StatusCode::CREATED,
         [(header::CONTENT_TYPE, plamenu_ap::ACTIVITY_JSON_UTF8)],

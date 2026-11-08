@@ -131,12 +131,53 @@ pub async fn reconcile(
     })
 }
 
+/// Keyset pages over the partial index of unmeasured references. Only a
+/// file stat/open is needed, including for legacy gateway uploads or site icons.
+async fn measure_page(
+    state: &AppState,
+    after: &str,
+) -> Result<Option<String>, crate::error::ApiError> {
+    let keys:Vec<String>=sqlx::query_scalar("SELECT file_key FROM storage_files WHERE bytes IS NULL AND file_key>$1 ORDER BY file_key LIMIT 32")
+        .bind(after).fetch_all(&state.pool).await?;
+    for key in &keys {
+        let size = match state.media.open(key).await {
+            Ok(file) => i64::try_from(file.len).unwrap_or(i64::MAX),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0,
+            Err(error) => {
+                tracing::warn!(%error,"could not measure a legacy upload");
+                continue;
+            }
+        };
+        sqlx::query("SELECT storage_measure($1,$2)")
+            .bind(key)
+            .bind(size)
+            .execute(&state.pool)
+            .await?;
+    }
+    Ok(keys.last().cloned())
+}
+
 /// Runs the cleanup loop until the process exits.
 #[must_use]
 pub fn spawn(state: AppState) -> JoinHandle<()> {
     tokio::spawn(async move {
         tracing::info!("media cleanup worker started");
+        let mut after = String::new();
+        let mut next_measure = tokio::time::Instant::now();
         loop {
+            if tokio::time::Instant::now() >= next_measure {
+                match measure_page(&state, &after).await {
+                    Ok(Some(last)) => after = last,
+                    result => {
+                        if let Err(error) = result {
+                            tracing::warn!(%error,"storage size backfill deferred");
+                        }
+                        after.clear();
+                        next_measure =
+                            tokio::time::Instant::now() + std::time::Duration::from_secs(300);
+                    }
+                }
+            }
             if Box::pin(run_due(&state)).await == 0
                 && !crate::workers::pause(&state, IDLE_POLL).await
             {

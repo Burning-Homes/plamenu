@@ -108,6 +108,11 @@ const PERMISSIONS: &[(i64, &str, &str)] = &[
     ),
     (permission::MANAGE_GROUPS, "manage_groups", "Manage groups"),
     (
+        permission::MANAGE_UPLOADS,
+        "manage_uploads",
+        "Manage instance uploads",
+    ),
+    (
         permission::CREATE_WEBXDC,
         "create_webxdc",
         "Create Webxdc sessions",
@@ -209,7 +214,7 @@ fn permission_summary(item: &Role) -> String {
 /// `GET /admin/roles/new` — the create form.
 pub async fn new(admin: WebAdmin) -> Result<Response, Response> {
     admin.require(permission::MANAGE_ROLES)?;
-    let body = role_form(&admin, None);
+    let body = role_form(&admin, None, None);
     Ok(admin_shell(&admin, "/admin/roles", "Create role", &body).into_response())
 }
 
@@ -225,7 +230,13 @@ pub async fn show(
         return Ok(not_found(&admin));
     };
     let body = if overrides(&admin, &target) {
-        role_form(&admin, Some(&target))
+        let limit: Option<i64> =
+            sqlx::query_scalar("SELECT upload_limit_bytes FROM user_roles WHERE id=$1")
+                .bind(target.id)
+                .fetch_one(&state.pool)
+                .await
+                .map_err(|e| api_err(e.into()))?;
+        role_form(&admin, Some(&target), limit)
     } else {
         html! {
             p {
@@ -255,7 +266,7 @@ fn role_summary(target: &Role) -> Markup {
     }
 }
 
-fn role_form(admin: &WebAdmin, target: Option<&Role>) -> Markup {
+fn role_form(admin: &WebAdmin, target: Option<&Role>, limit: Option<i64>) -> Markup {
     let csrf = admin.user.csrf.as_str();
     let grantable = grantable(admin);
     let action = target.map_or_else(
@@ -277,6 +288,11 @@ fn role_form(admin: &WebAdmin, target: Option<&Role>) -> Markup {
                 "Position"
                 input type="number" name="position" value=(target.map_or(0, |t| t.position))
                     max=(admin.role.position);
+            }
+            label {
+                "Upload limit per user (MiB)"
+                input type="number" min="0" name="upload_limit_mib" placeholder="Unlimited"
+                    value=(limit.map(|bytes|(bytes/1_048_576).to_string()).unwrap_or_default());
             }
             label.admin-check {
                 input type="checkbox" name="highlighted" value="1"
@@ -313,6 +329,7 @@ fn role_form(admin: &WebAdmin, target: Option<&Role>) -> Markup {
 
 #[derive(Debug, Deserialize)]
 pub struct RoleForm {
+    upload_limit_mib: Option<String>,
     csrf: String,
     #[serde(default)]
     name: String,
@@ -342,9 +359,23 @@ pub struct RoleForm {
     manage_user_access: Option<String>,
     delete_user_data: Option<String>,
     manage_groups: Option<String>,
+    manage_uploads: Option<String>,
     upload_custom_emojis: Option<String>,
     create_webxdc: Option<String>,
     manage_webxdc: Option<String>,
+}
+
+fn parse_limit(input: Option<&str>) -> Result<Option<i64>, ()> {
+    let text = input.unwrap_or_default().trim();
+    if text.is_empty() {
+        return Ok(None);
+    }
+    text.parse::<i64>()
+        .ok()
+        .and_then(|mib| mib.checked_mul(1_048_576))
+        .filter(|bytes| *bytes >= 0)
+        .map(Some)
+        .ok_or(())
 }
 
 impl RoleForm {
@@ -374,6 +405,7 @@ impl RoleForm {
             (permission::MANAGE_USER_ACCESS, &self.manage_user_access),
             (permission::DELETE_USER_DATA, &self.delete_user_data),
             (permission::MANAGE_GROUPS, &self.manage_groups),
+            (permission::MANAGE_UPLOADS, &self.manage_uploads),
             (permission::CREATE_WEBXDC, &self.create_webxdc),
             (permission::MANAGE_WEBXDC, &self.manage_webxdc),
             (permission::UPLOAD_CUSTOM_EMOJIS, &self.upload_custom_emojis),
@@ -406,13 +438,17 @@ pub async fn create(
     if name.is_empty() || form.position > admin.role.position {
         return Ok(redirect_roles("error"));
     }
-    let created = role::create(
+    let Ok(limit) = parse_limit(form.upload_limit_mib.as_deref()) else {
+        return Ok(redirect_roles("error"));
+    };
+    let created = role::create_with_limit(
         &state.pool,
         name,
         color,
         form.position,
         form.permissions(&admin),
         form.highlighted.is_some(),
+        limit,
     )
     .await
     .map_err(api_err)?;
@@ -441,7 +477,15 @@ pub async fn update(
     if !overrides(&admin, &target) || name.is_empty() || form.position > admin.role.position {
         return Ok(redirect_roles("error"));
     }
-    let updated = role::update(
+    let Ok(limit) = parse_limit(form.upload_limit_mib.as_deref()) else {
+        return Ok(redirect_roles("error"));
+    };
+    let limit = if form.upload_limit_mib.is_some() {
+        role::UploadLimitChange::Set(limit)
+    } else {
+        role::UploadLimitChange::Keep
+    };
+    let updated = role::update_with_limit(
         &state.pool,
         id,
         name,
@@ -449,6 +493,7 @@ pub async fn update(
         form.position,
         form.permissions(&admin),
         form.highlighted.is_some(),
+        limit,
     )
     .await
     .map_err(api_err)?;

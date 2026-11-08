@@ -294,6 +294,9 @@ pub async fn referenced_keys(pool: &PgPool) -> Result<Vec<String>, DbError> {
         .fetch_all(pool)
         .await?,
     );
+    keys.extend(sqlx::query_scalar::<_,String>("SELECT main_file FROM instance_uploads UNION SELECT small_file FROM instance_uploads WHERE small_file IS NOT NULL
+        UNION SELECT file_name FROM music_artworks UNION SELECT file_name FROM music_downloads WHERE file_name IS NOT NULL
+        UNION SELECT file_name FROM gateway_media").fetch_all(pool).await?);
     Ok(keys)
 }
 

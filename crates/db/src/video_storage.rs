@@ -91,19 +91,20 @@ pub async fn reserve_locked(
     else {
         return Ok(false);
     };
-    let usage = sqlx::query!(
-        r#"SELECT
-        COALESCE(sum(reserved_bytes), 0)::bigint AS "total!",
-        COALESCE(sum(reserved_bytes) FILTER (WHERE account_id = $1), 0)::bigint AS "owned!",
-        count(*) FILTER (WHERE reserved_bytes IS NULL) AS "unknown!"
-        FROM video_storage_reservations"#,
-        owner
+    let (total, personal_bytes, unknown, sponsored): (i64, i64, i64, bool) = sqlx::query_as(
+        "SELECT coalesce(sum(r.reserved_bytes),0)::bigint,
+            coalesce(sum(r.reserved_bytes) FILTER (WHERE f.owner_id=$1),0)::bigint,
+            count(*) FILTER (WHERE r.reserved_bytes IS NULL),
+            EXISTS(SELECT 1 FROM storage_promotions WHERE asset='media:' || $2::bigint)
+         FROM video_storage_reservations r LEFT JOIN storage_files f ON f.file_key=r.file_name",
     )
+    .bind(owner)
+    .bind(media_id)
     .fetch_one(&mut *conn)
     .await?;
-    if usage.unknown > 0
-        || additional > limits.per_account.saturating_sub(usage.owned)
-        || additional > limits.global.saturating_sub(usage.total)
+    if unknown > 0
+        || (!sponsored && additional > limits.per_account.saturating_sub(personal_bytes))
+        || additional > limits.global.saturating_sub(total)
     {
         return Ok(false);
     }
@@ -195,6 +196,31 @@ mod tests {
             .unwrap();
         tx.commit().await.unwrap();
         accepted
+    }
+
+    #[sqlx::test]
+    async fn promoted_video_frees_personal_capacity_and_keeps_global_charge(pool: PgPool) {
+        let limits = Limits {
+            per_account: 100,
+            global: 150,
+        };
+        assert!(reserve(&pool, 1, "first.orig", 90, limits).await);
+        sqlx::query("SELECT storage_sponsor('media:42',1)")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let mut tx = pool.begin().await.unwrap();
+        lock(&mut tx).await.unwrap();
+        assert!(
+            reserve_locked(&mut tx, 1, 43, &["second.orig".into()], &[55], &limits)
+                .await
+                .unwrap()
+        );
+        assert!(
+            !reserve_locked(&mut tx, 1, 43, &["third.orig".into()], &[6], &limits)
+                .await
+                .unwrap()
+        );
     }
 
     #[sqlx::test]

@@ -1248,10 +1248,7 @@ pub async fn promote_personal(
     .fetch_optional(&mut *tx)
     .await?
     {
-        sqlx::query("UPDATE custom_emojis SET retired = true, visible_in_picker = false, updated_at = now() WHERE origin_id = $1 AND owner_account_id IS NOT NULL AND NOT retired")
-            .bind(origin_id)
-            .execute(&mut *tx)
-            .await?;
+        retire_promoted_copies(&mut tx,origin_id).await?;
         tx.commit().await?;
         return Ok(PromoteOutcome::AlreadyPromoted(global_id));
     }
@@ -1285,15 +1282,27 @@ pub async fn promote_personal(
     .bind(category)
     .execute(&mut *tx)
     .await?;
-    sqlx::query(
-        "UPDATE custom_emojis SET retired = true, visible_in_picker = false, updated_at = now() \
-         WHERE origin_id = $1 AND owner_account_id IS NOT NULL AND NOT retired",
-    )
-    .bind(origin_id)
-    .execute(&mut *tx)
-    .await?;
+    retire_promoted_copies(&mut tx, origin_id).await?;
     tx.commit().await?;
     Ok(PromoteOutcome::Promoted(emoji_id))
+}
+
+async fn retire_promoted_copies(conn: &mut sqlx::PgConnection, origin: i64) -> Result<(), DbError> {
+    sqlx::query(
+        "SELECT storage_sponsor('emoji:'||id,NULL) FROM custom_emojis WHERE origin_id=$1
+        AND owner_account_id IS NOT NULL AND NOT retired ORDER BY id",
+    )
+    .bind(origin)
+    .execute(&mut *conn)
+    .await?;
+    sqlx::query(
+        "UPDATE custom_emojis SET retired=true,visible_in_picker=false,updated_at=now()
+        WHERE origin_id=$1 AND owner_account_id IS NOT NULL AND NOT retired",
+    )
+    .bind(origin)
+    .execute(conn)
+    .await?;
+    Ok(())
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]

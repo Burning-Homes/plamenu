@@ -133,6 +133,11 @@ const SECTIONS: &[Section] = &[
         permissions: &[],
     },
     Section {
+        href: "/admin/storage",
+        label: "Storage",
+        permissions: &[permission::VIEW_DEVOPS, permission::MANAGE_UPLOADS],
+    },
+    Section {
         href: "/admin/music/jobs",
         label: "Music jobs",
         permissions: &[permission::VIEW_DEVOPS],
@@ -888,6 +893,11 @@ pub fn router() -> Router<AppState> {
 fn moderation_router() -> Router<AppState> {
     Router::new()
         .route("/admin", get(overview))
+        .route("/admin/storage", get(super::upload_storage::admin))
+        .route(
+            "/web/admin/storage/promote",
+            post(super::upload_storage::promote),
+        )
         .route("/admin/music/jobs", get(music_jobs::index))
         .route("/web/admin/music/jobs/cancel", post(music_jobs::cancel))
         .route("/admin/accounts", get(accounts::index))

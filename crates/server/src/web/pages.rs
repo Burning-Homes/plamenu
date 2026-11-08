@@ -4247,6 +4247,12 @@ pub(crate) async fn thread_view(
         }
     }
 
+    let reply_uploads =
+        if let Some(owner) = viewer_id.filter(|_| !thread_locked && compose.is_some()) {
+            super::compose_media::choices(state, owner).await?
+        } else {
+            Vec::new()
+        };
     let discussion = focus_entity["media_attachments"]
         .as_array()
         .and_then(|items| {
@@ -4296,6 +4302,7 @@ pub(crate) async fn thread_view(
                 (view::full_compose_form(&compose.csrf, Some(&focus_id), None, None,
                     direct.as_ref(), defaults, compose.limits,
                     &view::ComposePrefill {
+                        available_media:reply_uploads,
                         text: &reply_prefill,
                         spoiler_text: &focus.spoiler_text,
                         ..view::ComposePrefill::default()
@@ -5122,6 +5129,8 @@ async fn resolve_group_target(
 /// preview or a validation error, so the form comes back exactly as the
 /// user left it and (on a preview) shows the rendered post below.
 pub(crate) struct ComposerEcho<'a> {
+    pub(super) library_filters: &'a super::compose_media::Filters,
+    pub(super) library_open: bool,
     pub music: &'a plamenu_db::music::Metadata,
     pub kind: &'a str,
     pub event: view::EventCompose<'a>,
@@ -5281,7 +5290,14 @@ pub(crate) async fn render_composer(
             )))
         });
     let prefill = view::ComposePrefill {
-        available_media: super::compose_media::choices(state, user.current.account.id).await?,
+        available_media: super::compose_media::search(
+            state,
+            user.current.account.id,
+            echo.library_filters,
+        )
+        .await?,
+        library_filters: echo.library_filters.clone(),
+        library_open: echo.library_open,
         invitation,
         kind: echo.kind,
         music: Some(echo.music),

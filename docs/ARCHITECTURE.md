@@ -15,6 +15,21 @@ small in-process caches accelerate settings, authentication, translation, and
 rendering but are disposable and invalidated by mutation or short TTLs.
 Migrations run before the server accepts traffic.
 
+## Upload storage
+
+Each upload source supplies a PostgreSQL projection returning `storage_part`
+rows for its retained files and reservations. Register the source and its
+size- or ownership-changing columns with `register_storage_source`. For an
+existing table, refresh its distinct imported file keys with
+`storage_refresh(file_key, false)` in the migration. Use the same asset ID for
+an original and its derivatives so a promotion covers the whole upload.
+
+Expose the ready attachment in `upload_sources` with its uploader, preview,
+content type and accessibility metadata. The composer and staff promotion
+handler use its `upload_library` view, which also resolves surviving post copies.
+The storage pages also account for working files and
+cleanup reservations, which have no attachable representation.
+
 ## Writes and background work
 
 Local post, interaction, relationship, profile, group, collection, RSVP, report,

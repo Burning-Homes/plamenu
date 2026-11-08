@@ -133,6 +133,7 @@ fn truthy(value: &str) -> bool {
 /// inline box and the full compose page share a handler.
 #[derive(Default)]
 struct ComposeFields {
+    library: Option<super::compose_media::Filters>,
     music: plamenu_db::music::Metadata,
     csrf: String,
     status: String,
@@ -446,44 +447,53 @@ async fn store_compose_media(
     let limits = state.settings_cache.get(&state.pool).await?;
     actions::ensure_media_count(files.len(), limits.max_media_attachments)?;
     let mut media_ids = Vec::with_capacity(files.len());
-    for part in files {
-        // Decorative intent is the semantic alternative to a description, not
-        // an extra flag on described content. Normalize conflicting no-JS or
-        // forged submissions before the media entity can federate.
-        let description = part.description.filter(|_| !part.decorative);
-        let (_, entity) = crate::routes::media::store_upload(
-            state,
-            account_id,
-            part.bytes,
-            description,
-            None,
-            false,
-        )
-        .await?;
-        if let Some(id) = entity
-            .get("id")
-            .and_then(Value::as_str)
-            .and_then(|s| s.parse::<i64>().ok())
-        {
-            media::update_accessibility(
-                &state.pool,
-                id,
+    let result: Result<(), ApiError> = async {
+        for part in files {
+            // Decorative intent is the semantic alternative to a description, not
+            // an extra flag on described content. Normalize conflicting no-JS or
+            // forged submissions before the media entity can federate.
+            let description = part.description.filter(|_| !part.decorative);
+            let (_, entity) = crate::routes::media::store_upload(
+                state,
                 account_id,
-                media::AccessibilityUpdate {
-                    transcript: part.transcript.as_deref(),
-                    caption_vtt: Some(part.caption_vtt.as_deref()),
-                    decorative: part.decorative,
-                    audio_described: part.audio_described,
-                    visuals_conveyed_in_audio: part.visuals_conveyed_in_audio,
-                },
+                part.bytes,
+                description,
+                None,
+                false,
             )
             .await?;
-            media_ids.push(StoredUpload {
-                id,
-                inline: part.inline.append,
-                inline_token: part.inline.token,
-            });
+            if let Some(id) = entity
+                .get("id")
+                .and_then(Value::as_str)
+                .and_then(|s| s.parse::<i64>().ok())
+            {
+                media_ids.push(StoredUpload {
+                    id,
+                    inline: part.inline.append,
+                    inline_token: part.inline.token,
+                });
+                media::update_accessibility(
+                    &state.pool,
+                    id,
+                    account_id,
+                    media::AccessibilityUpdate {
+                        transcript: part.transcript.as_deref(),
+                        caption_vtt: Some(part.caption_vtt.as_deref()),
+                        decorative: part.decorative,
+                        audio_described: part.audio_described,
+                        visuals_conveyed_in_audio: part.visuals_conveyed_in_audio,
+                    },
+                )
+                .await?;
+            }
         }
+        Ok(())
+    }
+    .await;
+    if let Err(error) = result {
+        let ids = media_ids.iter().map(|upload| upload.id).collect::<Vec<_>>();
+        media::discard_unattached(&state.pool, account_id, &ids).await?;
+        return Err(error);
     }
     Ok(media_ids)
 }
@@ -583,7 +593,20 @@ pub async fn compose(State(state): State<AppState>, user: WebUser, request: Requ
     .await
     {
         Ok(ids) => ids,
-        Err(err) => return err.into_response(),
+        Err(err) => {
+            if let Some(message) = banner_message(&err, user.locale) {
+                return render_composer_response(
+                    &state,
+                    &user,
+                    &fields,
+                    &media_keep,
+                    None,
+                    Some(&message),
+                )
+                .await;
+            }
+            return err.into_response();
+        }
     };
     let media_ids = reconciled.ids;
     if fields.post_kind.trim() == "article" {
@@ -617,6 +640,40 @@ pub async fn compose(State(state): State<AppState>, user: WebUser, request: Requ
         .await;
     }
 
+    let favorite = field(&pairs, "favorite_upload")
+        .map(|key| (key, true))
+        .or_else(|| field(&pairs, "unfavorite_upload").map(|key| (key, false)));
+    if let Some((asset, enabled)) = favorite
+        && let Err(error) =
+            super::compose_media::set_favorite(&state, user.current.account.id, asset, enabled)
+                .await
+    {
+        return error.into_response();
+    }
+    let operation = field(&pairs, "op").unwrap_or_default();
+    if favorite.is_some()
+        || matches!(
+            operation,
+            "search_uploads" | "more_uploads" | "previous_uploads"
+        )
+    {
+        let offset = field(&pairs, "library_offset")
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or_default();
+        fields.library = Some(super::compose_media::Filters {
+            q: field(&pairs, "library_q").unwrap_or_default().into(),
+            scope: field(&pairs, "library_scope").unwrap_or_default().into(),
+            category: field(&pairs, "library_category").unwrap_or_default().into(),
+            sort: field(&pairs, "library_sort").unwrap_or_default().into(),
+            offset: match operation {
+                "more_uploads" => offset.saturating_add(u32::from(super::compose_media::PAGE)),
+                "previous_uploads" => offset.saturating_sub(u32::from(super::compose_media::PAGE)),
+                "search_uploads" => 0,
+                _ => offset,
+            },
+        });
+        return render_composer_response(&state, &user, &fields, &media_ids, None, None).await;
+    }
     if field(&pairs, "op") == Some("change_kind") {
         return render_composer_response(&state, &user, &fields, &media_ids, None, None).await;
     }
@@ -689,7 +746,7 @@ pub async fn compose(State(state): State<AppState>, user: WebUser, request: Requ
             crate::actions::validate_quote_target(&state, &user.current.account, quoted_status_id)
                 .await
         {
-            return match banner_message(&err) {
+            return match banner_message(&err, user.locale) {
                 Some(msg) => {
                     render_composer_response(&state, &user, &fields, &media_ids, None, Some(&msg))
                         .await
@@ -732,7 +789,7 @@ pub async fn compose(State(state): State<AppState>, user: WebUser, request: Requ
             };
         return match result {
             Ok(_) => redirect_to("/settings/scheduled?saved=scheduled"),
-            Err(err) => match banner_message(&err) {
+            Err(err) => match banner_message(&err, user.locale) {
                 Some(msg) => {
                     render_composer_response(&state, &user, &fields, &media_ids, None, Some(&msg))
                         .await
@@ -765,7 +822,7 @@ pub async fn compose(State(state): State<AppState>, user: WebUser, request: Requ
     let event = match event_params_of(&user, &fields) {
         Ok(event) => event,
         Err(err) => {
-            return match banner_message(&err) {
+            return match banner_message(&err, user.locale) {
                 Some(msg) => {
                     render_composer_response(&state, &user, &fields, &media_ids, None, Some(&msg))
                         .await
@@ -813,7 +870,7 @@ pub async fn compose(State(state): State<AppState>, user: WebUser, request: Requ
         )),
         // A validation failure re-renders the composer with a banner and the
         // user's state intact, instead of the old bare error page.
-        Err(err) => match banner_message(&err) {
+        Err(err) => match banner_message(&err, user.locale) {
             Some(msg) => {
                 render_composer_response(&state, &user, &fields, &media_ids, None, Some(&msg)).await
             }
@@ -908,7 +965,18 @@ async fn reconcile_compose_media(
     media_ids.extend(new_uploads.iter().map(|upload| upload.id));
     if copy_reused {
         for key in reused {
-            media_ids.push(super::compose_media::reuse(state, account_id, key).await?);
+            match super::compose_media::reuse(state, account_id, key).await {
+                Ok(id) => media_ids.push(id),
+                Err(error) => {
+                    media::discard_unattached(
+                        &state.pool,
+                        account_id,
+                        &media_ids[media_keep.len()..],
+                    )
+                    .await?;
+                    return Err(error);
+                }
+            }
         }
     }
     let mut inline_ids: Vec<i64> = media_keep
@@ -935,8 +1003,9 @@ async fn reconcile_compose_media(
 
 /// The user-facing message of a validation error, for the composer's banner;
 /// `None` for internal errors that should surface as a plain error response.
-fn banner_message(err: &ApiError) -> Option<String> {
+fn banner_message(err: &ApiError, locale: super::i18n::Locale) -> Option<String> {
     match err {
+        ApiError::UploadLimit => Some(locale.text("upload-quota-message")),
         ApiError::BadRequest(msg) | ApiError::Unprocessable(msg) | ApiError::Forbidden(msg) => {
             Some(msg.clone())
         }
@@ -964,7 +1033,7 @@ async fn compose_preview_response(
         Ok(card) => {
             render_composer_response(state, user, fields, media_ids, Some(card), None).await
         }
-        Err(err) => match banner_message(&err) {
+        Err(err) => match banner_message(&err, user.locale) {
             Some(msg) if fragment => (
                 StatusCode::UNPROCESSABLE_ENTITY,
                 html! { p.compose__error role="alert" { (msg) } },
@@ -1105,7 +1174,10 @@ async fn render_composer_response(
         Ok(media) => media,
         Err(err) => return err.into_response(),
     };
+    let defaults = super::compose_media::Filters::default();
     let echo = pages::ComposerEcho {
+        library_filters: fields.library.as_ref().unwrap_or(&defaults),
+        library_open: fields.library.is_some(),
         kind: &fields.post_kind,
         music: &fields.music,
         event: super::view::EventCompose {
@@ -2192,7 +2264,7 @@ pub async fn edit(
                     Err(err) => err.into_response(),
                 }
             }
-            Err(err) => match banner_message(&err) {
+            Err(err) => match banner_message(&err, user.locale) {
                 Some(message) if fragment => (
                     StatusCode::UNPROCESSABLE_ENTITY,
                     html! { p.compose__error role="alert" { (message) } },

@@ -815,10 +815,13 @@ async fn manage_inner(
         .await?
         .unwrap_or_default();
     let clips=sqlx::query!("SELECT id,file_name,created_at FROM live_clips WHERE media_id=$1 AND ready ORDER BY id DESC LIMIT 100",broadcast.media_id).fetch_all(&state.pool).await?;
+    let quota_hit=sqlx::query_scalar::<_,bool>("SELECT recording_quota_hit FROM native_live_sessions WHERE media_id=$1 ORDER BY generation DESC LIMIT 1")
+        .bind(broadcast.media_id).fetch_optional(&state.pool).await?.unwrap_or(false);
     let body = html! {
         section.column.video-form {
             header.video-workspace__header {
                 h1 { (locale.text("videos-live-manage")) }
+                @if quota_hit {p.settings__error role="alert" {(locale.text("upload-live-stopped")) " " a href="/settings/storage" {(locale.text("upload-view-storage"))}}}
                 h2 data-studio-title { (status.title.as_deref().unwrap_or_default()) }
                 p { @if announcement != "studio-announce-never" { (locale.text(if audience == "public" {"videos-public"} else {"videos-unlisted"})) " · " } (locale.text(if studio.save_replay {"studio-record-on"} else {"studio-record-off"})) }
                 p { (locale.text(announcement)) }

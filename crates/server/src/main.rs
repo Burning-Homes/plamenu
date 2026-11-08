@@ -925,11 +925,15 @@ async fn serve(state: AppState) -> Result<(), AnyError> {
         .map(|row| (row.session.media_id, row.session.session_id.clone()))
         .collect();
     match plamenu::live_ingest::scavenge_crash_scratch(&state.config.media_dir, &retained).await {
-        Ok(removed) if removed > 0 => {
-            tracing::info!(removed, "removed abandoned native live scratch sessions");
+        Ok(removed) => {
+            if removed > 0 {
+                tracing::info!(removed, "removed abandoned native live scratch sessions");
+            }
+            let sessions: Vec<_> = retained.iter().map(|(_, id)| id.clone()).collect();
+            sqlx::query("UPDATE native_live_sessions SET recording_bytes=0 WHERE recording_bytes>0 AND NOT(session_id=ANY($1))")
+                .bind(&sessions).execute(&state.pool).await?;
         }
-        Ok(_) => {}
-        Err(error) => tracing::warn!(%error, "could not clear native live scratch"),
+        Err(error) => tracing::warn!(%error,"could not clear native live scratch"),
     }
     match state
         .media

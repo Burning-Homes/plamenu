@@ -617,6 +617,10 @@ pub async fn mark_ready(conn: &mut PgConnection, claim: &Claim) -> Result<bool, 
 }
 
 pub async fn fail(pool: &PgPool, claim: &Claim) -> Result<bool, DbError> {
+    fail_with_limit(pool, claim, false).await
+}
+
+pub async fn fail_with_limit(pool: &PgPool, claim: &Claim, limit: bool) -> Result<bool, DbError> {
     let mut tx = pool.begin().await?;
     if !lock_claim(&mut tx, claim).await? {
         return Ok(false);
@@ -627,12 +631,11 @@ pub async fn fail(pool: &PgPool, claim: &Claim) -> Result<bool, DbError> {
     )
     .execute(&mut *tx)
     .await?;
-    sqlx::query!(
-        "UPDATE media_attachments SET processing = 'failed' WHERE id = $1",
-        claim.media_id
-    )
-    .execute(&mut *tx)
-    .await?;
+    sqlx::query("UPDATE media_attachments SET processing='failed',upload_limit_hit=$2 WHERE id=$1")
+        .bind(claim.media_id)
+        .bind(limit)
+        .execute(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(true)
 }

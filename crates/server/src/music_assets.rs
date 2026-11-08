@@ -730,7 +730,7 @@ pub(crate) async fn reserve(
     sizes: &[i64],
 ) -> Result<(), ApiError> {
     let mut tx = state.pool.begin().await.map_err(DbError::from)?;
-    reserve_conn(state, &mut tx, owner, keys, sizes).await?;
+    reserve_conn(state, &mut tx, owner, keys, sizes, None).await?;
     tx.commit().await.map_err(DbError::from)?;
     Ok(())
 }
@@ -740,6 +740,7 @@ pub(crate) async fn reserve_conn(
     owner: i64,
     keys: &[String],
     sizes: &[i64],
+    track: Option<i64>,
 ) -> Result<(), ApiError> {
     if keys.len() != sizes.len() || sizes.iter().any(|size| *size <= 0) {
         return Err(ApiError::Unprocessable(
@@ -752,21 +753,36 @@ pub(crate) async fn reserve_conn(
         .execute(&mut *tx)
         .await
         .map_err(DbError::from)?;
-    let (account,total):(i64,i64)=sqlx::query_as("SELECT COALESCE(sum(size) FILTER(WHERE owner_id=$1),0)::bigint,COALESCE(sum(size),0)::bigint FROM (SELECT owner_id,(CASE WHEN indexed_original THEN 0 ELSE original_bytes END)+stream_bytes AS size FROM music_assets UNION ALL SELECT owner_id,size_bytes FROM music_artworks UNION ALL SELECT owner_id,size_bytes FROM music_storage_debt UNION ALL SELECT owner_id,size_bytes FROM music_renditions WHERE state='ready' UNION ALL SELECT owner_id,size_bytes FROM music_downloads WHERE state='ready') usage")
-        .bind(owner).fetch_one(&mut *tx).await.map_err(DbError::from)?;
     let required = sizes
         .iter()
         .try_fold(0_i64, |n, v| n.checked_add(*v))
         .ok_or_else(|| ApiError::Unprocessable("Audio storage budget exceeded".into()))?;
     let limit = state.config.music;
+    media_cleanup::enqueue_many(&mut *tx, keys).await?;
+    sqlx::query(
+        "UPDATE media_cleanup_jobs SET run_at=now()+interval '2 minutes' WHERE file_name=ANY($1)",
+    )
+    .bind(keys)
+    .execute(&mut *tx)
+    .await
+    .map_err(DbError::from)?;
+    sqlx::query("INSERT INTO music_storage_debt(file_name,owner_id,size_bytes,asset_id) SELECT key,$1,size,$4 FROM unnest($2::text[],$3::bigint[]) AS input(key,size)")
+        .bind(owner).bind(keys).bind(sizes).bind(track).execute(&mut *tx).await.map_err(DbError::from)?;
+    // Read the inventory with the reservations in place. Sponsored tracks
+    // still occupy the service's global budget after their transfer.
+    let (account, total): (i64, i64) = sqlx::query_as(
+        "SELECT coalesce(sum(bytes) FILTER(WHERE owner_id=$1),0)::bigint,coalesce(sum(bytes),0)::bigint
+         FROM storage_files WHERE category IN ('Music','Artwork','Downloads')",
+    )
+    .bind(owner)
+    .fetch_one(&mut *tx)
+    .await?;
     let mib = 1024 * 1024;
-    if account.saturating_add(required)
-        > i64::try_from(limit.per_account_mib * mib).unwrap_or(i64::MAX)
-        || total.saturating_add(required)
-            > i64::try_from(limit.global_mib * mib).unwrap_or(i64::MAX)
+    if account > i64::try_from(limit.per_account_mib * mib).unwrap_or(i64::MAX)
+        || total > i64::try_from(limit.global_mib * mib).unwrap_or(i64::MAX)
     {
         return Err(ApiError::Unprocessable(
-            "Audio storage budget exceeded; remove unused tracks or wait for cleanup".into(),
+            "Audio storage budget exceeded. Remove unused tracks or wait for cleanup.".into(),
         ));
     }
     let available = crate::storage::available_bytes(&state.config.media_dir)
@@ -780,16 +796,6 @@ pub(crate) async fn reserve_conn(
             "Not enough free space for audio import".into(),
         ));
     }
-    media_cleanup::enqueue_many(&mut *tx, keys).await?;
-    sqlx::query(
-        "UPDATE media_cleanup_jobs SET run_at=now()+interval '2 minutes' WHERE file_name=ANY($1)",
-    )
-    .bind(keys)
-    .execute(&mut *tx)
-    .await
-    .map_err(DbError::from)?;
-    sqlx::query("INSERT INTO music_storage_debt(file_name,owner_id,size_bytes) SELECT key,$1,size FROM unnest($2::text[],$3::bigint[]) AS input(key,size)")
-        .bind(owner).bind(keys).bind(sizes).execute(&mut *tx).await.map_err(DbError::from)?;
     Ok(())
 }
 

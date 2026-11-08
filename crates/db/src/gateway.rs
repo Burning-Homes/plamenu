@@ -431,17 +431,32 @@ pub struct GatewayMedia {
     pub content_type: String,
 }
 
-pub async fn insert_media(
-    pool: &PgPool,
+/// Serialize reference changes for one content digest. A simultaneous upload
+/// may already have stored the file for another account.
+pub async fn media_transaction<'a>(
+    pool: &'a PgPool,
+    digest: &[u8],
+) -> Result<sqlx::Transaction<'a, sqlx::Postgres>, DbError> {
+    let mut tx = pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(21903,hashtext(encode($1, 'hex')))")
+        .bind(digest)
+        .execute(&mut *tx)
+        .await?;
+    Ok(tx)
+}
+
+pub async fn insert_media<'e>(
+    executor: impl PgExecutor<'e>,
     account_id: i64,
     digest: &[u8],
     file_name: &str,
     content_type: &str,
+    file_bytes: i64,
 ) -> Result<bool, DbError> {
     let result = sqlx::query(
         r"
-        INSERT INTO gateway_media (account_id, digest, file_name, content_type)
-        VALUES ($1, $2, $3, $4)
+        INSERT INTO gateway_media (account_id, digest, file_name, content_type,file_bytes)
+        VALUES ($1, $2, $3, $4,$5)
         ON CONFLICT (account_id, digest) DO NOTHING
         ",
     )
@@ -449,18 +464,22 @@ pub async fn insert_media(
     .bind(digest)
     .bind(file_name)
     .bind(content_type)
-    .execute(pool)
+    .bind(file_bytes)
+    .execute(executor)
     .await?;
     Ok(result.rows_affected() == 1)
 }
 
-pub async fn find_media(pool: &PgPool, digest: &[u8]) -> Result<Option<GatewayMedia>, DbError> {
+pub async fn find_media<'e>(
+    executor: impl PgExecutor<'e>,
+    digest: &[u8],
+) -> Result<Option<GatewayMedia>, DbError> {
     Ok(sqlx::query_as(
         "SELECT account_id, digest, file_name, content_type \
          FROM gateway_media WHERE digest = $1 ORDER BY account_id LIMIT 1",
     )
     .bind(digest)
-    .fetch_optional(pool)
+    .fetch_optional(executor)
     .await?)
 }
 
@@ -470,7 +489,7 @@ pub async fn delete_media(
     account_id: i64,
     digest: &[u8],
 ) -> Result<Option<(String, i64)>, DbError> {
-    let mut tx = pool.begin().await?;
+    let mut tx = media_transaction(pool, digest).await?;
     let file_name: Option<String> = sqlx::query_scalar(
         "DELETE FROM gateway_media WHERE account_id = $1 AND digest = $2 RETURNING file_name",
     )
@@ -481,10 +500,11 @@ pub async fn delete_media(
     let Some(file_name) = file_name else {
         return Ok(None);
     };
-    let remaining: i64 = sqlx::query_scalar("SELECT count(*) FROM gateway_media WHERE digest = $1")
-        .bind(digest)
-        .fetch_one(&mut *tx)
-        .await?;
+    let remaining: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM gateway_media WHERE file_name = $1")
+            .bind(&file_name)
+            .fetch_one(&mut *tx)
+            .await?;
     tx.commit().await?;
     Ok(Some((file_name, remaining)))
 }

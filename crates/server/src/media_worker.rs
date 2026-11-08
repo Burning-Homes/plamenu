@@ -1240,45 +1240,67 @@ async fn transcode_local(state: &AppState, media_id: i64, orig_name: &str) -> Re
         let params = crate::media_transcode::TranscodeParams::from_settings(&settings);
         let processed = process_stored_av(state, orig_name, &params).await?;
         let stored = store_av_output(state, media_id, &processed).await?;
-        media::complete_processing(
-            &state.pool,
-            media::ProcessedMedia {
+        let finalized: Result<(), ApiError> = async {
+            let mut tx = state.pool.begin().await?;
+            // Release the spool allocation before admitting the replacement.
+            media::set_file_sizes(&mut *tx, media_id, 0, None).await?;
+            media::complete_processing(
+                &mut *tx,
+                media::ProcessedMedia {
+                    media_id,
+                    file_name: &stored.file_name,
+                    content_type: processed.content_type,
+                    kind: Some(processed.kind),
+                    width: processed.width,
+                    height: processed.height,
+                    blurhash: processed.blurhash.as_deref(),
+                    small: stored
+                        .small
+                        .as_ref()
+                        .map(|(name, width, height)| media::SmallStyle {
+                            file_name: name,
+                            width: *width,
+                            height: *height,
+                        }),
+                    duration: processed.duration,
+                    frame_rate: processed.frame_rate.as_deref(),
+                    bitrate: processed.bitrate,
+                },
+            )
+            .await?;
+            media::set_file_sizes(
+                &mut *tx,
                 media_id,
-                file_name: &stored.file_name,
-                content_type: processed.content_type,
-                kind: Some(processed.kind),
-                width: processed.width,
-                height: processed.height,
-                blurhash: processed.blurhash.as_deref(),
-                small: stored
-                    .small
-                    .as_ref()
-                    .map(|(name, width, height)| media::SmallStyle {
-                        file_name: name,
-                        width: *width,
-                        height: *height,
-                    }),
-                duration: processed.duration,
-                frame_rate: processed.frame_rate.as_deref(),
-                bitrate: processed.bitrate,
-            },
-        )
-        .await?;
-        media::set_file_sizes(
-            &state.pool,
-            media_id,
-            stored.file_size,
-            stored.thumbnail_file_size,
-        )
-        .await
-        .ok();
+                stored.file_size,
+                stored.thumbnail_file_size,
+            )
+            .await?;
+            tx.commit().await?;
+            Ok(())
+        }
+        .await;
+        if let Err(error) = finalized {
+            let _ = state.media.delete(&stored.file_name).await;
+            if let Some((key, _, _)) = stored.small {
+                let _ = state.media.delete(&key).await;
+            }
+            return Err(error);
+        }
         Ok(())
     }
     .await;
 
     if let Err(error) = result {
-        media::fail_processing(&state.pool, media_id).await?;
-        let _ = state.media.delete(orig_name).await;
+        sqlx::query(
+            "UPDATE media_attachments SET processing='failed',upload_limit_hit=$2 WHERE id=$1",
+        )
+        .bind(media_id)
+        .bind(matches!(error, ApiError::UploadLimit))
+        .execute(&state.pool)
+        .await?;
+        if state.media.delete(orig_name).await.is_ok() {
+            media::set_file_sizes(&state.pool, media_id, 0, None).await?;
+        }
         return Err(error);
     }
     // The spooled original is no longer needed.

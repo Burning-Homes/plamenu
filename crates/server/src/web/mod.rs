@@ -88,6 +88,7 @@ mod settings;
 mod strikes;
 mod thread;
 pub(crate) mod two_factor;
+mod upload_storage;
 mod user_agent;
 mod video_analytics;
 mod video_captions;
@@ -150,6 +151,10 @@ pub(crate) fn badge_color(color: &str) -> Option<&str> {
 pub fn router() -> Router<AppState> {
     Router::new()
         .merge(chat::router())
+        .route("/settings/storage", get(upload_storage::personal))
+        .route("/uploads/library", get(compose_media::results))
+        .route("/uploads/file", get(compose_media::file))
+        .route("/web/uploads/favorite", post(compose_media::favorite))
         .route(
             "/videos/{media_id}/transcript/{language}",
             get(caption_transcripts::show),
@@ -1195,6 +1200,7 @@ pub fn router() -> Router<AppState> {
         .route("/{handle}/collections/{id}", get(collections::public_page))
         .route("/{handle}/{status_id}", get(pages::thread))
         .route("/{handle}/{status_id}/{list}", get(pages::engagement))
+        .layer(axum::middleware::from_fn(upload_storage::quota_response))
 }
 
 /// The CSV-import upload endpoint, isolated so its 20 MB body limit applies to

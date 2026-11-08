@@ -44,6 +44,7 @@ pub mod permission {
     pub const CREATE_WEBXDC: i64 = 1 << 22;
     /// Inspect and manage every stored Webxdc session on the instance.
     pub const MANAGE_WEBXDC: i64 = 1 << 23;
+    pub const MANAGE_UPLOADS: i64 = 1 << 24;
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -141,21 +142,26 @@ pub async fn create(
     permissions: i64,
     highlighted: bool,
 ) -> Result<Role, DbError> {
-    let role = sqlx::query_as!(
-        Role,
-        r#"
-        INSERT INTO user_roles (id, name, color, position, permissions, highlighted)
-        VALUES ($1, $2, $3, $4, $5, $6)
+    create_with_limit(pool, name, color, position, permissions, highlighted, None).await
+}
+
+pub async fn create_with_limit(
+    pool: &PgPool,
+    name: &str,
+    color: &str,
+    position: i32,
+    permissions: i64,
+    highlighted: bool,
+    limit: Option<i64>,
+) -> Result<Role, DbError> {
+    let role = sqlx::query_as::<_,Role>(
+        r"
+        INSERT INTO user_roles (id, name, color, position, permissions, highlighted, upload_limit_bytes)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
         RETURNING id, name, color, position, permissions, highlighted,
                   created_at, updated_at
-        "#,
-        id::next(),
-        name,
-        color,
-        position,
-        permissions,
-        highlighted,
-    )
+        ",
+    ).bind(id::next()).bind(name).bind(color).bind(position).bind(permissions).bind(highlighted).bind(limit)
     .fetch_one(pool)
     .await?;
     Ok(role)
@@ -173,27 +179,62 @@ pub async fn update(
     permissions: i64,
     highlighted: bool,
 ) -> Result<Option<Role>, DbError> {
-    let role = sqlx::query_as!(
-        Role,
-        r#"
-        UPDATE user_roles SET
-            name        = $2,
-            color       = $3,
-            position    = $4,
-            permissions = $5,
-            highlighted = $6,
-            updated_at  = now()
-        WHERE id = $1
-        RETURNING id, name, color, position, permissions, highlighted,
-                  created_at, updated_at
-        "#,
+    update_with_limit(
+        pool,
         role_id,
         name,
         color,
         position,
         permissions,
         highlighted,
+        UploadLimitChange::Keep,
     )
+    .await
+}
+
+#[derive(Clone, Copy)]
+pub enum UploadLimitChange {
+    Keep,
+    Set(Option<i64>),
+}
+
+#[allow(clippy::too_many_arguments)]
+pub async fn update_with_limit(
+    pool: &PgPool,
+    role_id: i64,
+    name: &str,
+    color: &str,
+    position: i32,
+    permissions: i64,
+    highlighted: bool,
+    limit: UploadLimitChange,
+) -> Result<Option<Role>, DbError> {
+    let role = sqlx::query_as::<_, Role>(
+        r"
+        UPDATE user_roles SET
+            name        = $2,
+            color       = $3,
+            position    = $4,
+            permissions = $5,
+            highlighted = $6,
+            upload_limit_bytes = CASE WHEN $7 THEN $8 ELSE upload_limit_bytes END,
+            updated_at  = now()
+        WHERE id = $1
+        RETURNING id, name, color, position, permissions, highlighted,
+                  created_at, updated_at
+        ",
+    )
+    .bind(role_id)
+    .bind(name)
+    .bind(color)
+    .bind(position)
+    .bind(permissions)
+    .bind(highlighted)
+    .bind(matches!(limit, UploadLimitChange::Set(_)))
+    .bind(match limit {
+        UploadLimitChange::Keep => None,
+        UploadLimitChange::Set(bytes) => bytes,
+    })
     .fetch_optional(pool)
     .await?;
     Ok(role)

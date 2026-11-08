@@ -134,6 +134,15 @@ pub trait MediaStore: Send + Sync {
     ) -> BoxFuture<'_, std::io::Result<()>> {
         Box::pin(async { Err(std::io::Error::from(std::io::ErrorKind::Unsupported)) })
     }
+    /// Create an independent name for an immutable file without allocating its
+    /// bytes again. Other stores use a streamed copy and charge the new bytes.
+    fn link_file(
+        &self,
+        _source: &str,
+        _target: &str,
+    ) -> BoxFuture<'_, std::io::Result<Option<u64>>> {
+        Box::pin(async { Ok(None) })
+    }
     fn get(&self, file_name: &str) -> BoxFuture<'_, std::io::Result<Vec<u8>>>;
     /// Opens a stored file for streaming reads (see [`MediaRead`]).
     fn open(&self, file_name: &str) -> BoxFuture<'_, std::io::Result<MediaRead>>;
@@ -213,6 +222,31 @@ impl MediaStore for LocalDiskStore {
             return None;
         }
         Some(self.root.join(file_name))
+    }
+
+    fn link_file(&self, source: &str, target: &str) -> BoxFuture<'_, std::io::Result<Option<u64>>> {
+        let paths = self.local_path(source).zip(self.local_path(target));
+        Box::pin(async move {
+            let (from, to) = paths.ok_or(std::io::ErrorKind::InvalidInput)?;
+            let metadata = tokio::fs::symlink_metadata(&from).await?;
+            if !metadata.is_file() {
+                return Err(std::io::ErrorKind::InvalidData.into());
+            }
+            match tokio::fs::hard_link(from, to).await {
+                Ok(()) => Ok(Some(metadata.len())),
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        std::io::ErrorKind::Unsupported
+                            | std::io::ErrorKind::PermissionDenied
+                            | std::io::ErrorKind::TooManyLinks
+                    ) =>
+                {
+                    Ok(None)
+                }
+                Err(error) => Err(error),
+            }
+        })
     }
 
     fn put(&self, file_name: &str, bytes: Vec<u8>) -> BoxFuture<'_, std::io::Result<()>> {

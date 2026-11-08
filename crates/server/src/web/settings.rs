@@ -55,6 +55,10 @@ const SECTIONS: &[Section] = &[
         message: "settings-section-profile",
     },
     Section {
+        href: "/settings/storage",
+        message: "settings-section-storage",
+    },
+    Section {
         href: "/settings/preferences",
         message: "settings-section-preferences",
     },

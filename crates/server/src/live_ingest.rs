@@ -99,7 +99,8 @@ async fn cleanup_live(state: &AppState, media: i64, session: &str, output: &Path
         && error.kind() != io::ErrorKind::NotFound
     {
         tracing::warn!(%error, media, "live scratch cleanup deferred");
-    }
+    } else if let Err(error)=sqlx::query("UPDATE native_live_sessions SET recording_bytes=0 WHERE session_id=$1 AND recording_bytes<>0")
+        .bind(session).execute(&state.pool).await {tracing::warn!(%error,"live storage refund deferred");}
     if let Err(error) = state
         .media
         .delete_live_checkpoint(media, session.to_owned())
@@ -412,6 +413,45 @@ pub async fn scavenge_crash_scratch<S: std::hash::BuildHasher>(
     Ok(removed)
 }
 
+/// Charge the current recording in 64 KiB increments using the size already
+/// observed for the muxer's safety check. An idle publisher generates no writes.
+async fn recording_resources(
+    state: &AppState,
+    output: &Path,
+    replica: Option<&crate::storage::LiveReplicaWriter>,
+    session: &str,
+    charged: &mut u64,
+) -> (bool, bool) {
+    let (full, capped, bytes) = outputs::resource_state(&state.config, output, replica).await;
+    let next = bytes.div_ceil(65536).saturating_mul(65536);
+    if next > *charged {
+        if let Err(error) = sqlx::query(
+            "UPDATE native_live_sessions SET recording_bytes=$2 WHERE session_id=$1 AND recorded",
+        )
+        .bind(session)
+        .bind(i64::try_from(next).unwrap_or(i64::MAX))
+        .execute(&state.pool)
+        .await
+        {
+            if matches!(
+                plamenu_db::DbError::from(error),
+                plamenu_db::DbError::UploadLimit
+            ) {
+                let _ = sqlx::query(
+                    "UPDATE native_live_sessions SET recording_quota_hit=true,recording_bytes=$2 WHERE session_id=$1",
+                )
+                .bind(session)
+                .bind(i64::try_from(bytes).unwrap_or(i64::MAX))
+                .execute(&state.pool)
+                .await;
+            }
+            return (full, true);
+        }
+        *charged = next;
+    }
+    (full, capped)
+}
+
 #[allow(
     clippy::too_many_lines,
     reason = "one publisher's ingest, stop and replay lifecycle"
@@ -490,6 +530,7 @@ async fn pump(
     let mut remux_failed = false;
     let mut recording_limit_reached = false;
     let mut disk_floor_reached = false;
+    let mut charged = 0;
     if let Ok(mut process) = child {
         if let Some(mut stdin) = process.stdin.take() {
             let header: &[u8] = if matches!(format, InputFormat::Flv) {
@@ -507,7 +548,7 @@ async fn pump(
                     let next = tokio::select! {
                         tag = rx.recv() => tag,
                         _ = resource_check.tick() => {
-                            let (full, capped) = outputs::resource_state(&state.config, &output, replica.as_ref()).await;
+                            let (full, capped) = recording_resources(&state,&output,replica.as_ref(),&session.session_id,&mut charged).await;
                             if full || capped {
                                 disk_floor_reached = full;
                                 recording_limit_reached = capped;
@@ -554,8 +595,14 @@ async fn pump(
                     }
                     if last_size_check.elapsed().as_secs() >= 1 {
                         last_size_check = tokio::time::Instant::now();
-                        let (full, capped) =
-                            outputs::resource_state(&state.config, &output, replica.as_ref()).await;
+                        let (full, capped) = recording_resources(
+                            &state,
+                            &output,
+                            replica.as_ref(),
+                            &session.session_id,
+                            &mut charged,
+                        )
+                        .await;
                         if full {
                             disk_floor_reached = true;
                             control.stopped.store(true, Ordering::Release);

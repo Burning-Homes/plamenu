@@ -212,9 +212,11 @@ async fn adopt(
     // still-retained old files. Global bytes are unchanged. Unknown debt fails
     // closed, just as fresh admission does. Never refund during pointer swaps.
     let (unknown, owned, additional):(i64,i64,i64)=sqlx::query_as("SELECT count(*) FILTER(WHERE reserved_bytes IS NULL),
-        COALESCE(sum(reserved_bytes) FILTER(WHERE account_id=$1),0)::bigint,
-        COALESCE(sum(reserved_bytes) FILTER(WHERE file_name=ANY($2) AND account_id<>$1),0)::bigint FROM video_storage_reservations")
-        .bind(old.account_id).bind(&keys).fetch_one(&mut *tx).await.map_err(plamenu_db::DbError::from)?;
+        COALESCE(sum(reserved_bytes) FILTER(WHERE f.owner_id=$1),0)::bigint,
+        CASE WHEN EXISTS(SELECT 1 FROM storage_promotions WHERE asset='media:' || $3::bigint) THEN 0
+             ELSE COALESCE(sum(reserved_bytes) FILTER(WHERE r.file_name=ANY($2) AND f.owner_id IS DISTINCT FROM $1),0)::bigint END
+        FROM video_storage_reservations r LEFT JOIN storage_files f ON f.file_key=r.file_name")
+        .bind(old.account_id).bind(&keys).bind(media).fetch_one(&mut *tx).await.map_err(plamenu_db::DbError::from)?;
     let count: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM video_storage_reservations WHERE file_name=ANY($1)",
     )

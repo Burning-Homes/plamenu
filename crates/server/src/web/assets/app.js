@@ -1828,6 +1828,122 @@
 
   let composeMediaFieldSequence = 0;
 
+  function bindUploadLibrary(form, refresh) {
+    const library = form.querySelector("[data-upload-library]");
+    if (!library) return;
+    const results = library.querySelector("[data-upload-results]");
+    const selected = library.querySelector("[data-upload-selection]");
+    const controls = library.querySelector("[data-upload-controls]");
+    const status = library.querySelector("[data-upload-status]");
+    let request;
+    let debounce;
+    let offset = Number(library.dataset.offset) + results.querySelectorAll(".upload-card").length;
+    const observer = 'IntersectionObserver' in window ? new IntersectionObserver(entries => {
+      if (library.open && entries.some(entry => entry.isIntersecting && results.contains(entry.target))) {
+        load(true);
+      }
+    }, {root: results, rootMargin: "0px 0px 100px"}) : null;
+
+    function observeNextPage() {
+      observer?.disconnect();
+      const pager = results.querySelector(".upload-pager");
+      if (observer && pager && library.open) {
+        pager.querySelector("button").hidden = true;
+        observer.observe(pager);
+      }
+    }
+
+    library.addEventListener("toggle", observeNextPage);
+    observeNextPage();
+
+    async function load(more = false, focusNext = false) {
+      const pager = results.querySelector(".upload-pager");
+      if (more && (request || !pager)) return;
+      clearTimeout(debounce);
+      observer?.disconnect();
+      if (!more) pager?.remove();
+      request?.abort();
+      request = new AbortController();
+      const { signal } = request;
+      const query = new URLSearchParams();
+      controls.querySelectorAll("[data-upload-filter]").forEach(field => {
+        query.set(field.dataset.uploadFilter, field.value);
+      });
+      query.set("offset", more ? offset : 0);
+      results.setAttribute("aria-busy", "true");
+      if (more) status.textContent = status.dataset.loading;
+      try {
+        const response = await fetch("/uploads/library?" + query, {signal});
+        if (!response.ok || response.redirected) throw new Error();
+        const fragment = document.createRange().createContextualFragment(await response.text());
+        if (signal.aborted) return;
+        const cards = [...fragment.querySelectorAll(".upload-card")];
+        offset = (more ? offset : 0) + cards.length;
+        const kept = new Set([...selected.children].map(card => card.dataset.asset));
+        cards.filter(card => kept.has(card.dataset.asset)).forEach(card => card.remove());
+        if (more) {
+          pager.remove();
+          results.append(fragment);
+          if (focusNext) cards.find(card => card.isConnected)?.querySelector("input")?.focus();
+        } else {
+          results.replaceChildren(fragment);
+          results.scrollTop = 0;
+        }
+        status.textContent = "";
+        refresh();
+        observeNextPage();
+      } catch (error) {
+        if (!signal.aborted) {
+          if (more) pager.querySelector("button").hidden = false;
+          status.textContent = status.dataset.loadError;
+        }
+      } finally {
+        if (!signal.aborted) {
+          request = null;
+          results.removeAttribute("aria-busy");
+        }
+      }
+    }
+
+    controls.addEventListener("input", event => {
+      clearTimeout(debounce);
+      request?.abort();
+      observer?.disconnect();
+      results.querySelector(".upload-pager")?.remove();
+      debounce = setTimeout(() => load(), event.target.type === "search" ? 150 : 0);
+    });
+    controls.addEventListener("keydown", event => {
+      if (event.key === "Enter") { event.preventDefault(); clearTimeout(debounce); load(); }
+    });
+    library.addEventListener("change", event => {
+      const input = event.target.closest('input[name="reuse_media[]"]');
+      if (!input) return;
+      const card = input.closest(".upload-card");
+      if (input.checked) selected.append(card);
+      else { card.remove(); load(); }
+      if (input.checked) input.focus();
+      else controls.querySelector('[data-upload-filter="q"]').focus();
+      refresh();
+    });
+    library.addEventListener("click", async event => {
+      if (event.target.closest("[data-upload-more]")) { event.preventDefault(); load(true, true); return; }
+      const button = event.target.closest("[data-upload-favorite]");
+      if (!button) return;
+      event.preventDefault();
+      button.disabled = true;
+      const favorite = button.getAttribute("aria-pressed") !== "true";
+      const body = new URLSearchParams({csrf: form.elements.csrf.value, asset: button.dataset.uploadFavorite, favorite});
+      try {
+        const response = await fetch("/web/uploads/favorite", {method:"POST", body});
+        if (!response.ok || response.redirected) throw new Error();
+        button.setAttribute("aria-pressed", String((await response.json()).favorite));
+        status.textContent = favorite ? status.dataset.saved : status.dataset.removed;
+        if (!favorite && controls.querySelector('[data-upload-filter="scope"]').value === "favorites") load();
+      } catch { status.textContent = status.dataset.favoriteError; }
+      finally { button.disabled = false; }
+    });
+  }
+
   function bindComposeMedia(form) {
     const section = form.querySelector('[data-compose-section="media"]');
     if (!section) return;
@@ -2138,7 +2254,7 @@
     }
 
     kindPicker?.addEventListener("change", refreshAddState);
-    form.querySelectorAll('[name="reuse_media[]"]').forEach(input => input.addEventListener("change",refreshAddState));
+    bindUploadLibrary(form, refreshAddState);
     function addFiles(fileList) {
       if (isAudioPost() && (fileList.length !== 1 || !fileList[0].type.startsWith("audio/"))) { audioFileError(); return; }
       const incoming = [...fileList].filter((f) =>
@@ -2567,7 +2683,7 @@
       try {
         const media=JSON.parse(input.dataset.existingMedia);
         return {src:media.type==='image'?media.url:null, audioSrc:media.type==='audio'?media.url:null,
-          videoSrc:media.type==='video'?media.url:null,alt:media.description||'',icon:'',inline:false};
+          videoSrc:['video','gifv'].includes(media.type)?media.url:null,alt:media.description||'',icon:'',inline:false};
       } catch {return {icon:'',inline:false};}
     }));
   }
@@ -2876,8 +2992,7 @@
     root.querySelectorAll("[data-lang-controls]").forEach((controls) => {
       if (controls.dataset.bound) return;
       controls.dataset.bound = "1";
-      controls.hidden = false;
-      const boxes = () =>
+        const boxes = () =>
         controls
           .closest("form")
           .querySelectorAll('input[type="checkbox"][name="languages[]"]');
@@ -6630,8 +6745,7 @@
         if (empty) empty.hidden = visible !== 0 || records.length === 0;
       };
 
-      controls.hidden = false;
-      search.addEventListener("input", apply);
+        search.addEventListener("input", apply);
       state.addEventListener("change", apply);
       apply();
     });
@@ -7094,10 +7208,11 @@
         processing: draft.dataset.phaseProcessing,
         ready: draft.dataset.phaseReady,
         failed: draft.dataset.phaseFailed,
+        "storage-limit": draft.dataset.phaseStorageLimit,
         expired: draft.dataset.phaseExpired,
         unavailable: draft.dataset.phaseUnavailable,
       };
-      const terminal = new Set(["ready", "failed", "import-failed", "expired", "unavailable"]);
+      const terminal = new Set(["ready", "failed", "storage-limit", "import-failed", "expired", "unavailable"]);
       if (terminal.has(draft.dataset.phase)) return;
       const id = draft.dataset.videoDraft;
       const controller = new AbortController();
@@ -7126,7 +7241,7 @@
             draft.dataset.phase = phase;
             draft.querySelector('[role="status"]').textContent = labels[phase];
             draft.querySelector("[data-video-review]").hidden = phase !== "ready" || draft.hasAttribute("data-video-scheduled");
-            draft.querySelector("[data-video-retry]").hidden = !["failed", "import-failed"].includes(phase) || draft.hasAttribute("data-video-scheduled");
+            draft.querySelector("[data-video-retry]").hidden = !["failed", "storage-limit", "import-failed"].includes(phase) || draft.hasAttribute("data-video-scheduled");
           }
           if (terminal.has(phase)) { stop(); return; }
         } catch (_error) {

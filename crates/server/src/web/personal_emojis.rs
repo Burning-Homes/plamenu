@@ -84,6 +84,9 @@ pub async fn index(
     let emojis = custom_emoji::list_personal(&state.pool, user.current.account.id)
         .await
         .map_err(api_err)?;
+    let promoted:Vec<(String,String)>=sqlx::query_as("SELECT e.shortcode,e.image_file_name FROM storage_promotions p
+        JOIN custom_emojis e ON p.asset='emoji:'||e.id WHERE p.uploader_id=$1 AND e.image_file_name IS NOT NULL
+        ORDER BY e.shortcode").bind(user.current.account.id).fetch_all(&state.pool).await.map_err(|e|api_err(e.into()))?;
     let emoji_settings = custom_emoji::settings(&state.pool).await.map_err(api_err)?;
     let limit = emoji_settings.personal_limit;
     let can_add = user.can(permission::UPLOAD_CUSTOM_EMOJIS);
@@ -132,8 +135,14 @@ pub async fn index(
             }
             section.settings-stack__item.custom-emoji__collection {
                 h3.settings-subhead { "Your custom emoji" }
-                @if emojis.is_empty() { p.empty { "You have no personal custom emoji." } }
+                @if emojis.is_empty() && promoted.is_empty() { p.empty { "You have no personal custom emoji." } }
                 @for emoji in &emojis { (personal_row(&state, &user, emoji)) }
+                @for (shortcode,image) in &promoted{
+                    article.admin-record.admin-emoji {div.admin-emoji__identity{
+                        img.admin-emoji__preview src=(format!("/media/{image}")) alt="";
+                        strong {":" (shortcode) ":"} span.admin-badge {(user.locale.text("upload-shared"))}
+                    }}
+                }
             }
         }
     };
@@ -264,6 +273,9 @@ pub async fn create(
         Ok(result) => result,
         Err(error) => {
             let _ = state.media.delete(&file_name).await;
+            if matches!(error, plamenu_db::DbError::UploadLimit) {
+                return Err(api_err(error));
+            }
             return Err(bad_request(format!(
                 "The personal emoji could not be recorded: {error}"
             )));
@@ -434,6 +446,9 @@ pub async fn borrow(
         Ok(result) => result,
         Err(error) => {
             let _ = state.media.delete(&file_name).await;
+            if matches!(error, plamenu_db::DbError::UploadLimit) {
+                return Err(api_err(error));
+            }
             return Err(fail(format!(
                 "The borrowed emoji could not be recorded: {error}"
             )));

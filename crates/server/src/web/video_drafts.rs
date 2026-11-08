@@ -103,7 +103,16 @@ async fn status_inner(
     } else {
         draft.state.as_str()
     };
+    let phase = quota_phase(state, id, phase).await?;
     Ok(axum::Json(serde_json::json!({"phase": phase})).into_response())
+}
+
+async fn quota_phase<'a>(state: &AppState, id: i64, phase: &'a str) -> Result<&'a str, ApiError> {
+    if phase == "failed" && plamenu_db::media::upload_limit_hit(&state.pool, id).await? {
+        Ok("storage-limit")
+    } else {
+        Ok(phase)
+    }
 }
 
 async fn show_inner(
@@ -141,6 +150,7 @@ async fn show_inner(
     } else {
         phase
     };
+    let phase = quota_phase(state, id, phase).await?;
     let body = html! {
         section.column.video-draft.video-form data-video-draft=(id) data-video-scheduled[scheduled] data-phase=(phase)
             data-phase-receiving=(locale.text("videos-draft-receiving"))
@@ -150,6 +160,7 @@ async fn show_inner(
             data-phase-processing=(locale.text("videos-draft-processing"))
             data-phase-ready=(locale.text("videos-draft-ready"))
             data-phase-failed=(locale.text("videos-draft-failed"))
+            data-phase-storage-limit=(locale.text("videos-draft-storage-limit"))
             data-phase-expired=(locale.text("videos-draft-expired"))
             data-phase-unavailable=(locale.text("videos-draft-unavailable")) {
             h1 { (locale.text("videos-draft-title")) }
@@ -196,7 +207,7 @@ async fn show_inner(
                 }
                 a href="/videos" { (locale.text("videos-title")) }
             }
-            form.settings-form data-video-retry hidden[!matches!(phase, "failed" | "import-failed") || scheduled] method="post" action=(format!("/web/videos/drafts/{id}")) {
+            form.settings-form data-video-retry hidden[!matches!(phase, "failed" | "import-failed" | "storage-limit") || scheduled] method="post" action=(format!("/web/videos/drafts/{id}")) {
                     input type="hidden" name="csrf" value=(user.csrf);
                     button type="submit" name="op" value="retry" { (locale.text("videos-draft-retry")) }
             }

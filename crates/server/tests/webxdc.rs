@@ -2417,6 +2417,13 @@ async fn personal_library_promotes_reuses_and_retains_immutable_packages(pool: P
             .await
             .unwrap()
     );
+    let credited: Option<i64> =
+        sqlx::query_scalar("SELECT uploader_id FROM upload_library WHERE asset=$1 AND shared")
+            .bind(format!("xdc:{}", updated_personal.digest_multibase))
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(credited, Some(alice.id));
     assert!(db::delete_instance_app(&pool, promoted.id).await.unwrap());
     assert_eq!(db::storage_usage(&pool, None).await.unwrap().packages, 1);
     protocol::delete_local(&state, &session).await.unwrap();

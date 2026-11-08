@@ -4336,6 +4336,8 @@ pub struct ComposePrefill<'a> {
     /// as removable "Keep" cards (the no-JS media survives a preview as ids).
     pub media: &'a [Value],
     pub available_media: Vec<Value>,
+    pub(super) library_filters: super::compose_media::Filters,
+    pub(super) library_open: bool,
     /// The rendered preview card (a `Preview` submit produced it); `None` on a
     /// fresh composer or a plain error re-render.
     pub preview: Option<Markup>,
@@ -5286,17 +5288,7 @@ pub fn full_compose_form(
                                 }
                             }
                         }
-                        @if !prefill.available_media.is_empty() {
-                            details.compose__existing {
-                                summary {(locale.text("compose-use-existing"))}
-                                p.compose__hint {(locale.text("compose-use-existing-hint"))}
-                                div.compose__existing-list {
-                                    @for item in &prefill.available_media {
-                                        label {input type="checkbox" name="reuse_media[]" value=(item["key"].as_str().unwrap_or_default()) data-existing-media=(item["media"].to_string()); span{(item["name"].as_str().unwrap_or_default())}}
-                                    }
-                                }
-                            }
-                        }
+                        (super::compose_media::picker(&prefill.available_media,&prefill.library_filters,prefill.library_open,locale))
                         label.compose__inline data-compose-sensitive {
                             input type="hidden" name="sensitive" value="false";
                             input type="checkbox" name="sensitive" value="true"

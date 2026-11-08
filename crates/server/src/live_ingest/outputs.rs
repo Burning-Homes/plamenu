@@ -212,13 +212,13 @@ pub(super) async fn resource_state(
     config: &Config,
     primary: &Path,
     replica: Option<&LiveReplicaWriter>,
-) -> (bool, bool) {
+) -> (bool, bool, u64) {
     let floor =
         config.native_video.min_free_gib * crate::config::NativeVideoConfig::GIB + 8 * 1024 * 1024;
     let cap = config.native_video.max_upload_bytes();
     let ceiling = cap.saturating_sub((cap / 4).min(8 * 1024 * 1024));
     let mut healthy = false;
-    let mut capped = false;
+    let mut bytes = 0;
     for (directory, required) in std::iter::once((primary, floor))
         .chain(replica.map(|target| (target.directory.as_path(), floor.max(target.min_free_bytes))))
     {
@@ -227,15 +227,13 @@ pub(super) async fn resource_state(
         }
         healthy |=
             matches!(crate::storage::available_bytes(directory), Ok(free) if free >= required);
-        capped |= tokio::fs::symlink_metadata(directory.join("replay.mp4"))
-            .await
-            .is_ok_and(|metadata| {
-                metadata.is_file()
-                    && !metadata.file_type().is_symlink()
-                    && metadata.len() >= ceiling
-            });
+        if let Ok(meta) = tokio::fs::symlink_metadata(directory.join("replay.mp4")).await
+            && meta.is_file()
+        {
+            bytes = bytes.max(meta.len());
+        }
     }
-    (!healthy, capped)
+    (!healthy, bytes >= ceiling, bytes)
 }
 
 fn same_directory(target: &LiveReplicaWriter) -> bool {

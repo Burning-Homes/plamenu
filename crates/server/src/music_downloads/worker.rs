@@ -73,8 +73,15 @@ pub async fn claim(state: &AppState, download: i64) -> Result<Option<Download>, 
     let key = format!("musicdownload{}-{lease}.zip", row.id);
     let budget = i64::try_from(super::content::estimate(state, owner, &row.selection.items).await?)
         .map_err(|_| ApiError::Unprocessable("Download size exceeds its limit".into()))?;
-    music_assets::reserve_conn(state, &mut tx, owner, std::slice::from_ref(&key), &[budget])
-        .await?;
+    music_assets::reserve_conn(
+        state,
+        &mut tx,
+        owner,
+        std::slice::from_ref(&key),
+        &[budget],
+        None,
+    )
+    .await?;
     let cleanup: i64 = sqlx::query_scalar("SELECT id FROM media_cleanup_jobs WHERE file_name=$1")
         .bind(&key)
         .fetch_one(&mut *tx)

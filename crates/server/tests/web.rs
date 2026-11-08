@@ -19037,3 +19037,309 @@ async fn client_first_video_and_live_setup_do_not_require_channel_address_creati
         1
     );
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn upload_storage_promotes_an_attachment_and_preserves_credit_and_alt(pool: PgPool) {
+    let alice = seed_alice(&pool).await;
+    let bob = seed_user(&pool, "bob", "bob@example.com", PASSWORD).await;
+    let staff = seed_user(&pool, "staff", "staff@example.com", PASSWORD).await;
+    sqlx::query("UPDATE users SET role_id=2 WHERE account_id=$1")
+        .bind(staff.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let store = plamenu::storage::LocalDiskStore::new(root.path().to_path_buf()).unwrap();
+    let state = common::test_state_with_store(
+        pool.clone(),
+        StubFederation::with_actors([]),
+        std::sync::Arc::new(store),
+    );
+    state
+        .media
+        .put("reaction.png", vec![1, 2, 3, 4])
+        .await
+        .unwrap();
+    let source = id::next();
+    let mut input = media::NewLocalMedia::new(alice.id, source, "reaction.png", "image/png");
+    input.description = Some("An unimpressed cat");
+    media::create_local_sized(&pool, input, 4, None)
+        .await
+        .unwrap();
+    let app = build_router(state.clone());
+    let own = login(&app).await;
+    let other = login_as(&app, "bob@example.com", PASSWORD).await;
+    let admin = login_as(&app, "staff@example.com", PASSWORD).await;
+    let key = format!("media:{source}");
+    let search = "/uploads/library?q=unimpressed&category=Images";
+    assert!(
+        !get(&app, search, Some(&other))
+            .await
+            .body
+            .contains("An unimpressed cat")
+    );
+    assert_eq!(
+        get(&app, "/admin/storage", Some(&other)).await.status,
+        StatusCode::FORBIDDEN
+    );
+    let settings = get(&app, "/settings/storage", Some(&own)).await;
+    assert!(settings.body.contains("4 B"), "{}", settings.body);
+    let management = get(&app, "/admin/storage", Some(&admin)).await;
+    assert_eq!(management.status, StatusCode::OK, "{}", management.body);
+    let promote = post_form(
+        &app,
+        "/web/admin/storage/promote",
+        &admin,
+        &[("csrf", &csrf_of(&management.body)), ("asset", &key)],
+    )
+    .await;
+    assert_eq!(promote.status, StatusCode::SEE_OTHER, "{}", promote.body);
+    let balance: i64 = sqlx::query_scalar("SELECT bytes FROM storage_balances WHERE account_id=$1")
+        .bind(alice.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(balance, 0);
+    assert!(
+        get(&app, "/uploads/library?scope=mine", Some(&own))
+            .await
+            .body
+            .contains("An unimpressed cat")
+    );
+    let csrf = csrf_of(&get(&app, "/compose", Some(&other)).await.body);
+    let mark = post_form(
+        &app,
+        "/web/uploads/favorite",
+        &other,
+        &[("csrf", &csrf), ("asset", &key), ("favorite", "true")],
+    )
+    .await;
+    assert_eq!(mark.status, StatusCode::OK, "{}", mark.body);
+    assert!(
+        get(&app, "/uploads/library?scope=favorites", Some(&other))
+            .await
+            .body
+            .contains("An unimpressed cat")
+    );
+    media::delete_unattached(&pool, source, alice.id)
+        .await
+        .unwrap();
+    state.media.delete("reaction.png").await.unwrap();
+    let reused = post_multipart(
+        &app,
+        "/web/compose",
+        &other,
+        &[
+            ("csrf", &csrf),
+            ("status", "My reaction"),
+            ("reuse_media[]", &key),
+        ],
+    )
+    .await;
+    assert_eq!(reused.status, StatusCode::SEE_OTHER, "{}", reused.body);
+    let alt: String = sqlx::query_scalar(
+        "SELECT description FROM media_attachments WHERE account_id=$1 AND reused_from=$2",
+    )
+    .bind(bob.id)
+    .bind(key)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert_eq!(alt, "An unimpressed cat");
+    let charged: i64 =
+        sqlx::query_scalar("SELECT coalesce(sum(bytes),0)::bigint FROM storage_files")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(charged, 4, "all three names shared one physical image");
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn upload_storage_serializes_cross_category_role_quota(pool: PgPool) {
+    let owner = seed_alice(&pool).await.id;
+    sqlx::query("UPDATE user_roles SET upload_limit_bytes=100 WHERE id=4")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let add_image = media::create_local_sized(
+        &pool,
+        media::NewLocalMedia::new(owner, id::next(), "image.png", "image/png"),
+        60,
+        None,
+    );
+    let reserve_video = sqlx::query(
+        "INSERT INTO video_storage_reservations(file_name,account_id,media_id,reserved_bytes)
+        VALUES('test.orig',$1,42,60)",
+    )
+    .bind(owner)
+    .execute(&pool);
+    let (image, video) = tokio::join!(add_image, reserve_video);
+    assert_ne!(image.is_ok(), video.is_ok(), "{image:?} {video:?}");
+    let bytes: i64 = sqlx::query_scalar("SELECT bytes FROM storage_balances WHERE account_id=$1")
+        .bind(owner)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(bytes, 60);
+    let denied = media::create_local_sized(
+        &pool,
+        media::NewLocalMedia::new(owner, id::next(), "rejected.png", "image/png"),
+        41,
+        None,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(denied, plamenu_db::DbError::UploadLimit),
+        "{denied}"
+    );
+    assert!(
+        sqlx::query_scalar::<_, bool>(
+            "SELECT NOT EXISTS(SELECT 1 FROM media_attachments WHERE file_name='rejected.png')"
+        )
+        .fetch_one(&pool)
+        .await
+        .unwrap()
+    );
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn upload_storage_no_js_search_keeps_the_draft_and_quota_errors_are_readable(pool: PgPool) {
+    let owner = seed_alice(&pool).await.id;
+    let state = common::test_state_with(pool.clone(), StubFederation::with_actors([]));
+    let mut source = media::NewLocalMedia::new(owner, id::next(), "cat.png", "image/png");
+    source.description = Some("Cat in a box");
+    media::create_local_sized(&pool, source, 8, None)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE user_roles SET upload_limit_bytes=8 WHERE id=4")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let app = build_router(state.clone());
+    let cookie = login(&app).await;
+    let csrf = csrf_of(&get(&app, "/compose", Some(&cookie)).await.body);
+    let filtered = post_multipart(
+        &app,
+        "/web/compose",
+        &cookie,
+        &[
+            ("csrf", &csrf),
+            ("status", "Draft text"),
+            ("op", "search_uploads"),
+            ("library_q", "cat"),
+        ],
+    )
+    .await;
+    assert_eq!(filtered.status, StatusCode::OK);
+    for word in ["Draft text", "Cat in a box", "value=\"cat\""] {
+        assert!(filtered.body.contains(word), "{word}");
+    }
+    let denied = post_multipart_file(
+        &app,
+        "/web/compose",
+        &cookie,
+        &[("csrf", &csrf), ("status", "Keep this reply")],
+        ("media[]", "photo.png", "image/png", &sample_png_bytes()),
+    )
+    .await;
+    assert!(denied.body.contains("storage limit") && denied.body.contains("Keep this reply"));
+    assert!(
+        state.media.list().await.unwrap().is_empty(),
+        "rejected bytes left in storage"
+    );
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn upload_storage_favorite_resolves_a_surviving_private_copy(pool: PgPool) {
+    let alice = seed_alice(&pool).await;
+    let state = common::test_state_with(pool.clone(), StubFederation::with_actors([]));
+    state
+        .media
+        .put("original.png", vec![1, 2, 3])
+        .await
+        .unwrap();
+    let original = id::next();
+    let mut input = media::NewLocalMedia::new(alice.id, original, "original.png", "image/png");
+    input.description = Some("Cat reaction");
+    media::create_local_sized(&pool, input, 3, None)
+        .await
+        .unwrap();
+    let app = build_router(state.clone());
+    let user = login(&app).await;
+    let csrf = csrf_of(&get(&app, "/compose", Some(&user)).await.body);
+    let key = format!("media:{original}");
+    let marked = post_form(
+        &app,
+        "/web/uploads/favorite",
+        &user,
+        &[("csrf", &csrf), ("asset", &key), ("favorite", "true")],
+    )
+    .await;
+    assert_eq!(marked.status, StatusCode::OK);
+    let posted = post_multipart(
+        &app,
+        "/web/compose",
+        &user,
+        &[("csrf", &csrf), ("status", "Look"), ("reuse_media[]", &key)],
+    )
+    .await;
+    assert_eq!(posted.status, StatusCode::SEE_OTHER);
+    media::delete_unattached(&pool, original, alice.id)
+        .await
+        .unwrap();
+    state.media.delete("original.png").await.unwrap();
+    let favorites = get(&app, "/uploads/library?scope=favorites", Some(&user)).await;
+    assert!(favorites.body.contains(&key) && favorites.body.contains("Cat reaction"));
+    let file = get(&app, &format!("/uploads/file?asset={key}"), Some(&user)).await;
+    assert_eq!(file.status, StatusCode::OK);
+    let billed: i64 =
+        sqlx::query_scalar("SELECT bytes FROM storage_files WHERE asset=$1 AND owner_id=$2")
+            .bind(key)
+            .bind(alice.id)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+    assert_eq!(billed, 3);
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn upload_picker_sorts_across_libraries_and_previews_original_gifs(pool: PgPool) {
+    let alice = seed_alice(&pool).await;
+    sqlx::query("UPDATE users SET locale='ru' WHERE account_id=$1")
+        .bind(alice.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let state = common::test_state_with(pool.clone(), StubFederation::with_actors([]));
+    let gif = id::next();
+    let mut input = media::NewLocalMedia::new(alice.id, gif, "animated.gif", "image/gif");
+    input.kind = "gifv";
+    input.description = Some("Dancing cat");
+    state
+        .media
+        .put("animated.gif", b"GIF89a".to_vec())
+        .await
+        .unwrap();
+    media::create_local_sized(&pool, input, 6, None)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO instance_uploads(asset,title,category,kind,content_type,attributes,
+            main_file,main_bytes,sort_id) VALUES ('media:42','Shared sunset','Images','image','image/png','{}','shared.png',8,$1)")
+        .bind(id::next()).execute(&pool).await.unwrap();
+    let app = build_router(state);
+    let user = login(&app).await;
+    let picker = get(&app, "/uploads/library?sort=new", Some(&user)).await;
+    assert!(picker.body.find("Shared sunset").unwrap() < picker.body.find("Dancing cat").unwrap());
+    assert!(picker.body.contains("Изображения"));
+    let preview = get(
+        &app,
+        &format!("/uploads/file?preview=true&asset=media:{gif}"),
+        Some(&user),
+    )
+    .await;
+    assert_eq!(preview.status, StatusCode::OK);
+    assert_eq!(preview.content_type, "image/gif");
+    let storage = get(&app, "/settings/storage", Some(&user)).await;
+    assert!(storage.body.contains("Занято") && storage.body.contains("Порядок файлов"));
+}

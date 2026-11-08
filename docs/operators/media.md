@@ -28,6 +28,27 @@ Generate the current defaults with `config generate`; see
 deletion, not just removal of a database entry. Repair a failing cleanup worker
 instead of manually reducing its charged bytes.
 
+### Account storage
+
+**Settings → Storage** shows charged bytes by type and the remaining allowance.
+Set **Upload limit per user** in **Administration → Roles**. A blank limit is
+unlimited. Existing content survives a lower limit. File and processing limits
+for individual services still apply.
+
+**Administration → Storage** lists local accounts and files by size. Roles with
+**View DevOps** can inspect it. **Manage instance uploads** also grants access
+and allows promotion. Promotion makes the selected content reusable by everyone
+on the instance and moves its charge to the instance. The uploader keeps credit
+and can still find it in their library. Promoting a post attachment shares its
+media and accessibility metadata. The post keeps its original audience.
+
+Totals include retained files, previews, renditions, Webxdc packages and session
+data, and outstanding upload reservations. Local disk reuses immutable media
+through hard links and counts the underlying bytes once. Operator-mounted music
+originals, redundant disk replicas, temporary playback windows and database
+overhead are outside these totals. Private account exports are instance-funded.
+Legacy files with missing sizes are measured in the background.
+
 ## Jobs and failures
 
 **Administration → Music jobs** shows conversions, ZIP downloads, streams and

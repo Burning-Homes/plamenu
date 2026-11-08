@@ -9544,9 +9544,59 @@ html:has(.vod-player:fullscreen) { scrollbar-gutter: auto; }
 .compose-kind-menu a { padding: .65rem; text-decoration: none; }
 .compose__attachment-body video { display: block; inline-size: 100%; max-block-size: 18rem; background: #000; }
 .compose__existing > summary { min-block-size: 44px; padding-block: .65rem; cursor: pointer; color: var(--accent); }
-.compose__existing-list { display: grid; gap: .35rem; max-block-size: 16rem; overflow: auto; padding: .35rem; border: 1px solid var(--border); border-radius: var(--radius); }
-.compose__existing-list label { display: flex; align-items: center; gap: .6rem; padding: .5rem; min-block-size: 44px; overflow-wrap: anywhere; }
-.compose__existing-list label:has(:checked) { background: var(--surface-2); }
+.upload-filters { display:flex; flex-wrap:wrap; gap:var(--space-2); margin-block:var(--space-2); }
+.upload-filters input { flex:1 1 100%; min-inline-size:0; }
+.upload-filters select { flex:1 1 7rem; min-inline-size:0; }
+.upload-filters[hidden], .upload-selection:empty { display:none; }
+.compose__existing-list { display:grid; grid-template-columns:repeat(auto-fill,minmax(min(8rem,100%),1fr)); gap:var(--space-2); max-block-size:24rem; overflow:auto; padding:var(--space-1); }
+.upload-pager { grid-column:1 / -1; text-align:center; min-block-size:1px; }
+.upload-pager button[hidden] { display:none; }
+.upload-selection { border-block-end:1px solid var(--border); margin-block-end:var(--space-2); }
+.upload-card { position:relative; min-inline-size:0; border:1px solid var(--border); border-radius:var(--radius); padding:var(--space-1); }
+.upload-card label { display:grid; cursor:pointer; }
+.upload-card label input { position:absolute; inset-block-start:.4rem; inset-inline-start:.4rem; z-index:1; accent-color:var(--accent); }
+.upload-card:has(:checked) { outline:2px solid var(--accent); outline-offset:-2px; }
+.upload-card__preview { aspect-ratio:4/3; display:grid; place-items:center; overflow:hidden; background:var(--surface-2); border-radius:var(--radius); }
+.upload-card audio { width:100%; height:2rem; }
+.upload-card__preview img,.upload-card__preview video { width:100%; height:100%; object-fit:contain; }
+.upload-card__name { font-size:var(--text-sm); overflow-wrap:anywhere; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+.upload-card small,.storage-files small { display:block; color:var(--text-muted); font-size:var(--text-xs); }
+.upload-star {
+  position: absolute;
+  inset-block-start: var(--space-1);
+  inset-inline-end: var(--space-1);
+  display: grid;
+  place-items: start end;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text);
+}
+.upload-star .icon {
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  padding: 3px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+}
+@media (any-pointer: coarse) {
+  .upload-star { min-inline-size: 44px; min-block-size: 44px; }
+}
+.upload-star[aria-pressed=true] { color:var(--accent); }
+.upload-star[aria-pressed=true] svg { fill:currentColor; }
+.upload-pages { display:flex; flex-wrap:wrap; gap:var(--space-4); margin-block:var(--space-2); }
+.storage-summary { background:var(--surface-2); padding:var(--space-4); border-radius:var(--radius); }
+.storage-summary strong { font-size:var(--text-xl); }
+.storage-summary progress,.storage-breakdown meter { width:100%; accent-color:var(--accent); }
+.storage-summary p { margin-block:var(--space-1); }
+.storage-breakdown,.storage-users,.storage-files { padding:0; list-style:none; }
+.storage-breakdown li,.storage-users li,.storage-files li { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--space-1) var(--space-3); padding-block:var(--space-2); border-block-end:1px solid var(--border); overflow-wrap:anywhere; }
+.storage-breakdown meter,.storage-files details { grid-column:1/-1; }
+.storage-files details form { padding:var(--space-2); }
+.storage-section { margin-block-start:var(--space-6); }
+
 .music-dock { position: fixed; z-index: 35; inset-block-end: 0; inset-inline: 0; display: block; padding: .5rem 1rem; background: var(--surface); border-block-start: 1px solid var(--border); box-shadow: 0 -3px 20px rgb(0 0 0 / .15); }
 .music-dock[hidden] { display: none; }
 .music-dock .music-player-media { display: grid; grid-template-columns: 2.75rem minmax(6rem,1fr) minmax(15rem,25rem) auto; align-items: center; gap: .75rem; max-inline-size: 80rem; margin-inline: auto; }

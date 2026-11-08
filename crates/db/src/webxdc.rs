@@ -306,41 +306,29 @@ impl StorageUsage {
 }
 
 /// Retained payload, excluding PostgreSQL row/index overhead and browser storage.
-/// An account pays for each distinct package referenced by one of its sessions
-/// or personal library versions once, even if another account also uses it.
-/// Instance totals count each physical package once.
+/// Instance usage counts each digest once. The uploader pays for a new digest
+/// until its last personal reference is removed or staff promote the package.
 pub async fn storage_usage<'e, E: sqlx::PgExecutor<'e>>(
     executor: E,
     creator: Option<i64>,
 ) -> Result<StorageUsage, DbError> {
-    Ok(sqlx::query_as(
-        "SELECT
-           (SELECT coalesce(sum(p.storage_bytes),0)::bigint FROM webxdc_packages p
-            WHERE $1::bigint IS NULL
-               OR EXISTS (SELECT 1 FROM webxdc_sessions owned_session
-                  WHERE owned_session.digest_multibase=p.digest_multibase
-                    AND owned_session.creator_account_id=$1)
-               OR EXISTS (SELECT 1 FROM webxdc_app_versions owned_version
-                  JOIN webxdc_apps owned_app ON owned_app.id=owned_version.app_id
-                  WHERE owned_version.digest_multibase=p.digest_multibase
-                    AND owned_app.owner_account_id=$1)) AS package_bytes,
-           coalesce(sum(greatest(s.storage_bytes-p.storage_bytes,0)),0)::bigint AS data_bytes,
-           (SELECT count(*)::bigint FROM webxdc_packages counted_package
-            WHERE $1::bigint IS NULL
-               OR EXISTS (SELECT 1 FROM webxdc_sessions counted_session
-                  WHERE counted_session.digest_multibase=counted_package.digest_multibase
-                    AND counted_session.creator_account_id=$1)
-               OR EXISTS (SELECT 1 FROM webxdc_app_versions counted_version
-                  JOIN webxdc_apps counted_app ON counted_app.id=counted_version.app_id
-                  WHERE counted_version.digest_multibase=counted_package.digest_multibase
-                    AND counted_app.owner_account_id=$1)) AS packages,
-           count(*)::bigint AS sessions
-         FROM webxdc_sessions s JOIN webxdc_packages p USING (digest_multibase)
-         WHERE $1::bigint IS NULL OR s.creator_account_id=$1",
-    )
-    .bind(creator)
-    .fetch_one(executor)
-    .await?)
+    if let Some(owner) = creator {
+        return Ok(sqlx::query_as(
+            "SELECT
+            coalesce(sum(bytes) FILTER (WHERE asset LIKE 'xdc:%'),0)::bigint AS package_bytes,
+            coalesce(sum(bytes) FILTER (WHERE asset LIKE 'xdc-data:%'),0)::bigint AS data_bytes,
+            count(*) FILTER(WHERE asset LIKE 'xdc:%') AS packages,
+            (SELECT count(*) FROM webxdc_sessions WHERE creator_account_id=$1) AS sessions
+            FROM storage_files WHERE owner_id=$1 AND category='Webxdc'",
+        )
+        .bind(owner)
+        .fetch_one(executor)
+        .await?);
+    }
+    Ok(sqlx::query_as("SELECT (SELECT coalesce(sum(storage_bytes),0)::bigint FROM webxdc_packages) AS package_bytes,
+        coalesce(sum(greatest(s.storage_bytes-p.storage_bytes,0)),0)::bigint AS data_bytes,
+        (SELECT count(*) FROM webxdc_packages) AS packages,count(*) AS sessions
+        FROM webxdc_sessions s JOIN webxdc_packages p USING(digest_multibase)").fetch_one(executor).await?)
 }
 
 fn check_session_quota(limits: Limits, current: i64, additional: i64) -> Result<(), DbError> {
@@ -420,28 +408,11 @@ async fn reserve_package(
     .bind(digest)
     .fetch_one(&mut *conn)
     .await?;
-    let owned: bool = sqlx::query_scalar(
-        "SELECT EXISTS(
-        SELECT 1 FROM webxdc_sessions WHERE creator_account_id=$1 AND digest_multibase=$2
-        UNION ALL
-        SELECT 1 FROM webxdc_app_versions v JOIN webxdc_apps a ON a.id=v.app_id
-         WHERE a.owner_account_id=$1 AND v.digest_multibase=$2)",
-    )
-    .bind(creator)
-    .bind(digest)
-    .fetch_one(&mut *conn)
-    .await?;
-    check_retained_quota(
-        conn,
-        limits,
-        creator,
-        if owned { 0 } else { size },
-        if exists { 0 } else { size },
-    )
-    .await?;
+    let additional = if exists { 0 } else { size };
+    check_retained_quota(conn, limits, creator, additional, additional).await?;
     if !exists {
-        sqlx::query("INSERT INTO webxdc_packages (digest_multibase,bundle_bytes,storage_bytes) VALUES ($1,$2,$3)")
-            .bind(digest).bind(bundle).bind(size).execute(&mut *conn).await?;
+        sqlx::query("INSERT INTO webxdc_packages (digest_multibase,bundle_bytes,storage_bytes,uploader_id) VALUES ($1,$2,$3,$4)")
+            .bind(digest).bind(bundle).bind(size).bind(creator).execute(&mut *conn).await?;
         for (path, media_type, bytes) in files {
             sqlx::query("INSERT INTO webxdc_package_files (digest_multibase,path,media_type,bytes) VALUES ($1,$2,$3,$4)")
                 .bind(digest).bind(path).bind(media_type).bind(bytes).execute(&mut *conn).await?;
@@ -450,11 +421,7 @@ async fn reserve_package(
     Ok(size)
 }
 
-async fn reserve_existing_package(
-    conn: &mut PgConnection,
-    creator: Option<i64>,
-    digest: &str,
-) -> Result<i64, DbError> {
+async fn reserve_existing_package(conn: &mut PgConnection, digest: &str) -> Result<i64, DbError> {
     storage_lock(conn).await?;
     let limits = limits(&mut *conn).await?;
     let size: i64 =
@@ -464,18 +431,6 @@ async fn reserve_existing_package(
             .await?
             .ok_or_else(|| DbError::Protocol("Webxdc package is no longer available".into()))?;
     check_session_quota(limits, 0, size)?;
-    let owned: bool = sqlx::query_scalar(
-        "SELECT EXISTS(
-           SELECT 1 FROM webxdc_sessions WHERE creator_account_id=$1 AND digest_multibase=$2
-           UNION ALL
-           SELECT 1 FROM webxdc_app_versions v JOIN webxdc_apps a ON a.id=v.app_id
-            WHERE a.owner_account_id=$1 AND v.digest_multibase=$2)",
-    )
-    .bind(creator)
-    .bind(digest)
-    .fetch_one(&mut *conn)
-    .await?;
-    check_retained_quota(conn, limits, creator, if owned { 0 } else { size }, 0).await?;
     Ok(size)
 }
 
@@ -878,6 +833,15 @@ pub async fn promote_personal_app(
     source_app_id: i64,
     actor_id: i64,
 ) -> Result<LibraryApp, DbError> {
+    promote_personal_version(pool, source_app_id, actor_id, None).await
+}
+
+pub async fn promote_personal_version(
+    pool: &PgPool,
+    source_app_id: i64,
+    actor_id: i64,
+    expected_digest: Option<&str>,
+) -> Result<LibraryApp, DbError> {
     let mut tx = pool.begin().await?;
     sqlx::query(
         "SELECT id FROM webxdc_apps
@@ -891,6 +855,11 @@ pub async fn promote_personal_app(
         .await?
         .filter(|app| app.owner_account_id.is_some())
         .ok_or_else(|| DbError::Protocol("Personal Webxdc app was not found".into()))?;
+    if expected_digest.is_some_and(|digest| source.digest_multibase != digest) {
+        return Err(DbError::Protocol(
+            "This app version changed. Refresh Storage and try again.".into(),
+        ));
+    }
     let existing =
         sqlx::query_scalar::<_, i64>("SELECT id FROM webxdc_apps WHERE promoted_from_app_id=$1")
             .bind(source_app_id)
@@ -1437,8 +1406,7 @@ async fn reserve_session_package<'a>(
             Ok((digest_multibase, reserved))
         }
         SessionPackage::Existing { digest_multibase } => {
-            let reserved =
-                reserve_existing_package(conn, Some(creator_account_id), digest_multibase).await?;
+            let reserved = reserve_existing_package(conn, digest_multibase).await?;
             Ok((digest_multibase, reserved))
         }
     }

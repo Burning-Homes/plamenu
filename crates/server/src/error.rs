@@ -28,6 +28,8 @@ pub enum ApiError {
     Forbidden(String),
     #[error("{0}")]
     Unprocessable(String),
+    #[error("This upload exceeds your storage limit. Check Storage in settings.")]
+    UploadLimit,
     #[error("{0}")]
     Conflict(String),
     /// A tripped rate limit, in Mastodon's exact wording (its `Rack::Attack`
@@ -61,7 +63,11 @@ impl From<sqlx::Error> for ApiError {
 
 impl From<plamenu_db::DbError> for ApiError {
     fn from(err: plamenu_db::DbError) -> Self {
-        Self::Internal(Box::new(err))
+        if matches!(err, plamenu_db::DbError::UploadLimit) {
+            Self::UploadLimit
+        } else {
+            Self::Internal(Box::new(err))
+        }
     }
 }
 
@@ -106,7 +112,9 @@ impl IntoResponse for ApiError {
                 StatusCode::UNAUTHORIZED
             }
             Self::Forbidden(_) => StatusCode::FORBIDDEN,
-            Self::Unprocessable(_) | Self::Validation { .. } => StatusCode::UNPROCESSABLE_ENTITY,
+            Self::UploadLimit | Self::Unprocessable(_) | Self::Validation { .. } => {
+                StatusCode::UNPROCESSABLE_ENTITY
+            }
             Self::Conflict(_) => StatusCode::CONFLICT,
             Self::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
             Self::ServiceUnavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
@@ -129,6 +137,12 @@ impl IntoResponse for ApiError {
             axum::http::header::CACHE_CONTROL,
             axum::http::HeaderValue::from_static("private, no-store"),
         );
+        if matches!(self, Self::UploadLimit) {
+            response.extensions_mut().insert(UploadLimitResponse);
+        }
         response
     }
 }
+
+#[derive(Clone)]
+pub(crate) struct UploadLimitResponse;
