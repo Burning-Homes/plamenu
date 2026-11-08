@@ -1,7 +1,6 @@
-import { readFileSync } from 'node:fs';
 import { test, expect } from '../fixtures.mjs';
 
-const stylesheet = readFileSync(new URL('../../crates/server/src/web/assets/app.css', import.meta.url), 'utf8');
+import { stylesheet } from '../stylesheet.mjs';
 
 for (const prefix of ['', '@no-js ']) {
   test(`${prefix}attachment grids keep an incomplete final row at the start`, async ({ page }) => {

@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT remote_url FROM live_chat_images WHERE image_key=$1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "remote_url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_chat_images",
+            "name": "remote_url"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "e09dc817f4c54c6203c1df320cc24d3d8a9a41e876e90fbc200eb7da5aeac43e"
+}

@@ -3834,6 +3834,11 @@ async fn media_maps(
         native_revisions,
         progressives,
     } = media_extensions(pool, &media_ids, &poster_ids, &native_ids).await?;
+    let presentations: HashMap<_, _> = plamenu_db::video_audience::presentations(pool, all_ids)
+        .await?
+        .into_iter()
+        .map(|row| (row.media_id, row))
+        .collect();
     let now = time::OffsetDateTime::now_utc();
     for (status_id, files) in per_status {
         let inline_aliases = crate::inline_media::alias_ids(&files);
@@ -3855,6 +3860,21 @@ async fn media_maps(
                         allow_direct,
                         ladders.get(&file.id).map(Vec::as_slice),
                     );
+                    if let Some(row) = presentations.get(&file.id) {
+                        if let Some(room) = &row.local_room {
+                            value["discussion_url"] =
+                                json!(format!("https://{domain}/chat/{room}"));
+                        } else if let Some(url) = &row.discussion_url {
+                            value["discussion_url"] = json!(url);
+                        }
+                        value["plays"] = json!(row.plays);
+                        value["viewers"] = json!(row.viewers);
+                        if row.can_clip {
+                            value["clip_path"] =
+                                json!(format!("/web/videos/live/{}/clips", row.status_id));
+                        }
+                        value["playback_path"] = json!(format!("/web/videos/{}/playback", file.id));
+                    }
                     if let Some(ids) = inline_aliases.get(&file.id) {
                         value["inline_alias_ids"] = json!(ids);
                     }

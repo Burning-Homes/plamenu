@@ -36,7 +36,6 @@
 @layer app {
 
 :root {
-  color-scheme: light dark;
 
   /* Spacing scale (rem). */
   --space-1: 0.25rem;
@@ -73,32 +72,6 @@
   --nav-icon: 1.5rem;
   --nav-brand: 2rem;
   --nav-avatar: 2rem;
-
-  /* Palette resolves per active colour scheme. */
-  --bg: light-dark(#f4f6f9, #0f1419);
-  --surface: light-dark(#ffffff, #1a1f27);
-  --surface-2: light-dark(#eef1f5, #232a34);
-  --surface-hover: light-dark(#e7ebf1, #2a313c);
-  --border: light-dark(#e0e4ea, #2c333d);
-  /* Functional control boundaries must reach WCAG 1.4.11's 3:1 contrast;
-     `--border` stays deliberately quiet for decorative separators. */
-  --control-border: light-dark(#858f9a, #65717f);
-  --text: light-dark(#15191e, #e9edf2);
-  --text-muted: light-dark(#5c6672, #93a0ad);
-  --accent: light-dark(#3550d6, #7c97f6);
-  --accent-soft: light-dark(#eaeefc, #1f2740);
-  --accent-contrast: light-dark(#ffffff, #15191e);
-  --danger: light-dark(#c93a2b, #ec7064);
-  --danger-soft: color-mix(in srgb, var(--danger) 12%, var(--surface));
-  /* Body-size error text must also reach 4.5:1 on the tinted error panel,
-     not just on a white surface. Keep decoration and text separately themed. */
-  --danger-text: light-dark(#b3261e, #ec7064);
-  /* Solid danger buttons need a different dark-theme colour from danger text:
-     white on the brighter `--danger` is only about 3:1. */
-  --danger-solid: #b3261e;
-  --danger-contrast: #ffffff;
-  --boost: light-dark(#117a4d, #41c98c);
-  --favourite: light-dark(#9b5b12, #f0b45c);
 
   /* The edge shadow a horizontally scrolled data table paints on the side
      that still has content off-screen (see `.table-scroll`). */
@@ -10000,3 +9973,119 @@ audio[data-audio-controls][hidden] { display: none !important; }
 .music-dock .music-player-track .music-player-error { font-size: .75rem; line-height: 1.25; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 .music-dock .music-player-track .music-player-error:empty { display: none; }
 .music-player-error[data-audio-state=loading] { color: var(--text-muted); }
+
+/* Keep the picture and its controls in flow as live metadata arrives. */
+.status__media .media--video:has(.vod-player) { aspect-ratio: auto; max-block-size: none; }
+.status__media .media .vod-player--live:not(:fullscreen) > video {
+  aspect-ratio: 16 / 9;
+  block-size: auto;
+  object-fit: contain;
+  background: black;
+}
+.vod-controls__timeline--pending { visibility: hidden; }
+.app-shell:has(.vod-player--theater, .thread__focus [data-basic-theater]:checked) { --measure: min(90rem, 100vw); }
+.status__media:has(.vod-player--theater) { grid-template-columns: minmax(0, 1fr); }
+.status__media .media .vod-player--theater:not(:fullscreen) > video {
+  block-size: min(76svh, 56.25vw);
+  max-block-size: none;
+  object-fit: contain;
+  background: black;
+}
+.vod-player:fullscreen .vod-controls__theater { display: none; }
+@container (width < 30rem) {
+  .vod-controls input.vod-controls__volume { display: none; }
+  .vod-controls__field--volume { display: flex; }
+}
+@container (width < 23rem) {
+  .vod-player--live .vod-controls__row { gap: 0; }
+  .vod-controls .media__go-live { white-space: normal; line-height: 1.05; max-inline-size: 5rem; }
+}
+.stream-chat { min-inline-size: 0; padding: .5rem; background: var(--surface); color: var(--text); }
+.stream-chat summary { cursor: pointer; font-weight: 600; min-block-size: 2.75rem; align-content: center; }
+.stream-chat iframe { display: block; inline-size: 100%; block-size: min(60svh, 28rem); border: 0; }
+.stream-chat > a { font-size: .875rem; }
+@media (min-width: 50rem) {
+  .vod-player--theater:has(.stream-chat[open]), .vod-player:fullscreen:has(.stream-chat[open]) {
+    display: grid; grid-template-columns: minmax(0, 1fr) clamp(15rem,var(--chat-width,26vw),min(50%,45rem));
+    grid-template-rows: minmax(0,1fr) auto;
+  }
+  .vod-player:where(.vod-player--theater,:fullscreen) > .stream-chat[open] { grid-column: 2; grid-row: 1 / 3; display: flex; flex-direction: column; }
+  .vod-player:where(.vod-player--theater,:fullscreen) > .stream-chat iframe { flex: 1; min-block-size: 0; }
+  .vod-player:fullscreen:has(.stream-chat[open]) .vod-controls { inset-inline-end: clamp(15rem,var(--chat-width,26vw),min(50%,45rem)); }
+}
+.vod-player:fullscreen > .stream-chat { z-index: 2; }
+@media (max-width:49.99rem) {
+  .vod-player:fullscreen:has(.stream-chat) { display: grid; grid-template-rows: minmax(0,1fr) auto auto; }
+  .vod-player:fullscreen:has(.stream-chat) .vod-controls { position: relative; }
+  .vod-player:fullscreen .stream-chat iframe { block-size: 36svh; }
+}
+.studio-health dl { margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: .75rem; }
+.studio-health dl > div { padding: .75rem; border: 1px solid var(--border); border-radius: var(--radius); }
+.studio-health dt { font-size: .85rem; color: var(--text-muted); }
+.studio-health dd { margin: .3rem 0 0; font-variant-numeric: tabular-nums; }
+
+.vod-player:has(.stream-chat) { position: relative; }
+.vod-player.vod-player--chat-overlay:has(.stream-chat[open]) { display: block; }
+.vod-player--chat-overlay > .stream-chat[open] {
+  position: absolute; inset-block: 0 auto; inset-inline-end: 0;
+  inline-size: clamp(12rem,var(--chat-width,26vw),min(65%,45rem));
+  block-size: calc(100% - 5.5rem); display: flex; flex-direction: column;
+  background: transparent; padding: 0; z-index: 2;
+}
+.vod-player--chat-overlay > .stream-chat[open] > :is(a,summary) {
+  align-self: end; font-size: .8rem; color: white; background: #14161c; padding-inline: .5rem;
+}
+.vod-player--chat-overlay > .stream-chat iframe { flex: 1; min-block-size: 0; background: transparent; }
+.vod-player--chat-overlay:fullscreen:has(.stream-chat[open]) .vod-controls { inset-inline-end: 0; }
+
+@media (min-width: 40.01rem) {
+  .app-shell:has(.vod-player--theater, .thread__focus [data-basic-theater]:checked) { grid-template-columns: minmax(0,1fr); max-width: 110rem; }
+  .app-shell:has(.vod-player--theater, .thread__focus [data-basic-theater]:checked) > .sidebar { display: none; }
+  .status__media .media .vod-player--theater:not(:fullscreen) > video {
+    aspect-ratio: 16 / 9; block-size: auto; max-block-size: 78svh;
+  }
+}
+@media (max-width: 40rem) {
+  .vod-player--theater:not(:fullscreen) {
+    width: 100vw; max-width: 100vw; margin-inline-start: calc((100% - 100vw) / 2);
+  }
+}
+.studio-preview-quality { display: flex; gap: .5rem; align-items: center; margin-block: .5rem; }
+.studio-preview-quality:not(:has(select)) { display: none; }
+.studio-preview-quality .video-quality { position: static; }
+.vod-controls .media__audience {
+  display: inline-flex; gap: .3rem; align-items: center; margin: 0 auto 0 0;
+  white-space: nowrap; font-variant-numeric: tabular-nums; font-size: var(--text-xs);
+}
+.vod-controls__row:has(.media__audience) .vod-controls__time { flex-grow: 0; }
+.vod-controls__eye { display: inline-flex; }
+.vod-controls__eye .icon { inline-size: 1rem; block-size: 1rem; }
+.vod-controls form[data-player-clip] { display: flex; margin: 0; }
+@media (min-width: 50rem) {
+  .vod-player:where(.vod-player--theater,:fullscreen) > .stream-chat[open]::details-content {
+    display: flex; flex-direction: column; flex: 1; min-block-size: 0;
+  }
+}
+.vod-player--chat-overlay > .stream-chat[open]::details-content {
+  display: flex; flex-direction: column; flex: 1; min-block-size: 0;
+}
+.vod-player--chat-overlay > .stream-chat[open] > :is(a,summary) { display: none; }
+.vod-player--chat-overlay > .stream-chat iframe { color-scheme: dark; }
+[data-studio-monitor] video { display: block; max-inline-size: 100%; max-block-size: 60svh; }
+
+.vod-player:not(:fullscreen):not(.vod-player--theater) .vod-controls__chat { display: none; }
+.vod-player:fullscreen:has(.vod-controls__chat) > .stream-chat:not([open]) { display: none; }
+
+.media__basic-theater { display: none; }
+.thread__focus figure:not(:has(.vod-player)) .media__basic-theater {
+  display: inline-flex; align-items: center; gap: .5rem; min-block-size: 2.75rem;
+}
+.thread__focus .status__media:has([data-basic-theater]:checked) {
+  grid-template-columns: minmax(0,1fr);
+}
+.thread__focus .media:has([data-basic-theater]:checked) {
+  aspect-ratio: auto; max-block-size: none;
+}
+.thread__focus .media:has([data-basic-theater]:checked) > video {
+  width: 100%; height: auto; max-height: 78svh; background: black; object-fit: contain;
+}

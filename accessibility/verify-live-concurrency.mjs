@@ -215,7 +215,7 @@ try {
   checkpoint('both broadcasts exchanged peer bytes; remove warm-up routing');
   for (const client of clients) await client.page.unrouteAll({ behavior: 'ignoreErrors' });
   for (const client of clients) if(client.kind === 'native' && manifest[client.broadcast].warmPeerDvr) {
-    const live = client.page.getByRole('button', { name: 'Go live', exact: true });
+    const live = client.page.getByRole('button', { name: 'Jump to live', exact: true });
     if(await live.isVisible()) await live.click();
   }
   // Already-running warm-up delays are at most four seconds. Let those

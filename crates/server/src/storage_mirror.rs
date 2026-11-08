@@ -3,7 +3,7 @@
 //! on Linux, or bounded asynchronous checkpoints otherwise. Neither is backup.
 pub(crate) mod bandwidth;
 mod live;
-mod rewind;
+pub(crate) mod rewind;
 use crate::{
     federation::BoxFuture,
     storage::{LocalDiskStore, MediaRead, MediaStore, available_bytes},

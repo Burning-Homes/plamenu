@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '../fixtures.mjs';
 
-const stylesheet = readFileSync(new URL('../../crates/server/src/web/assets/app.css', import.meta.url), 'utf8');
+import { stylesheet } from '../stylesheet.mjs';
 const script = readFileSync(new URL('../../crates/server/src/web/assets/app.js', import.meta.url), 'utf8');
 const layout = readFileSync(new URL('../../crates/server/src/web/layout.rs', import.meta.url), 'utf8');
 const primary = layout.slice(layout.indexOf('fn primary_nav('), layout.indexOf('fn anon_primary_nav('));

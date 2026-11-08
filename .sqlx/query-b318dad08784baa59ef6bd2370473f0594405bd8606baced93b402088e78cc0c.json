@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.timing,w.audience,b.started_at FROM live_watch_links w\n        JOIN native_live_broadcasts b USING(media_id) WHERE b.status_id=$1 AND NOT w.announced FOR UPDATE OF w",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "timing",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_watch_links",
+            "name": "timing"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "audience",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_watch_links",
+            "name": "audience"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "started_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "native_live_broadcasts",
+            "name": "started_at"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      true
+    ]
+  },
+  "hash": "b318dad08784baa59ef6bd2370473f0594405bd8606baced93b402088e78cc0c"
+}

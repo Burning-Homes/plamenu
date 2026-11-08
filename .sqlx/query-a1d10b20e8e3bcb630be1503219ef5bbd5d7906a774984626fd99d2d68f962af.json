@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM live_chat_profiles WHERE refreshed_at<now()-interval '31 days'\n        AND NOT EXISTS (SELECT 1 FROM live_chat_messages m WHERE m.author_key=live_chat_profiles.subject_key)\n        AND NOT EXISTS (SELECT 1 FROM live_chat_logins l WHERE l.subject_key=live_chat_profiles.subject_key AND l.expires_at>now())",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "a1d10b20e8e3bcb630be1503219ef5bbd5d7906a774984626fd99d2d68f962af"
+}

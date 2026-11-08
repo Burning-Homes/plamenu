@@ -1,0 +1,20 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO live_chat_profiles(subject_key,origin,software,version,icon_url,emoji_codes,emoji_urls)\n        VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT(subject_key) DO UPDATE SET software=coalesce(excluded.software,live_chat_profiles.software),\n        version=coalesce(excluded.version,live_chat_profiles.version),icon_url=coalesce(excluded.icon_url,live_chat_profiles.icon_url),\n        emoji_codes=excluded.emoji_codes,emoji_urls=excluded.emoji_urls,refreshed_at=now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "TextArray",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a250fa98d5a68e9462e9ef078b00a0e55607f33167257d792bd4ec68e8b32e3c"
+}

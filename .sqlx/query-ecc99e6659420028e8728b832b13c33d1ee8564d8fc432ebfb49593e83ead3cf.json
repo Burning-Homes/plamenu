@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT m.live_state,p.status_id AS \"status_id!\",p.channel_id AS \"channel_id!\",s.account_id,s.visibility\n        FROM public_native_videos p JOIN media_attachments m ON m.id=p.media_id JOIN statuses s ON s.id=p.status_id\n        WHERE p.media_id=$1 AND (m.live_state IS NULL OR m.live_state='live')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "live_state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media_attachments",
+            "name": "live_state"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "status_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "public_native_videos",
+            "name": "status_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "channel_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "public_native_videos",
+            "name": "channel_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "account_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "statuses",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "visibility",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "statuses",
+            "name": "visibility"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      false,
+      false
+    ]
+  },
+  "hash": "ecc99e6659420028e8728b832b13c33d1ee8564d8fc432ebfb49593e83ead3cf"
+}

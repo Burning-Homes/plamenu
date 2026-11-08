@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE statuses SET visibility=$2,created_at=now(),sort_at=now()\n            WHERE id=$1 AND visibility='direct' AND deleted_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7f4fbe33498e0ac2f38f2ac71443f6e313a6caf548a712c2e3ecb221cc5f66e8"
+}

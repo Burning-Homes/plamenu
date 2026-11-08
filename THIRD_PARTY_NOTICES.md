@@ -36,3 +36,7 @@ Test fixtures under `crates/server/tests/fixtures/` are reduced ActivityPub wire
 examples used for interoperability testing. Their provenance and transformation
 notes, including the exact Lemmy source revision and license, are documented in
 that directory.
+
+## XXIV Chat
+
+The chat client and its styles and icons are adapted from peertube-plugin-xxivchat (AGPL-3.0). The bundled emoji-picker-element code and data retain their Apache-2.0 license in the chat assets directory.

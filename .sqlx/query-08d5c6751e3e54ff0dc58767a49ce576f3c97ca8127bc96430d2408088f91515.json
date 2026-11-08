@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM video_playback_sessions WHERE last_seen<now()-interval '2 minutes'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "08d5c6751e3e54ff0dc58767a49ce576f3c97ca8127bc96430d2408088f91515"
+}

@@ -38,6 +38,44 @@ fn private(result: Result<Response, ApiError>) -> Response {
     response
 }
 
+fn rendition_mask(pairs: &[(String, String)]) -> Result<i32, ApiError> {
+    let ceiling = field(pairs, "quality")
+        .unwrap_or("0")
+        .parse::<i32>()
+        .unwrap_or(0);
+    let mut mask = 0;
+    for (_, value) in pairs.iter().filter(|(k, _)| k == "rendition") {
+        let (flag, height) = match value.as_str() {
+            "360" => (1, 360),
+            "480" => (2, 480),
+            "720" => (4, 720),
+            _ => return Err(ApiError::BadRequest("Unknown rendition".into())),
+        };
+        if ceiling != 0 && height >= ceiling {
+            return Err(ApiError::Unprocessable(
+                "Choose additional qualities below the main output".into(),
+            ));
+        }
+        mask |= flag;
+    }
+    Ok(mask)
+}
+
+fn studio_fields(pairs: &[(String, String)]) -> Result<native_live::StudioOptions, ApiError> {
+    Ok(native_live::StudioOptions {
+        save_replay: field(pairs, "recording") != Some("off"),
+        output_height: field(pairs, "quality")
+            .unwrap_or("0")
+            .parse()
+            .ok()
+            .filter(|height| matches!(height, 0 | 480 | 720 | 1080))
+            .ok_or_else(|| ApiError::Unprocessable("Choose a listed video quality".into()))?,
+        chat_enabled: field(pairs, "chat") != Some("off"),
+        rendition_mask: rendition_mask(pairs)?,
+        clips_enabled: field(pairs, "clips") == Some("on"),
+    })
+}
+
 fn playback_fields(pairs: &[(String, String)]) -> Result<native_live::PlaybackOptions, ApiError> {
     let minutes = field(pairs, "dvr_minutes")
         .unwrap_or("10")
@@ -92,6 +130,26 @@ fn playback_controls(locale: Locale, selected: native_live::PlaybackOptions) -> 
             }
         }
         p.settings-field__hint {(locale.text("videos-live-playback-hint"))}
+    }
+}
+
+fn quality_controls(locale: Locale, selected: native_live::StudioOptions) -> Markup {
+    html! {
+                                label.settings-field {
+                                    span.settings-field__label { (locale.text("studio-quality")) }
+                                    select name="quality" {
+                                        option value="0" { (locale.text("studio-quality-auto")) }
+                                        @for height in ["480","720","1080"] {
+                                            option value=(height) selected[selected.output_height.to_string()==height] { (height) "p" }
+                                        }
+                                    }
+                                }
+                                fieldset.settings-form__group {legend {(locale.text("studio-renditions"))}
+                                    @for height in ["360","480","720"] {label.settings-field__choice {
+                                        input type="checkbox" name="rendition" value=(height) checked[native_live::rendition_heights(selected.rendition_mask).any(|h|h.to_string()==height)];
+                                        (height) "p"
+                                    }}
+                                }
     }
 }
 
@@ -201,6 +259,32 @@ pub(super) async fn creation_form(
                                 option value="unlisted" selected[value("visibility")=="unlisted"] { (locale.text("videos-unlisted")) }
                             }
                         }
+                        label.settings-field {
+                            span.settings-field__label { (locale.text("studio-announcement")) }
+                            select name="announcement" {
+                                @for (mode,label) in [("now","studio-announce-now"),("start","studio-announce-start"),("never","studio-announce-never")] {
+                                    option value=(mode) selected[value("announcement")==mode] {(locale.text(label))}
+                                }
+                            }
+                        }
+                        label.settings-field {
+                            span.settings-field__label { (locale.text("studio-recording")) }
+                            select name="recording" {
+                                option value="on" selected[value("recording")!="off"] { (locale.text("studio-record-on")) }
+                                option value="off" selected[value("recording")=="off"] { (locale.text("studio-record-off")) }
+                            }
+                        }
+                        label.settings-field {
+                            span.settings-field__label { (locale.text("studio-chat")) }
+                            select name="chat" {
+                                option value="on" selected[value("chat")!="off"] { (locale.text("studio-chat-on")) }
+                                option value="off" selected[value("chat")=="off"] { (locale.text("studio-chat-off")) }
+                            }
+                        }
+                        label.settings-field__choice {
+                            input type="checkbox" name="clips" value="on" checked[value("clips")=="on"];
+                            span.settings-field__label { (locale.text("studio-allow-clips")) }
+                        }
                         details.video-form__section open[error.is_some()] {
                             summary {(locale.text("studio-live-content"))}
                             div.video-form__section-body {
@@ -224,6 +308,7 @@ pub(super) async fn creation_form(
                     details.video-form__section.video-form__panel open[error.is_some()] {
                         summary {(locale.text("videos-live-playback-settings")) (playback_summary(locale,playback))}
                         div.video-form__section-body {
+                            (quality_controls(locale, studio_fields(pairs).unwrap_or_default()))
                             (playback_controls(locale, playback))
                         }
                     }
@@ -371,7 +456,7 @@ pub async fn rewind_page(
     Ok(layout::shell(&locale.text("status-live-rewind"), session.as_ref(), &body).into_response())
 }
 
-fn key_page(state: &AppState, user: &WebUser, status_id: i64, title: &str, key: &str) -> Markup {
+fn encoder_key(state: &AppState, user: &WebUser, key: &str) -> Markup {
     let locale = user.locale;
     let bind = state.config.live_ingest_bind;
     let host = if bind.ip().is_loopback() {
@@ -389,14 +474,7 @@ fn key_page(state: &AppState, user: &WebUser, status_id: i64, title: &str, key: 
         format!("rtmps://{host}:{}/live", rtmps.bind.port())
     });
     let https_ingest = format!("https://{}/live/ingest", state.config.domain);
-    let body = html! {
-        section.column.video-form {
-            header.video-workspace__header {
-                h1 { (locale.text("videos-live-manage")) }
-                p { (title) }
-                p role="status" { (locale.text("videos-live-waiting")) }
-            }
-            (browser_publisher(locale, user, status_id))
+    html! {
             details.video-form__section.video-form__panel {
                 summary {(locale.text("studio-live-encoder"))}
                 p { (locale.text("videos-live-secret-once")) }
@@ -422,11 +500,7 @@ fn key_page(state: &AppState, user: &WebUser, status_id: i64, title: &str, key: 
             p.settings-field__hint { (locale.text("videos-live-https-help")) }
             p.settings-field__hint { (locale.text("videos-live-transport-warning")) }
             }
-            p { a href=(format!("/videos/live/{status_id}")) { (locale.text("videos-live-manage")) } }
-            p { a href=(format!("/web/statuses/{status_id}")) { (title) } }
-        }
-    };
-    layout::shell(&locale.text("videos-live-manage"), Some(user), &body)
+    }
 }
 
 pub async fn create(State(state): State<AppState>, user: WebUser, body: Bytes) -> Response {
@@ -466,7 +540,7 @@ async fn create_inner(
                 .and_then(|value| value.parse::<i64>().ok())
                 .ok_or(ApiError::Unprocessable("Choose a video channel".into()))?
         };
-        let created = crate::native_live::create(
+        let created = crate::native_live::create_with_options(
             state,
             &user.current.account,
             channel_id,
@@ -485,9 +559,11 @@ async fn create_inner(
                     field(&pairs, "sensitive") == Some("true"),
                 )),
             },
+            studio_fields(&pairs)?,
+            field(&pairs, "announcement").unwrap_or("now"),
         )
         .await?;
-        Ok(key_page(state, user, created.status.id, title, &created.ingest_key).into_response())
+        manage_inner(state, user, created.status.id, Some(&created.ingest_key)).await
     }
     .await;
     match result {
@@ -527,8 +603,54 @@ async fn schedule_fields(
     Ok(starts)
 }
 
+#[derive(Deserialize)]
+pub struct PlaybackPing {
+    token: String,
+}
+
+pub async fn playback_state(
+    State(state): State<AppState>,
+    Path(media): Path<i64>,
+) -> Result<Response, ApiError> {
+    if plamenu_db::media::public_access_blocked(&state.pool, media).await? {
+        return Err(ApiError::NotFound);
+    }
+    let state = sqlx::query_scalar!(
+        r#"SELECT coalesce(m.live_state,'video') AS "state!"
+        FROM media_attachments m JOIN statuses s ON s.id=m.status_id
+        WHERE m.id=$1 AND s.deleted_at IS NULL AND (s.visibility IN ('public','unlisted')
+        OR EXISTS(SELECT 1 FROM public_native_videos p WHERE p.media_id=m.id))"#,
+        media
+    )
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    Ok(([(header::CACHE_CONTROL, "no-store")], axum::Json(state)).into_response())
+}
+
+pub async fn playback_ping(
+    State(state): State<AppState>,
+    Path(media): Path<i64>,
+    headers: HeaderMap,
+    axum::Json(ping): axum::Json<PlaybackPing>,
+) -> Result<axum::Json<Option<i64>>, ApiError> {
+    if headers.get(header::ORIGIN).and_then(|v| v.to_str().ok())
+        != Some(&format!("https://{}", state.config.domain))
+        || !crate::routes::native_live_hls::valid_uuid(&ping.token)
+    {
+        return Err(ApiError::BadRequest("Invalid playback session".into()));
+    }
+    if let Some(value) = crate::video_views::local_playback(&state, media, &ping.token).await? {
+        Ok(axum::Json(Some(value)))
+    } else {
+        Ok(axum::Json(
+            crate::video_views::remote_playback(&state, media, &ping.token).await?,
+        ))
+    }
+}
+
 pub async fn manage(State(state): State<AppState>, Path(id): Path<i64>, user: WebUser) -> Response {
-    private(manage_inner(&state, &user, id).await)
+    private(manage_inner(&state, &user, id, None).await)
 }
 
 pub async fn update_playback(
@@ -584,7 +706,12 @@ async fn update_playback_inner(
     }
     user.current.require_scope("write:statuses")?;
     let playback = playback_fields(&pairs)?;
-    if !native_live::update_playback(&state.pool, id, user.current.account.id, playback).await? {
+    let studio = field(&pairs, "quality")
+        .map(|_| studio_fields(&pairs))
+        .transpose()?;
+    if !native_live::update_output(&state.pool, id, user.current.account.id, playback, studio)
+        .await?
+    {
         return Err(ApiError::Conflict(
             "Playback settings can only change while the broadcast is waiting".into(),
         ));
@@ -629,13 +756,23 @@ fn encoder_settings(user: &WebUser, id: i64) -> Markup {
     }
 }
 
-async fn manage_inner(state: &AppState, user: &WebUser, id: i64) -> Result<Response, ApiError> {
+#[expect(
+    clippy::too_many_lines,
+    reason = "The studio template keeps the owner controls together"
+)]
+async fn manage_inner(
+    state: &AppState,
+    user: &WebUser,
+    id: i64,
+    key: Option<&str>,
+) -> Result<Response, ApiError> {
     let broadcast = native_live::owned_by_status(&state.pool, id, user.current.account.id)
         .await?
         .ok_or(ApiError::NotFound)?;
     let status = plamenu_db::status::find_by_id(&state.pool, id)
         .await?
         .ok_or(ApiError::NotFound)?;
+    let studio = native_live::studio_options(&state.pool, broadcast.media_id).await?;
     let replay_ready = broadcast.state == "ended"
         && plamenu_db::media::find_by_ids(&state.pool, &[broadcast.media_id])
             .await?
@@ -652,22 +789,95 @@ async fn manage_inner(state: &AppState, user: &WebUser, id: i64) -> Result<Respo
         "https://{}/videos/live/{id}/calendar.ics",
         state.config.domain
     );
+    let link = sqlx::query!(
+        "SELECT w.timing,w.audience,w.announced FROM live_watch_links w WHERE w.media_id=$1",
+        broadcast.media_id
+    )
+    .fetch_optional(&state.pool)
+    .await?;
+    let audience = link
+        .as_ref()
+        .map_or(status.visibility.as_str(), |link| link.audience.as_str());
+    let announcement = link.as_ref().map_or("studio-post-published", |link| {
+        if link.announced {
+            "studio-post-published"
+        } else if link.timing == "start" {
+            "studio-post-pending"
+        } else {
+            "studio-announce-never"
+        }
+    });
+    let public = plamenu_db::video::publications(&state.pool, &[id])
+        .await?
+        .pop()
+        .ok_or(ApiError::NotFound)?;
+    let source = plamenu_db::status::source_of(&state.pool, id)
+        .await?
+        .unwrap_or_default();
+    let clips=sqlx::query!("SELECT id,file_name,created_at FROM live_clips WHERE media_id=$1 AND ready ORDER BY id DESC LIMIT 100",broadcast.media_id).fetch_all(&state.pool).await?;
     let body = html! {
         section.column.video-form {
             header.video-workspace__header {
-                h1 { (status.title.unwrap_or_default()) }
-                p role="status" { (locale.text(state_label)) }
+                h1 { (locale.text("videos-live-manage")) }
+                h2 data-studio-title { (status.title.as_deref().unwrap_or_default()) }
+                p { @if announcement != "studio-announce-never" { (locale.text(if audience == "public" {"videos-public"} else {"videos-unlisted"})) " · " } (locale.text(if studio.save_replay {"studio-record-on"} else {"studio-record-off"})) }
+                p { (locale.text(announcement)) }
+                p role="status" data-studio-state { (locale.text(state_label)) }
             }
             nav.video-workspace__nav aria-label=(locale.text("videos-live-manage")) {
+                @if key.is_some() { a href=(format!("/videos/live/{id}")) {(locale.text("videos-live-manage"))} }
                 a href="/videos?view=live" {(locale.text("studio-live"))}
-                a href=(format!("/web/statuses/{id}")) {(locale.text("videos-preview"))}
+                a href=(format!("/watch/{}",public.uuid)) {(locale.text("studio-watch-page"))}
+            }
+            section.studio-health data-studio-health=(format!("/videos/live/{id}/health")) data-unavailable=(locale.text("studio-health-unavailable")) {
+                h2 {(locale.text("studio-health"))}
+                dl {
+                    div {dt {(locale.text("studio-signal"))} dd data-metric="signal" {"—"} }
+                    div {dt {(locale.text("studio-viewers"))} dd data-metric="viewers" {"—"} }
+                    div {dt {(locale.text("studio-uptime"))} dd data-metric="uptime" {"—"} }
+                    div {dt {(locale.text("studio-bitrate"))} dd data-metric="bitrate" {"—"} }
+                }
+            }
+            details.video-form__section data-studio-monitor hidden[broadcast.state!="live"] {
+                summary {(locale.text("studio-monitor"))}
+                label.studio-preview-quality { (locale.text("studio-preview-quality")) }
+                video controls muted playsinline preload="none" data-live="live" data-live-dvr="0"
+                    data-hls=(format!("/media/hls/{}/master.m3u8",broadcast.media_id))
+                    src=(format!("/media/live/{}/stream.mp4",broadcast.media_id))
+                    data-src=(format!("/media/live/{}/stream.mp4",broadcast.media_id)) {}
+            }
+            details.video-form__section {summary {(locale.text("studio-live-details"))}
+                form.settings-form data-studio-details method="post" action=(format!("/web/videos/live/{id}/details")) {
+                    input type="hidden" name="csrf" value=(user.csrf);
+                    label.settings-field {(locale.text("videos-name")) input name="title" required minlength="3" maxlength="120" value=(status.title.as_deref().unwrap_or_default());}
+                    label.settings-field {(locale.text("videos-description")) textarea name="description" maxlength="10000" rows="3" {(source.text)}}
+                    button type="submit" {(locale.text("studio-save-details"))}
+                    p data-studio-feedback role="status" {}
+                }
             }
             @if broadcast.state != "ended" {
                 (browser_publisher(locale, user, id))
             }
+            div data-studio-room hidden[!studio.chat_enabled] { (super::chat::panel(&format!("/chat/{}", public.uuid),locale)) }
+            form method="post" action=(format!("/web/videos/live/{id}/chat")) data-studio-chat-toggle data-enable=(locale.text("studio-chat-enable")) data-disable=(locale.text("studio-chat-disable")) {
+                input type="hidden" name="csrf" value=(user.csrf);
+                input type="hidden" name="enabled" value=(if studio.chat_enabled {"off"} else {"on"});
+                button type="submit" { (locale.text(if studio.chat_enabled {"studio-chat-disable"} else {"studio-chat-enable"})) }
+            }
+            @if studio.clips_enabled || !clips.is_empty() {
+                details.video-form__section {summary {(locale.text("studio-clips"))}
+                    ul {@for clip in clips {li {
+                        a href=(format!("/media/{}",clip.file_name)) {(locale.text("studio-clip")) " " (user.clock.element_absolute(clip.created_at))}
+                        form method="post" action=(format!("/web/videos/live/{id}/clips/{}/delete",clip.id)) {
+                            input type="hidden" name="csrf" value=(user.csrf);
+                            button type="submit" {(locale.text("studio-delete-clip"))}
+                        }
+                    }}}
+                }
+            }
             @if replay_ready {
-                p { a href=(format!("/web/statuses/{id}")) { (locale.text("videos-live-watch-replay")) } }
-            } @else if broadcast.state == "ended" && !broadcast.permanent {
+                p { a href=(format!("/watch/{}", public.uuid)) { (locale.text("videos-live-watch-replay")) } }
+            } @else if broadcast.state == "ended" && !broadcast.permanent && studio.save_replay {
                 p { (locale.text("videos-live-replay-processing")) }
             }
             @if broadcast.permanent && !sessions.is_empty() {
@@ -676,7 +886,7 @@ async fn manage_inner(state: &AppState, user: &WebUser, id: i64) -> Result<Respo
                     ol {
                         @for session in &sessions {
                             @if let Some(replay_status_id) = session.status_id {
-                                li { a href=(format!("/web/statuses/{replay_status_id}")) {
+                                li { a href=(session.watch_uuid.as_ref().map_or_else(||format!("/web/statuses/{replay_status_id}"),|uuid|format!("/watch/{uuid}"))) {
                                     (locale.text("videos-live-watch-replay")) " " (session.generation)
                                 } }
                             } @else if session.ended_at.is_some() {
@@ -709,6 +919,14 @@ async fn manage_inner(state: &AppState, user: &WebUser, id: i64) -> Result<Respo
                     input type="hidden" name="csrf" value=(user.csrf);
                     fieldset.settings-form__group {
                         legend { (locale.text("videos-live-playback-settings")) }
+                        (quality_controls(locale,studio))
+                        label.settings-field {span.settings-field__label {(locale.text("studio-recording"))}
+                            select name="recording" {
+                                option value="on" selected[studio.save_replay] {(locale.text("studio-record-on"))}
+                                option value="off" selected[!studio.save_replay] {(locale.text("studio-record-off"))}
+                            }
+                        }
+                        label.settings-field__choice {input type="checkbox" name="clips" value="on" checked[studio.clips_enabled]; (locale.text("studio-allow-clips"))}
                         (playback_controls(locale, native_live::PlaybackOptions {
                             dvr_window_seconds: broadcast.dvr_window_seconds,
                             latency_mode: broadcast.latency_mode,
@@ -719,10 +937,16 @@ async fn manage_inner(state: &AppState, user: &WebUser, id: i64) -> Result<Respo
             }
                     }
                 }
-            (encoder_settings(user,id))
+            script defer src="/assets/live-broadcast.js" {}
+            @if let Some(key) = key { (encoder_key(state,user,key)) } @else { (encoder_settings(user,id)) }
         }
     };
-    Ok(layout::shell(&locale.text("videos-live-manage"), Some(user), &body).into_response())
+    let mut response =
+        layout::shell(&locale.text("videos-live-manage"), Some(user), &body).into_response();
+    response
+        .extensions_mut()
+        .insert(super::chat::ChatFrame("'self'".into()));
+    Ok(response)
 }
 
 fn browser_publisher(locale: Locale, user: &WebUser, id: i64) -> Markup {
@@ -774,7 +998,7 @@ fn browser_publisher(locale: Locale, user: &WebUser, id: i64) -> Markup {
                 (browser_capture_controls(locale))
             }
         }
-        script defer src="/assets/live-broadcast.js" {}
+
     }
 }
 
@@ -951,15 +1175,157 @@ async fn rotate_inner(
     let key = crate::native_live::rotate_ingest_key(state, id, user.current.account.id)
         .await?
         .ok_or(ApiError::NotFound)?;
-    let status = plamenu_db::status::find_by_id(&state.pool, id)
+    manage_inner(state, user, id, Some(&key)).await
+}
+
+pub async fn toggle_chat(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    user: WebUser,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    private(async {
+        let pairs=form_pairs(&body).map_err(ApiError::BadRequest)?;
+        if !user.csrf_ok(field(&pairs,"csrf").unwrap_or_default()){return Ok(csrf_rejection());}
+        user.current.require_scope("write:statuses")?;
+        let enabled=match field(&pairs,"enabled"){Some("on")=>true,Some("off")=>false,_=>return Err(ApiError::BadRequest("Choose a chat setting".into()))};
+        let mut tx=state.pool.begin().await?;
+        let media=sqlx::query_scalar!("SELECT media_id FROM native_live_broadcasts WHERE status_id=$1 AND owner_account_id=$2",id,user.current.account.id)
+            .fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
+        if !plamenu_db::video_channel_access::lock_publication(&mut tx,media,user.current.account.id).await?{return Err(ApiError::NotFound);}
+        sqlx::query!("UPDATE native_live_broadcasts SET chat_enabled=$2 WHERE media_id=$1",media,enabled).execute(&mut *tx).await?;
+        tx.commit().await?;
+        crate::native_live::federate_state(&state,id).await?;
+        if headers.get(header::ACCEPT).is_some_and(|v|v=="application/json"){return Ok(axum::Json(enabled).into_response());}
+        Ok(redirect_to(&format!("/videos/live/{id}")))
+    }.await)
+}
+
+pub async fn watch(
+    State(state): State<AppState>,
+    Path(uuid): Path<String>,
+    MaybeWebUser(user): MaybeWebUser,
+    request_locale: Locale,
+) -> Result<Response, ApiError> {
+    let row = sqlx::query!(
+        r#"SELECT p.status_id AS "status_id!",coalesce(NOT w.announced,false) AS "link_only!"
+        FROM public_native_videos p LEFT JOIN live_watch_links w USING(media_id) WHERE p.uuid=$1"#,
+        uuid
+    )
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    if !row.link_only {
+        return Ok(redirect_to(&format!("/web/statuses/{}", row.status_id)));
+    }
+    let mut status = plamenu_db::status::find_by_id(&state.pool, row.status_id)
         .await?
         .ok_or(ApiError::NotFound)?;
-    Ok(key_page(
-        state,
-        user,
-        id,
-        status.title.as_deref().unwrap_or_default(),
-        &key,
-    )
-    .into_response())
+    status.visibility = "unlisted".into();
+    let viewer = user.as_ref().map(|u| u.current.account.id);
+    if !crate::entities::can_view(&state.pool, &status, viewer).await? {
+        return Err(ApiError::NotFound);
+    }
+    let entity =
+        crate::entities::render_status(&state.pool, &state.config.domain, &status, viewer).await?;
+    let locale = user.as_ref().map_or(request_locale, |u| u.locale);
+    let path = format!("/watch/{uuid}");
+    let viewer = viewer.map(|id| id.to_string());
+    let ctx = super::view::Ctx {
+        csrf: user.as_ref().map(|u| u.csrf.as_str()),
+        viewer_id: viewer.as_deref(),
+        return_to: &path,
+        filter_context: None,
+        prefs: super::pages::view_prefs(&state, user.as_ref()).await?,
+        locale,
+        clock: super::pages::clock_for(user.as_ref(), locale),
+        admin: super::session::AdminCapabilities::default(),
+    };
+    let video = super::view::Status(&entity);
+    let title = status.title.as_deref().unwrap_or("Live");
+    let channel = video
+        .channel_attribution()
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| video.account());
+    let body = html! {
+        section.column.thread__focus {
+            h1 { (title) }
+            p { a href=(channel.profile_path()) { (channel.name_markup()) } }
+            @if !status.spoiler_text.is_empty() { p { (status.spoiler_text) } }
+            (super::view::media_section(&video,&ctx,&[]))
+            @if let Some(href) = video.media().iter().find_map(|m|m["discussion_url"].as_str()) {
+                (super::chat::panel(href,locale))
+            }
+            @if !video.content_html().is_empty() {
+                details {
+                    summary { (locale.text("videos-description")) }
+                    div.status__content dir="auto" { (video.content_markup(user.is_some())) }
+                }
+            }
+        }
+    };
+    let mut response = layout::shell(title, user.as_ref(), &body).into_response();
+    response
+        .extensions_mut()
+        .insert(super::chat::ChatFrame("'self'".into()));
+    Ok(private(Ok(response)))
+}
+
+pub async fn health(State(state): State<AppState>, Path(id): Path<i64>, user: WebUser) -> Response {
+    private(async {
+        let broadcast=native_live::owned_by_status(&state.pool,id,user.current.account.id).await?.ok_or(ApiError::NotFound)?;
+        let session=sqlx::query!("SELECT session_id,started_at FROM native_live_sessions WHERE media_id=$1 AND ended_at IS NULL",broadcast.media_id)
+            .fetch_optional(&state.pool).await?;
+        let audience=sqlx::query_scalar!("SELECT live_viewer_count($1)",broadcast.media_id)
+            .fetch_one(&state.pool).await?.unwrap_or(0);
+        let mut bitrate=None;
+        let mut signal=None;
+        let mut uptime=None;
+        if let Some(session)=session{
+            uptime=Some((time::OffsetDateTime::now_utc()-session.started_at).whole_seconds().max(0));
+            if let Some(dir)=crate::routes::native_live_hls::playlist_directory(&state,broadcast.media_id,&session.session_id).await
+                && let Some(name)=crate::storage_mirror::checkpoint_playlist_file(&dir)
+                && let Ok(list)=tokio::fs::read_to_string(dir.join(name)).await {
+                let mut duration=None;
+                let mut last=None;
+                for line in list.lines(){
+                    if let Some(raw)=line.strip_prefix("#EXTINF:"){duration=raw.split(',').next().and_then(|n|n.parse::<f64>().ok());}
+                    else if crate::routes::native_live_hls::valid_segment(line){last=duration.take().map(|d|(line,d));}
+                }
+                if let Some((name,seconds))=last && seconds.is_finite() && seconds>0.
+                    && let Ok(meta)=tokio::fs::metadata(dir.join(name)).await{
+                    bitrate=Some((f64::from(u32::try_from(meta.len()).unwrap_or(u32::MAX)) * 8.0 / seconds / 1000.0).round());
+                    signal=meta.modified().ok().and_then(|t|t.elapsed().ok()).map(|age|age.as_secs());
+                }
+            }
+        }
+        let quality=if broadcast.state=="live" {Some(user.locale.text(match signal{
+            Some(0..=15)=>"studio-signal-good",Some(_)=>"studio-signal-stalled",None=>"studio-signal-starting"}))} else {None};
+        Ok(axum::Json(serde_json::json!({"live":broadcast.state=="live","state":user.locale.text(live_state_label(&broadcast.state)),"signal":quality,"uptime":uptime,"bitrate":bitrate,"viewers":audience})).into_response())
+    }.await)
+}
+
+pub async fn update_details(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    user: WebUser,
+    headers: HeaderMap,
+    body: Bytes,
+) -> Response {
+    private(async {
+        let pairs=form_pairs(&body).map_err(ApiError::BadRequest)?;
+        if !user.csrf_ok(field(&pairs,"csrf").unwrap_or_default()){return Ok(csrf_rejection());}
+        user.current.require_scope("write:statuses")?;
+        native_live::owned_by_status(&state.pool,id,user.current.account.id).await?.ok_or(ApiError::NotFound)?;
+        let title=field(&pairs,"title").unwrap_or_default().trim();
+        let description=field(&pairs,"description").unwrap_or_default();
+        if !(3..=120).contains(&title.chars().count()) || description.chars().count()>10000{return Err(ApiError::Unprocessable("Check the stream title and description".into()));}
+        crate::actions::edit_status(&state,&user.current.account,id,crate::actions::EditParams{title:Some(title),text:Some(description),..Default::default()}).await?;
+        if headers.get(header::ACCEPT).is_some_and(|v|v=="application/json"){
+            return Ok(axum::Json(serde_json::json!({"title":title,"message":user.locale.text("studio-details-saved")})).into_response());
+        }
+        Ok(redirect_to(&format!("/videos/live/{id}")))
+    }.await)
 }

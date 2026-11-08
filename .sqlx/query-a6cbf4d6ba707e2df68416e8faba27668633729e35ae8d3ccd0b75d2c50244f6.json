@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM live_chat_logins WHERE token_hash=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "a6cbf4d6ba707e2df68416e8faba27668633729e35ae8d3ccd0b75d2c50244f6"
+}

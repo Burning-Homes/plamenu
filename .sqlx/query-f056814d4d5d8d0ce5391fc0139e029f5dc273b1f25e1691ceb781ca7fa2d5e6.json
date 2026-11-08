@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO video_audience(media_id,last_report) VALUES($1,now()) ON CONFLICT(media_id)\n        DO UPDATE SET last_report=now() WHERE video_audience.last_report IS NULL OR video_audience.last_report<now()-interval '20 seconds'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "f056814d4d5d8d0ce5391fc0139e029f5dc273b1f25e1691ceb781ca7fa2d5e6"
+}

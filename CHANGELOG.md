@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Manage stream health, output quality, announcements, replays, clips and chat
+  from the live dashboard.
+- Watch streams in theater mode, see the live audience, and clip the last 30
+  seconds from the player when the broadcaster enables clips.
+- Join the same chat from Plamenu or a compatible federated watch page,
+  including PeerTube with XXIV Chat 0.8.50.
+
 - Give audio a consistent JavaScript player with labelled playback icons, a seek
   slider, elapsed time and volume controls; preserve native controls without JavaScript.
 - Keep the music player compact when opening its queue. Show queue options above

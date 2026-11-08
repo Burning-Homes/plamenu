@@ -1,0 +1,65 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT p.status_id AS \"status_id!\", p.media_id AS \"media_id!\", NULL::text AS discussion_url,\n               coalesce(a.plays,0) AS \"plays?\", live_viewer_count(p.media_id) AS \"viewers?\",\n               CASE WHEN coalesce(b.chat_enabled, EXISTS(SELECT 1 FROM video_chat_rooms WHERE media_id=p.media_id)) THEN p.uuid END AS local_room, coalesce(b.clips_enabled AND b.state='live',false) AS \"can_clip!\"\n        FROM public_native_videos p LEFT JOIN native_live_broadcasts b USING(media_id)\n        LEFT JOIN video_audience a USING(media_id) WHERE p.status_id=ANY($1)\n        UNION ALL\n        SELECT r.status_id, m.id, r.discussion_url, r.plays,\n               CASE WHEN r.viewers_until > now() THEN r.viewers END, NULL, false\n        FROM remote_video_presentation r JOIN media_attachments m ON m.status_id=r.status_id\n        WHERE r.status_id=ANY($1) AND (m.kind='video' OR (m.kind IS NULL AND (m.content_type LIKE 'video/%' OR m.live_state IS NOT NULL)))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "status_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "media_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 2,
+        "name": "discussion_url",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "plays?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "viewers?",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 5,
+        "name": "local_room",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 6,
+        "name": "can_clip!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      null,
+      null,
+      null,
+      null,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "14b4c960af5a011affef192cf5dd28d339f32476bb8b476ee6e9018febd8831b"
+}

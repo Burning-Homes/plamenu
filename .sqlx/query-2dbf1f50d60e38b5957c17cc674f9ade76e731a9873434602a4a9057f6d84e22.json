@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT chat_enabled FROM native_live_broadcasts WHERE media_id=$1 FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "chat_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "native_live_broadcasts",
+            "name": "chat_enabled"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "2dbf1f50d60e38b5957c17cc674f9ade76e731a9873434602a4a9057f6d84e22"
+}

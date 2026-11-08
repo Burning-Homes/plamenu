@@ -179,7 +179,7 @@ videos-live-latency = Задержка воспроизведения
 videos-live-latency-low = Малая задержка
 videos-live-latency-balanced = Сбалансированная
 videos-live-latency-resilient = Плавнее при нестабильном соединении
-videos-live-playback-hint = Зрители могут перемотать эфир назад и вернуться к прямому эфиру. Короткие сегменты уменьшают задержку, но увеличивают число запросов; интервал ключевых кадров внешнего кодировщика может ограничить фактическую длительность сегмента. Настройки можно менять до подключения кодировщика.
+videos-live-playback-hint = Выберите глубину перемотки и задержку трансляции.
 videos-live-playback-settings = Настройки воспроизведения
 videos-live-save-playback = Сохранить настройки воспроизведения
 videos-live-planned-start = Планируемое начало (необязательно)
@@ -2363,7 +2363,7 @@ studio-accessibility = Описания и субтитры
 
 studio-upload-limit = Максимальный размер файла:
 
-studio-live-intro = Настройте трансляцию, затем начните эфир с камеры, экрана или через кодировщик.
+studio-live-intro = Страница трансляции будет опубликована при создании. Запустите камеру или энкодер, когда будете готовы.
 
 studio-live-details = Сведения о трансляции
 
@@ -2400,6 +2400,7 @@ video-player-mute = Выключить звук
 video-player-unmute = Включить звук
 video-player-volume = Громкость
 video-player-off = Выключены
+video-player-theater = Режим кинотеатра
 video-player-fullscreen = На весь экран
 video-player-settings = Настройки воспроизведения
 video-player-speed = Скорость воспроизведения
@@ -3568,3 +3569,55 @@ music-playlist-manage = Управление плейлистом или биб�
 
 audio-player-live = Прямой эфир
 audio-player-loading = Загрузка аудио…
+
+studio-recording = Запись
+
+studio-record-on = Сохранить запись
+
+studio-record-off = Только прямой эфир
+
+studio-quality = Качество трансляции
+
+studio-quality-auto = Настройки энкодера
+
+studio-watching = Сейчас смотрят
+studio-plays = Просмотры
+
+studio-chat = Чат трансляции
+studio-open-chat = Открыть чат в новой вкладке
+studio-chat-on = Включён
+studio-chat-off = Выключен
+studio-chat-disable = Выключить чат
+studio-chat-enable = Включить чат
+
+studio-announcement = Анонс
+studio-announce-now = Опубликовать запись сейчас
+studio-announce-start = Опубликовать при начале эфира
+studio-announce-never = Только ссылка для просмотра
+studio-watch-page = Страница трансляции
+
+studio-allow-clips = Разрешить зрителям с аккаунтом сохранять 30-секундные клипы
+studio-clips = Клипы
+studio-clip = Клип
+studio-delete-clip = Удалить клип
+studio-create-clip = Сохранить последние 30 секунд
+
+studio-health = Состояние трансляции
+studio-signal = Видеосигнал
+studio-viewers = Зрители
+studio-uptime = Время в эфире
+studio-bitrate = Битрейт видео
+studio-signal-good = Видео поступает
+studio-signal-stalled = Задержка видео
+studio-signal-starting = Ожидание видео
+studio-health-unavailable = Соединение недоступно
+
+studio-renditions = Дополнительные варианты качества
+
+studio-monitor = Просмотр исходящей трансляции
+studio-save-details = Сохранить сведения
+studio-details-saved = Сведения о трансляции сохранены.
+studio-post-published = Запись опубликована
+studio-post-pending = Запись будет опубликована в начале эфира
+
+studio-preview-quality = Качество предпросмотра

@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM live_chat_messages WHERE id IN (SELECT id FROM live_chat_messages WHERE media_id=$1 ORDER BY id DESC OFFSET 200)\n        OR created_at < now()-interval '7 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d90cdd3f6b9b1cce354dd6498c54628f153f3f6302577fdca5a990587058927e"
+}

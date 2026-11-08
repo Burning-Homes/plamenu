@@ -45,6 +45,16 @@ pub async fn save(
     policy: db::Policy,
     may_edit_published: bool,
 ) -> Result<(), ApiError> {
+    save_with_chat(state, owner, policy, may_edit_published, None).await
+}
+
+pub(crate) async fn save_with_chat(
+    state: &AppState,
+    owner: i64,
+    policy: db::Policy,
+    may_edit_published: bool,
+    chat: Option<bool>,
+) -> Result<(), ApiError> {
     let mut tx = state
         .pool
         .begin()
@@ -86,7 +96,11 @@ pub async fn save(
         .await?
         .remove(&policy.media_id)
         .unwrap_or(db::Policy::default_for(policy.media_id));
-    if before == policy {
+    let mut chat_changed = false;
+    if let Some(enabled) = chat {
+        chat_changed = set_room(&mut tx, policy.media_id, enabled).await?;
+    }
+    if before == policy && !chat_changed {
         return Ok(());
     }
     db::upsert(&mut *tx, policy).await?;
@@ -122,6 +136,46 @@ pub fn enrich(object: &mut Value, policy: db::Policy) {
     object["downloadEnabled"] = json!(policy.download_enabled && object["isLiveBroadcast"] != true);
     object[format!("{}mirrorAllowed", plamenu_ap::PLAMENU_NS)] =
         json!(policy.mirror_allowed && object["isLiveBroadcast"] != true);
+}
+
+/// Caller holds the publication or draft authority lock.
+pub(crate) async fn set_room(
+    tx: &mut sqlx::PgConnection,
+    media: i64,
+    enabled: bool,
+) -> Result<bool, ApiError> {
+    if let Some(previous) = sqlx::query_scalar!(
+        "SELECT chat_enabled FROM native_live_broadcasts WHERE media_id=$1 FOR UPDATE",
+        media
+    )
+    .fetch_optional(&mut *tx)
+    .await?
+    {
+        if previous == enabled {
+            return Ok(false);
+        }
+        sqlx::query!(
+            "UPDATE native_live_broadcasts SET chat_enabled=$2 WHERE media_id=$1",
+            media,
+            enabled
+        )
+        .execute(tx)
+        .await?;
+        return Ok(true);
+    }
+    let result = if enabled {
+        sqlx::query!(
+            "INSERT INTO video_chat_rooms(media_id) VALUES($1) ON CONFLICT DO NOTHING",
+            media
+        )
+        .execute(tx)
+        .await?
+    } else {
+        sqlx::query!("DELETE FROM video_chat_rooms WHERE media_id=$1", media)
+            .execute(tx)
+            .await?
+    };
+    Ok(result.rows_affected() == 1)
 }
 
 #[cfg(test)]

@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT live_chat_message(recent::live_chat_messages) AS \"message!\" FROM (SELECT * FROM live_chat_messages\n        WHERE media_id=$1 AND created_at>now()-interval '7 days' ORDER BY id DESC LIMIT 200) recent ORDER BY id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "message!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "d80aca67cb6c3be060fbcaa65ce2768f1c8979339420a3575f778c78c8fadbcb"
+}

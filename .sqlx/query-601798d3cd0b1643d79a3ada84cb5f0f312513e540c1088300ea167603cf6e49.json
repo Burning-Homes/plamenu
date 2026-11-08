@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE live_watch_links SET announced=true WHERE media_id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "601798d3cd0b1643d79a3ada84cb5f0f312513e540c1088300ea167603cf6e49"
+}

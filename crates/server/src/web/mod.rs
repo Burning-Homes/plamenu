@@ -15,6 +15,7 @@ mod applications;
 mod assets;
 mod caption_transcripts;
 mod channel_requests;
+pub(crate) mod chat;
 mod cleanup;
 pub(crate) mod clock;
 mod collapse;
@@ -38,6 +39,7 @@ pub(crate) mod layout;
 mod lists;
 mod live;
 mod live_calendar;
+mod live_clips;
 mod mentions;
 mod meta;
 mod migration;
@@ -147,6 +149,7 @@ pub(crate) fn badge_color(color: &str) -> Option<&str> {
 #[allow(clippy::too_many_lines)]
 pub fn router() -> Router<AppState> {
     Router::new()
+        .merge(chat::router())
         .route(
             "/videos/{media_id}/transcript/{language}",
             get(caption_transcripts::show),
@@ -800,6 +803,19 @@ pub fn router() -> Router<AppState> {
         )
         .route("/videos/live/new", get(live::new_page))
         .route("/web/videos/live", post(live::create))
+        .route("/web/videos/live/{id}/clips", post(live_clips::create))
+        .route(
+            "/web/videos/live/{id}/clips/{clip}/delete",
+            post(live_clips::delete),
+        )
+        .route("/watch/{uuid}", get(live::watch))
+        .route(
+            "/web/videos/{id}/playback",
+            get(live::playback_state).post(live::playback_ping),
+        )
+        .route("/web/videos/live/{id}/details", post(live::update_details))
+        .route("/videos/live/{id}/health", get(live::health))
+        .route("/web/videos/live/{id}/chat", post(live::toggle_chat))
         .route("/videos/live/{id}", get(live::manage))
         .route("/videos/live/{id}/rewind", get(live::rewind_page))
         .route(

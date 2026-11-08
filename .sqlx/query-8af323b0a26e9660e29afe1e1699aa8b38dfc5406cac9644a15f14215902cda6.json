@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO live_chat_profiles(subject_key,origin,software,emoji_codes,emoji_urls)\n        VALUES($1,$2,$3,'{}','{}') ON CONFLICT(subject_key) DO UPDATE SET refreshed_at=now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8af323b0a26e9660e29afe1e1699aa8b38dfc5406cac9644a15f14215902cda6"
+}

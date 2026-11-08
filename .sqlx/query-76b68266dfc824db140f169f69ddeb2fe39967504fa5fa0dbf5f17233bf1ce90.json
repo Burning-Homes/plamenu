@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce(m.live_state,'video') AS \"state!\"\n        FROM media_attachments m JOIN statuses s ON s.id=m.status_id\n        WHERE m.id=$1 AND s.deleted_at IS NULL AND (s.visibility IN ('public','unlisted')\n        OR EXISTS(SELECT 1 FROM public_native_videos p WHERE p.media_id=m.id))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "state!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "76b68266dfc824db140f169f69ddeb2fe39967504fa5fa0dbf5f17233bf1ce90"
+}

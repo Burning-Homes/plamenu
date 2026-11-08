@@ -603,7 +603,11 @@ impl RequestClass {
 }
 
 fn classify(method: &Method, path: &str, query: Option<&str>) -> RequestClass {
-    let api = path.starts_with("/api/") || path.starts_with("/rest/");
+    let api = path.starts_with("/api/")
+        || path.starts_with("/rest/")
+        || path.starts_with("/chat/api/")
+        || path.starts_with("/chat/oauth/")
+        || (path.starts_with("/web/videos/") && path.ends_with("/playback"));
     let post = method == Method::POST;
     RequestClass {
         api,

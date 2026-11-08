@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO live_chat_logins(token_hash,subject_key,display_name,actor_url,avatar_url,expires_at) VALUES($1,$2,$3,$4,$5,now()+interval '30 days')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e525472d8eb97fab58fb466760af0ad77ec2f17722310ea13dce52e8aaf68635"
+}

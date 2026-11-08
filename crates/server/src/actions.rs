@@ -1991,6 +1991,36 @@ async fn post_status_transaction(
         }
     }
 
+    if video_channel_id.is_some()
+        && (resolved_media[0].live_state.is_some() || replay_session_id.is_some())
+    {
+        let media = resolved_media[0].id;
+        if let Some(session) = replay_session_id {
+            sqlx::query!("INSERT INTO live_watch_links(media_id,timing,audience)
+                SELECT $1,'never',w.audience FROM live_watch_links w JOIN native_live_sessions ls USING(media_id)
+                WHERE ls.session_id=$2 AND NOT w.announced ON CONFLICT DO NOTHING",media,session).execute(&mut *conn).await?;
+        }
+        if sqlx::query_scalar!(
+            "SELECT 1 FROM live_watch_links WHERE media_id=$1 AND NOT announced",
+            media
+        )
+        .fetch_optional(&mut *conn)
+        .await?
+        .is_some()
+        {
+            sqlx::query!(
+                "UPDATE statuses SET visibility='direct' WHERE id=$1",
+                stored.id
+            )
+            .execute(&mut *conn)
+            .await?;
+            let mut stored = stored;
+            stored.visibility = "direct".into();
+            tx.commit().await?;
+            return Ok((stored, 0));
+        }
+    }
+
     // Conversation first, so a reply into a muted thread won't notify. A local
     // status carries no remote context IRIs — a fresh root becomes locally
     // owned, a reply inherits its parent's conversation.
@@ -2343,7 +2373,7 @@ pub(crate) async fn new_status_follower_ids(
 /// the whole outbox commits atomically with the status and its child rows — a
 /// crash can never leave a post that was delivered to only part of its audience
 /// (or committed with no deliveries at all, so a client retry duplicates it).
-async fn deliver_create_tx(
+pub(crate) async fn deliver_create_tx(
     state: &AppState,
     conn: &mut plamenu_db::PgConnection,
     author: &Account,
@@ -3041,6 +3071,20 @@ async fn edit_status_transaction(
     )
     .await?
     .ok_or(ApiError::NotFound)?;
+    if updated.visibility == "direct"
+        && updated.object_type.as_deref() == Some("Video")
+        && sqlx::query_scalar!(
+            "SELECT 1 FROM live_watch_links w JOIN video_publications p USING(media_id)
+            WHERE p.status_id=$1 AND NOT w.announced",
+            updated.id
+        )
+        .fetch_optional(&mut *tx)
+        .await?
+        .is_some()
+    {
+        tx.commit().await?;
+        return Ok(updated);
+    }
     if refresh_invitation {
         sqlx::query("DELETE FROM webxdc_invitations WHERE status_id=$1")
             .bind(stored.id)
@@ -3244,6 +3288,17 @@ pub(crate) async fn federate_note_update_conn(
         return Ok(());
     }
     if updated.object_type.as_deref() == Some("Video") {
+        if sqlx::query_scalar!(
+            "SELECT 1 FROM live_watch_links w JOIN video_publications p USING(media_id)
+            WHERE p.status_id=$1 AND NOT w.announced",
+            updated.id
+        )
+        .fetch_optional(&mut *conn)
+        .await?
+        .is_some()
+        {
+            return Ok(());
+        }
         mention_inboxes.extend(crate::video::follower_inboxes(conn, updated.id).await?);
     }
     if updated.object_type.as_deref() == Some("Audio") {

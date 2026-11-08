@@ -517,3 +517,75 @@ async fn html_creation_and_live_controls_respect_csrf_scopes_and_preserve_invali
     server.abort();
     let _ = server.await;
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn watch_link_and_chat_work_before_publication_without_creating_a_public_post(pool: PgPool) {
+    let owner = common::create_local_account(&pool, "alice", "Alice").await;
+    let state = common::test_state_with(pool.clone(), common::StubFederation::with_actors([]));
+    let channel = plamenu::video::create_channel(&state, &owner, "films", "Films")
+        .await
+        .unwrap();
+    let router = plamenu::build_router(state.clone());
+    for timing in ["never", "start"] {
+        let created = plamenu::native_live::create_with_options(
+            &state,
+            &owner,
+            channel.id,
+            "Live link",
+            "Waiting",
+            None,
+            "public",
+            false,
+            options(),
+            &[],
+            &Input::default(),
+            native_live::StudioOptions::default(),
+            timing,
+        )
+        .await
+        .unwrap();
+        assert_eq!(created.status.visibility, "direct");
+        let publication = plamenu_db::video::publications(&pool, &[created.status.id])
+            .await
+            .unwrap()
+            .pop()
+            .unwrap();
+        let watch = router
+            .clone()
+            .oneshot(
+                Request::get(format!("/watch/{}", publication.uuid))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(watch.status(), StatusCode::OK);
+        assert!(
+            text(watch)
+                .await
+                .contains(&format!("/chat/{}", publication.uuid))
+        );
+        let status = router
+            .clone()
+            .oneshot(
+                Request::get(format!("/api/v1/statuses/{}", created.status.id))
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(status.status(), StatusCode::NOT_FOUND);
+        plamenu::native_live::federate_state(&state, created.status.id)
+            .await
+            .unwrap();
+        assert!(
+            !sqlx::query_scalar::<_, bool>(
+                "SELECT announced FROM live_watch_links WHERE media_id=$1"
+            )
+            .bind(publication.media_id)
+            .fetch_one(&pool)
+            .await
+            .unwrap()
+        );
+    }
+}

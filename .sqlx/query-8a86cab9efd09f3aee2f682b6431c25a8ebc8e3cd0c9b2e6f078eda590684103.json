@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO live_chat_access(channel_id,subject_key,display_name,moderator) VALUES($1,$2,$3,$4)\n                ON CONFLICT(channel_id,subject_key) DO UPDATE SET moderator=excluded.moderator",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "8a86cab9efd09f3aee2f682b6431c25a8ebc8e3cd0c9b2e6f078eda590684103"
+}

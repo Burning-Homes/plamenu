@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { expect, test } from '../fixtures.mjs';
 
-const stylesheet = readFileSync(new URL('../../crates/server/src/web/assets/app.css', import.meta.url), 'utf8');
+import { stylesheet } from '../stylesheet.mjs';
 const script = readFileSync(new URL('../../crates/server/src/web/assets/app.js', import.meta.url), 'utf8');
 const origin = 'https://plamenu-lightbox.test';
 const image = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="400" height="200" fill="#789"/></svg>';

@@ -27,85 +27,93 @@ impl MirroredDiskStore {
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error),
         };
-        let playlist_file = super::checkpoint_playlist_file(&source)
-            .ok_or_else(|| invalid("invalid checkpoint playlist ownership"))?;
-        let meta = tokio::fs::symlink_metadata(source.join(playlist_file)).await?;
-        if !meta
-            .modified()?
-            .elapsed()
-            .is_ok_and(|age| age <= Duration::from_secs(30))
-        {
-            return Ok(None);
-        }
-        let segments = if playlist_file == "index.m3u8" {
-            parse_window(&read_playlist(&source).await?)?
-        } else {
-            let file = tokio::fs::File::open(source.join(playlist_file)).await?;
-            let mut bytes = Vec::new();
-            file.take(256 * 1024 + 1).read_to_end(&mut bytes).await?;
-            if bytes.len() > 256 * 1024 {
-                return Err(invalid("checkpoint playlist too large"));
-            }
-            parse_window(&bytes)?
-        };
-        let selected = select_slice(&segments, slice);
-        if selected.is_empty() {
-            return Ok(None);
-        }
-        let mut inputs = Vec::with_capacity(selected.len());
-        let mut bytes = 0_u64;
-        for (name, duration) in selected {
-            let path = Self::key_path(&source, &name)?;
-            let meta = tokio::fs::symlink_metadata(&path).await?;
-            if !meta.is_file() || meta.file_type().is_symlink() || meta.len() == 0 {
-                return Err(invalid("invalid rewind segment"));
-            }
-            bytes = bytes
-                .checked_add(meta.len())
-                .ok_or_else(|| invalid("rewind input overflow"))?;
-            if bytes > MAX_INPUT_BYTES {
-                return Err(invalid("rewind input exceeds bounded snapshot"));
-            }
-            inputs.push((name, duration, path));
-        }
-        let directory = tempfile::Builder::new()
-            .prefix(".plamenu-rewind-")
-            .tempdir_in(&source)?;
-        // No awaits between linking and guard ownership: cancellation cannot
-        // leave a detached blocking link writer inside a deleted directory.
-        for (name, _, path) in &inputs {
-            let pinned = directory.path().join(name);
-            std::fs::hard_link(path, &pinned)?;
-            let meta = std::fs::symlink_metadata(&pinned)?;
-            if !meta.is_file() || meta.file_type().is_symlink() {
-                return Err(invalid("pinned rewind segment is not regular"));
-            }
-        }
-        let maximum = inputs
-            .iter()
-            .map(|(_, duration, _)| *duration)
-            .fold(1.0_f64, f64::max)
-            .ceil();
-        let mut manifest = format!(
-            "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:{maximum}\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-MEDIA-SEQUENCE:0\n"
-        );
-        for (name, duration, _) in inputs {
-            writeln!(manifest, "#EXTINF:{duration},\n{name}").expect("String write");
-        }
-        manifest.push_str("#EXT-X-ENDLIST\n");
-        let playlist = directory.path().join("index.m3u8");
-        let mut options = tokio::fs::OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        options.mode(0o600);
-        let mut file = options.open(&playlist).await?;
-        file.write_all(manifest.as_bytes()).await?;
-        drop(file);
-        Ok(Some(LiveRewindSource {
-            playlist,
-            directory,
-        }))
+        pin_window(&source, slice, CLIP_SECONDS).await
     }
+}
+
+pub(crate) async fn pin_window(
+    source: &std::path::Path,
+    slice: i32,
+    seconds: f64,
+) -> io::Result<Option<LiveRewindSource>> {
+    let playlist_file = super::checkpoint_playlist_file(source)
+        .ok_or_else(|| invalid("invalid checkpoint playlist ownership"))?;
+    let meta = tokio::fs::symlink_metadata(source.join(playlist_file)).await?;
+    if !meta
+        .modified()?
+        .elapsed()
+        .is_ok_and(|age| age <= Duration::from_secs(30))
+    {
+        return Ok(None);
+    }
+    let segments = if playlist_file == "index.m3u8" {
+        parse_window(&read_playlist(source).await?)?
+    } else {
+        let file = tokio::fs::File::open(source.join(playlist_file)).await?;
+        let mut bytes = Vec::new();
+        file.take(256 * 1024 + 1).read_to_end(&mut bytes).await?;
+        if bytes.len() > 256 * 1024 {
+            return Err(invalid("checkpoint playlist too large"));
+        }
+        parse_window(&bytes)?
+    };
+    let selected = select_slice(&segments, slice, seconds);
+    if selected.is_empty() {
+        return Ok(None);
+    }
+    let mut inputs = Vec::with_capacity(selected.len());
+    let mut bytes = 0_u64;
+    for (name, duration) in selected {
+        let path = MirroredDiskStore::key_path(source, &name)?;
+        let meta = tokio::fs::symlink_metadata(&path).await?;
+        if !meta.is_file() || meta.file_type().is_symlink() || meta.len() == 0 {
+            return Err(invalid("invalid rewind segment"));
+        }
+        bytes = bytes
+            .checked_add(meta.len())
+            .ok_or_else(|| invalid("rewind input overflow"))?;
+        if bytes > MAX_INPUT_BYTES {
+            return Err(invalid("rewind input exceeds bounded snapshot"));
+        }
+        inputs.push((name, duration, path));
+    }
+    let directory = tempfile::Builder::new()
+        .prefix(".plamenu-rewind-")
+        .tempdir_in(source)?;
+    // No awaits between linking and guard ownership: cancellation cannot
+    // leave a detached blocking link writer inside a deleted directory.
+    for (name, _, path) in &inputs {
+        let pinned = directory.path().join(name);
+        std::fs::hard_link(path, &pinned)?;
+        let meta = std::fs::symlink_metadata(&pinned)?;
+        if !meta.is_file() || meta.file_type().is_symlink() {
+            return Err(invalid("pinned rewind segment is not regular"));
+        }
+    }
+    let maximum = inputs
+        .iter()
+        .map(|(_, duration, _)| *duration)
+        .fold(1.0_f64, f64::max)
+        .ceil();
+    let mut manifest = format!(
+        "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-TARGETDURATION:{maximum}\n#EXT-X-PLAYLIST-TYPE:VOD\n#EXT-X-MEDIA-SEQUENCE:0\n"
+    );
+    for (name, duration, _) in inputs {
+        writeln!(manifest, "#EXTINF:{duration},\n{name}").expect("String write");
+    }
+    manifest.push_str("#EXT-X-ENDLIST\n");
+    let playlist = directory.path().join("index.m3u8");
+    let mut options = tokio::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    options.mode(0o600);
+    let mut file = options.open(&playlist).await?;
+    file.write_all(manifest.as_bytes()).await?;
+    file.flush().await?;
+    Ok(Some(LiveRewindSource {
+        playlist,
+        directory,
+    }))
 }
 
 fn parse_window(bytes: &[u8]) -> io::Result<Vec<(String, f64)>> {
@@ -152,13 +160,13 @@ fn parse_window(bytes: &[u8]) -> io::Result<Vec<(String, f64)>> {
     Ok(entries)
 }
 
-fn select_slice(entries: &[(String, f64)], slice: i32) -> Vec<(String, f64)> {
+fn select_slice(entries: &[(String, f64)], slice: i32, seconds: f64) -> Vec<(String, f64)> {
     let total: f64 = entries.iter().map(|(_, duration)| *duration).sum();
-    let end = total - f64::from(slice) * CLIP_SECONDS;
+    let end = total - f64::from(slice) * seconds;
     if end <= 0.0 {
         return Vec::new();
     }
-    let start = (end - CLIP_SECONDS).max(0.0);
+    let start = (end - seconds).max(0.0);
     let mut at = 0.0;
     entries
         .iter()
@@ -178,10 +186,10 @@ mod tests {
         let entries: Vec<_> = (0..900)
             .map(|n| (format!("segment{n:06}.ts"), 2.0))
             .collect();
-        assert_eq!(select_slice(&entries, 0), entries[750..]);
-        assert_eq!(select_slice(&entries, 1), entries[600..750]);
-        assert!(select_slice(&entries, 6).is_empty());
-        assert_eq!(select_slice(&entries[..4], 0), entries[..4]);
+        assert_eq!(select_slice(&entries, 0, CLIP_SECONDS), entries[750..]);
+        assert_eq!(select_slice(&entries, 1, CLIP_SECONDS), entries[600..750]);
+        assert!(select_slice(&entries, 6, CLIP_SECONDS).is_empty());
+        assert_eq!(select_slice(&entries[..4], 0, CLIP_SECONDS), entries[..4]);
     }
     #[test]
     fn window_rejects_paths_bad_duration_duplicates_and_missing_headers() {

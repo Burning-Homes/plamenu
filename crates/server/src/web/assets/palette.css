@@ -1,0 +1,31 @@
+/* Shared by the web shell and standalone chat. */
+@layer app {
+:root {
+  color-scheme: light dark;
+  /* Palette resolves per active colour scheme. */
+  --bg: light-dark(#f4f6f9, #0f1419);
+  --surface: light-dark(#ffffff, #1a1f27);
+  --surface-2: light-dark(#eef1f5, #232a34);
+  --surface-hover: light-dark(#e7ebf1, #2a313c);
+  --border: light-dark(#e0e4ea, #2c333d);
+  /* Functional control boundaries must reach WCAG 1.4.11's 3:1 contrast;
+     `--border` stays deliberately quiet for decorative separators. */
+  --control-border: light-dark(#858f9a, #65717f);
+  --text: light-dark(#15191e, #e9edf2);
+  --text-muted: light-dark(#5c6672, #93a0ad);
+  --accent: light-dark(#3550d6, #7c97f6);
+  --accent-soft: light-dark(#eaeefc, #1f2740);
+  --accent-contrast: light-dark(#ffffff, #15191e);
+  --danger: light-dark(#c93a2b, #ec7064);
+  --danger-soft: color-mix(in srgb, var(--danger) 12%, var(--surface));
+  /* Body-size error text must also reach 4.5:1 on the tinted error panel,
+     not just on a white surface. Keep decoration and text separately themed. */
+  --danger-text: light-dark(#b3261e, #ec7064);
+  /* Solid danger buttons need a different dark-theme colour from danger text:
+     white on the brighter `--danger` is only about 3:1. */
+  --danger-solid: #b3261e;
+  --danger-contrast: #ffffff;
+  --boost: light-dark(#117a4d, #41c98c);
+  --favourite: light-dark(#9b5b12, #f0b45c);
+}
+}

@@ -2586,6 +2586,7 @@ async fn refresh_live_state(
     let Some(item) = stored.into_iter().find(|item| item.live_state.is_some()) else {
         return Ok(false);
     };
+    store_video_presentation(state, existing.id, object).await?;
     let was_live = item.live_state.as_deref() == Some("live");
     let changed = media::update_live(
         &state.pool,
@@ -2869,6 +2870,9 @@ async fn update_remote_note_with_publication(
     // the post text and selected progressive file do not. Refresh on every
     // Update before the no-edit fast path; a changed attachment is re-ingested
     // below and gets the same metadata on its new media row.
+    if !context.is_history() {
+        store_video_presentation(state, existing.id, object).await?;
+    }
     store_remote_hls_peers(state, existing.id, object).await?;
     store_remote_captions(state, existing.id, object).await?;
     store_remote_chapters(state, existing.id, object).await?;
@@ -4112,6 +4116,53 @@ async fn store_remote_attachments(
     Ok(())
 }
 
+fn discussion_url(object: &Value) -> Option<&str> {
+    let uuid = object["uuid"].as_str()?;
+    if !crate::routes::native_live_hls::valid_uuid(uuid) {
+        return None;
+    }
+    let origin = url::Url::parse(object["id"].as_str()?).ok()?.origin();
+    one_or_many(object.get("attachment"))
+        .iter()
+        .find_map(|link| {
+            if link["type"] != "Link"
+                || !one_or_many(link.get("rel"))
+                    .iter()
+                    .any(|rel| *rel == "discussion")
+            {
+                return None;
+            }
+            let href = link["href"].as_str()?;
+            let url = url::Url::parse(href).ok()?;
+            (href.len() <= 2048
+                && url.scheme() == "https"
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.origin() == origin
+                && url.query().is_none()
+                && url.fragment().is_none()
+                && url.path().ends_with(&format!("/chat/{uuid}")))
+            .then_some(href)
+        })
+}
+
+async fn store_video_presentation(
+    state: &AppState,
+    id: i64,
+    object: &Value,
+) -> Result<(), ApiError> {
+    if object_type_in(object, &["Video"]) {
+        plamenu_db::video_audience::store_remote(
+            &state.pool,
+            id,
+            discussion_url(object),
+            object["views"].as_i64().filter(|count| *count >= 0),
+        )
+        .await?;
+    }
+    Ok(())
+}
+
 async fn store_remote_media_sidecars(
     state: &AppState,
     status_id: i64,
@@ -4119,6 +4170,7 @@ async fn store_remote_media_sidecars(
     is_live: bool,
     is_hls: bool,
 ) -> Result<(), ApiError> {
+    store_video_presentation(state, status_id, object).await?;
     store_remote_captions(state, status_id, object).await?;
     store_remote_video_alternatives(state, status_id, object).await?;
     if object_type_in(object, &["Video"]) {
@@ -4441,6 +4493,29 @@ async fn store_inline_media_attachments(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn xxiv_discussion_matches_the_signed_video_origin_and_uuid() {
+        let uuid = "0e43f3fd-1181-4f18-9bc1-566bd1c52cab";
+        let mut video = serde_json::json!({"uuid":uuid,"id":"https://video.test/w/1","attachment":[{"type":"Link","rel":["discussion"]}]});
+        for prefix in [
+            "https://video.test/chat/",
+            "https://video.test/plugins/xxivchat/router/chat/",
+            "https://video.test/service/chat/",
+        ] {
+            let href = format!("{prefix}{uuid}");
+            video["attachment"][0]["href"] = serde_json::json!(href);
+            assert_eq!(discussion_url(&video), Some(href.as_str()));
+            for invalid in [
+                format!("{href}?ref=1"),
+                format!("{href}0"),
+                href.replace("video.test", "third.test"),
+            ] {
+                video["attachment"][0]["href"] = serde_json::json!(invalid);
+                assert_eq!(discussion_url(&video), None);
+            }
+        }
+    }
 
     #[tokio::test]
     async fn object_write_lock_capacity_is_retryable_and_cancelled_waiters_do_not_split_a_key() {

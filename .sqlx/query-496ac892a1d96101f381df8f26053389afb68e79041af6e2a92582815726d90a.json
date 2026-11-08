@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT 1 FROM live_watch_links w JOIN video_publications p USING(media_id)\n            WHERE p.status_id=$1 AND NOT w.announced",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "?column?",
+        "type_info": "Int4",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "496ac892a1d96101f381df8f26053389afb68e79041af6e2a92582815726d90a"
+}

@@ -123,6 +123,7 @@ pub mod tz;
 pub mod user;
 pub mod username_block;
 pub mod video;
+pub mod video_audience;
 pub mod video_captions;
 pub mod video_channel_access;
 pub mod video_chapters;

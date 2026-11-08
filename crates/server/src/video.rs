@@ -523,6 +523,9 @@ pub fn enrich_object(
                 "type": "Infohash",
                 "name": plamenu_db::native_video_hls::p2p_infohash(&publication.uuid, 0),
             }));
+            for height in plamenu_db::native_live::rendition_heights(publication.rendition_mask) {
+                tags.push(json!({"type":"Infohash","name":plamenu_db::native_video_hls::p2p_infohash(&publication.uuid,height)}));
+            }
             tags.push(json!({
                 "type": "Link", "name": "sha256", "mediaType": "application/json",
                 "href": format!("https://{domain}/media/hls/{}/sha256.json", media.id),
@@ -565,7 +568,7 @@ pub fn enrich_object(
         .cloned()
         .filter(|v| !v.is_null())
         .unwrap_or(published);
-    note["views"] = json!(0);
+    note["views"] = json!(publication.plays);
     note["state"] = json!(match media.live_state.as_deref() {
         Some("waiting" | "interrupted") => 4,
         Some("ended") => 5,
@@ -584,6 +587,15 @@ pub fn enrich_object(
             .iter().map(|at| json!({"startDate": at.format(&time::format_description::well_known::Rfc3339).unwrap_or_default()}))
             .collect::<Vec<_>>());
         note["attachment"] = json!([]);
+    }
+    if publication.chat_enabled {
+        let link = json!({"type":"Link", "name":"Live chat", "rel":"discussion",
+            "href":format!("https://{domain}/chat/{}", publication.uuid)});
+        if let Some(attachments) = note["attachment"].as_array_mut() {
+            attachments.push(link);
+        } else {
+            note["attachment"] = json!([link]);
+        }
     }
     note["commentsPolicy"] = json!(1);
     note["downloadEnabled"] = json!(!live);

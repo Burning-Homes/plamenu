@@ -13,7 +13,10 @@ use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use maud::{Markup, html};
 
-const APP_CSS: &str = include_str!("assets/app.css");
+const APP_CSS: &str = concat!(
+    include_str!("assets/palette.css"),
+    include_str!("assets/app.css")
+);
 const APP_JS: &str = include_str!("assets/app.js");
 /// ALTCHA widget v3.2.3, pinned and vendored from the official npm package.
 /// Kept separate because only the sign-up page needs its Web Component and

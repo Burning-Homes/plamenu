@@ -1,0 +1,76 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT save_replay, output_height, chat_enabled, clips_enabled, rendition_mask FROM native_live_broadcasts WHERE media_id=$1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "save_replay",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "native_live_broadcasts",
+            "name": "save_replay"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "output_height",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "native_live_broadcasts",
+            "name": "output_height"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "chat_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "native_live_broadcasts",
+            "name": "chat_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "clips_enabled",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "native_live_broadcasts",
+            "name": "clips_enabled"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "rendition_mask",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "native_live_broadcasts",
+            "name": "rendition_mask"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "350adb11946e6984e074c75ffcf3e8b8ead764a8c91a935e885759345b0838dd"
+}

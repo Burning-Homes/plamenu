@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT EXISTS (SELECT 1 FROM native_live_sessions ls\n         JOIN native_live_broadcasts b ON b.media_id = ls.media_id\n         JOIN public_native_videos v ON v.media_id = b.media_id AND v.status_id = b.status_id\n         JOIN media_attachments m ON m.id = b.media_id AND m.live_state = 'live'\n         WHERE (ls.p2p_infohash = $1 OR ls.rendition_hashes @> ARRAY[$1]) AND ls.ended_at IS NULL AND b.state = 'live'\n           AND b.latency_mode <> 3)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "exists",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "68aef3712b8051ea58ef6467a033c01b59670f3d6b460408df7a25e800474a63"
+}

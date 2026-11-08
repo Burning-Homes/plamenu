@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO video_audience(media_id,plays) VALUES($1,1) ON CONFLICT(media_id) DO UPDATE SET plays=video_audience.plays+1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e6f767388abfd8d75f392f4a998026807adcd7aafa451f92bfc2d20c87b1bfc7"
+}

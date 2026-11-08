@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM live_clips WHERE NOT ready AND created_at<now()-interval '10 minutes'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "ffe668e85a5a895f70202121876f805a7a0653c65dfc7221104793ed1834c5bd"
+}

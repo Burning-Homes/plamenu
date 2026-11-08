@@ -1,6 +1,6 @@
 //! Native RTMP ingest. A publish key authorizes exactly one fileless Video;
 //! media is remuxed once into a bounded sliding HLS window, never per viewer.
-//! Every session tees the same encoded packets into a replay MP4.
+//! Recorded sessions tee the same encoded packets into a replay MP4.
 mod outputs;
 
 use std::collections::{HashMap, HashSet};
@@ -432,17 +432,34 @@ async fn pump(
         2 => 4,
         _ => 2,
     };
+    // A missing policy must never turn a recording back on.
+    let studio = match plamenu_db::native_live::studio_options(&state.pool, session.media_id).await
+    {
+        Ok(options) => options,
+        Err(error) => {
+            tracing::error!(%error, media = session.media_id, "cannot load stream settings");
+            let _ =
+                plamenu_db::native_live::finish(&state.pool, &session, FinishReason::Interrupted)
+                    .await;
+            return;
+        }
+    };
     let list_size = if session.playback.dvr_window_seconds == 0 {
-        6
+        if studio.clips_enabled {
+            (30 / segment_seconds + 1).max(6)
+        } else {
+            6
+        }
     } else {
         session.playback.dvr_window_seconds / segment_seconds
     };
+    let reencode = matches!(format, InputFormat::BrowserWebm) || studio.output_height > 0;
     let replica = state
         .media
         .live_replica_writer(
             session.media_id,
             session.session_id.clone(),
-            matches!(format, InputFormat::BrowserWebm),
+            reencode || studio.rendition_mask != 0,
         )
         .await;
     let mut replica = match replica {
@@ -458,6 +475,7 @@ async fn pump(
         format,
         segment_seconds,
         list_size,
+        studio,
         replica.as_ref().map(|target| &target.directory_handle),
     )
     .and_then(|mut command| {
@@ -519,7 +537,7 @@ async fn pump(
                         }
                     };
                     let Some(tag) = next else { break };
-                    if !matches!(format, InputFormat::BrowserWebm)
+                    if !reencode
                         && let Some(target) = &replica
                         && let Err(error) = target
                             .bandwidth
@@ -605,14 +623,16 @@ async fn pump(
             false
         }
     };
-    let saveable = closed
+    let saveable = studio.save_replay
+        && closed
         && tokio::fs::metadata(&replay)
             .await
             .is_ok_and(|metadata| metadata.len() > 0);
     // A failed metadata read is not evidence that there are no fragments.
     // Retain the closed generation for recovery rather than deleting it after
     // both disks temporarily disappear and later come back inside the drain.
-    let mut preserve_recording = closed && tokio::fs::metadata(&replay).await.is_err();
+    let mut preserve_recording =
+        studio.save_replay && closed && tokio::fs::metadata(&replay).await.is_err();
     if closed
         && session.permanent
         && let Err(error) = crate::native_live::federate_state(&state, session.status_id).await
@@ -1033,9 +1053,20 @@ pub fn spawn_reconnect_expiry(state: AppState) -> tokio::task::JoinHandle<()> {
     tokio::spawn(async move {
         let mut ticker = tokio::time::interval(std::time::Duration::from_secs(5));
         ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut retention = tokio::time::interval(std::time::Duration::from_secs(60));
+        retention.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
                 () = state.shutdown.cancelled() => break,
+                _=retention.tick()=>{
+                    if let Err(error)=plamenu_db::video_audience::expire(&state.pool).await{
+                        tracing::warn!(%error,"cannot expire playback and chat sessions");
+                    }
+                    if let Err(error)=crate::video_views::flush_play_totals(&state).await {
+                        tracing::warn!(%error,"cannot load pending video play totals");
+                    }
+                    continue;
+                }
                 _ = ticker.tick() => {}
             }
             match plamenu_db::native_live::expire_interruptions(&state.pool).await {

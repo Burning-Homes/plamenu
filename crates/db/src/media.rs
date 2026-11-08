@@ -175,6 +175,9 @@ pub async fn public_file_allowed(pool: &PgPool, file_name: &str) -> Result<bool,
         SELECT ($1 NOT LIKE '%.draft.%' AND $1 NOT LIKE '%.livereplay.%' OR EXISTS (
             SELECT 1 FROM candidates m
             JOIN public_native_videos v ON v.media_id = m.id
+        )) AND ($1 NOT LIKE '%.liveclip.mp4' OR EXISTS (
+            SELECT 1 FROM live_clips l JOIN public_native_videos p USING(media_id)
+            WHERE l.file_name=$1 AND l.ready
         )) AND ($1 !~ '^(hls|prog)[0-9a-f]{16}(\.[0-9a-f]{32})?\.mp4$' OR EXISTS (SELECT 1 FROM candidates))
         AND NOT EXISTS (SELECT 1 FROM media_cleanup_jobs WHERE file_name = $1)
         AND NOT EXISTS (
@@ -200,7 +203,7 @@ pub async fn public_file_allowed(pool: &PgPool, file_name: &str) -> Result<bool,
               OR (v.media_id IS NOT NULL AND NOT EXISTS (
                   SELECT 1 FROM public_native_videos p WHERE p.media_id = m.id))
               OR (s.object_type = 'Video' AND (s.deleted_at IS NOT NULL
-                  OR s.visibility NOT IN ('public', 'unlisted')))
+                  OR (s.visibility NOT IN ('public', 'unlisted') AND v.media_id IS NULL)))
               OR (d.media_id IS NOT NULL AND v.media_id IS NULL)
               OR (ls.replay_media_id IS NOT NULL AND v.media_id IS NULL)
         ) AS "allowed!"
@@ -242,7 +245,7 @@ pub async fn public_access_blocked<'e>(
                 OR (v.media_id IS NOT NULL AND NOT EXISTS (
                     SELECT 1 FROM public_native_videos p WHERE p.media_id = m.id))
                 OR (s.object_type = 'Video' AND (s.deleted_at IS NOT NULL
-                    OR s.visibility NOT IN ('public', 'unlisted')))
+                    OR (s.visibility NOT IN ('public', 'unlisted') AND v.media_id IS NULL)))
                 OR (d.media_id IS NOT NULL AND v.media_id IS NULL)
                 OR (ls.replay_media_id IS NOT NULL AND v.media_id IS NULL))
         ) AS "blocked!"

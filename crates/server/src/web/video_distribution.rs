@@ -31,6 +31,8 @@ pub async fn page(
     let result=async{
         user.current.require_scope("read:media")?;
         let (policy,publication)=crate::video_distribution::owned(&state,user.current.account.id,id).await?;
+        let chat=sqlx::query_scalar!(r#"SELECT coalesce((SELECT chat_enabled FROM native_live_broadcasts WHERE media_id=$1),
+            EXISTS(SELECT 1 FROM video_chat_rooms WHERE media_id=$1)) AS "enabled!""#,id).fetch_one(&state.pool).await?;
         let back=publication.map_or_else(||format!("/videos/drafts/{id}/review"),|_|format!("/videos/{id}/manage"));
         let locale=user.locale;
         let body=html!{
@@ -45,6 +47,7 @@ pub async fn page(
                     label.settings-field__choice{input type="checkbox" name="embed_enabled" value="yes" checked[policy.embed_enabled];span{(locale.text("video-sharing-embed"))}}
                     label.settings-field__choice{input type="checkbox" name="mirror_allowed" value="yes" aria-describedby="mirror-permission-hint" checked[policy.mirror_allowed];span{(locale.text("video-sharing-mirror"))}}
                     p.settings-field__hint id="mirror-permission-hint"{(locale.text("video-sharing-mirror-hint"))}
+                    label.settings-field__choice {input type="checkbox" name="chat_enabled" value="yes" checked[chat]; span{(locale.text("studio-chat-enable"))}}
                     button type="submit"{(locale.text("video-sharing-save"))}
                 }
             }
@@ -65,7 +68,7 @@ pub async fn save(
             return Ok(csrf_rejection());
         }
         user.current.require_scope("write:media")?;
-        crate::video_distribution::save(
+        crate::video_distribution::save_with_chat(
             &state,
             user.current.account.id,
             plamenu_db::video_distribution::Policy {
@@ -75,6 +78,7 @@ pub async fn save(
                 mirror_allowed: field(&pairs, "mirror_allowed") == Some("yes"),
             },
             user.current.require_scope("write:statuses").is_ok(),
+            Some(field(&pairs, "chat_enabled") == Some("yes")),
         )
         .await?;
         Ok::<_, ApiError>(redirect_to(&format!("/videos/{id}/sharing?saved=1")))

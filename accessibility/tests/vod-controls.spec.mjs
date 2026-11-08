@@ -1,4 +1,5 @@
 import { test, expect } from '../fixtures.mjs';
+import { stylesheet } from '../stylesheet.mjs';
 import AxeBuilder from '@axe-core/playwright';
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, mkdtempSync, rmSync } from 'node:fs';
@@ -36,8 +37,8 @@ async function fixture(page, options = {}) {
   // Exercise the current bundle rather than whichever build the fixture
   // server happens to be running.
   for (const [name, contentType] of [['app.js','text/javascript'], ['app.css','text/css']]) {
-    await page.route(`**/assets/${name}*`, route => route.fulfill({contentType,
-      body:readFileSync(new URL(`../../crates/server/src/web/assets/${name}`,import.meta.url))}));
+    const body = name === 'app.css' ? stylesheet : readFileSync(new URL(`../../crates/server/src/web/assets/${name}`, import.meta.url));
+    await page.route(`**/assets/${name}*`, route => route.fulfill({ contentType, body }));
   }
   if (options.externalCaptions) await page.route('**/controls-captions/*.vtt', route => {
     const language=new URL(route.request().url()).pathname.split('/').pop().slice(0,2);

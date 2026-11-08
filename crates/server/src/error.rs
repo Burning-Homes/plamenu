@@ -53,6 +53,12 @@ pub enum ApiError {
     Internal(#[source] Box<dyn std::error::Error + Send + Sync>),
 }
 
+impl From<sqlx::Error> for ApiError {
+    fn from(error: sqlx::Error) -> Self {
+        plamenu_db::DbError::from(error).into()
+    }
+}
+
 impl From<plamenu_db::DbError> for ApiError {
     fn from(err: plamenu_db::DbError) -> Self {
         Self::Internal(Box::new(err))

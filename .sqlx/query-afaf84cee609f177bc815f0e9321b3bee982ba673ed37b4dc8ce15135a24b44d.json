@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE remote_video_presentation r SET viewers=$2,viewers_until=$3 FROM statuses s\n        WHERE r.status_id=s.id AND s.uri=$1 AND s.deleted_at IS NULL AND s.object_type='Video'\n        AND (r.viewers_until IS NULL OR r.viewers_until <= $3)",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Int8",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "afaf84cee609f177bc815f0e9321b3bee982ba673ed37b4dc8ce15135a24b44d"
+}

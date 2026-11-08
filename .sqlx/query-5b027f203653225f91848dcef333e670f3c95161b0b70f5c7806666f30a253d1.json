@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE video_audience SET reported_plays=$2,last_report=now() WHERE media_id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "5b027f203653225f91848dcef333e670f3c95161b0b70f5c7806666f30a253d1"
+}

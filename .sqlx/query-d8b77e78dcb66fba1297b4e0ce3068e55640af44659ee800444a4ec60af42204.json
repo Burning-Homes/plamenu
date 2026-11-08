@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM live_clips WHERE NOT ready",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "d8b77e78dcb66fba1297b4e0ce3068e55640af44659ee800444a4ec60af42204"
+}

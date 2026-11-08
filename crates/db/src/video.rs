@@ -461,6 +461,9 @@ pub struct Publication {
     pub live_latency_mode: Option<i32>,
     pub live_scheduled_at: Option<time::OffsetDateTime>,
     pub live_scheduled_starts: Option<Vec<time::OffsetDateTime>>,
+    pub chat_enabled: bool,
+    pub rendition_mask: i32,
+    pub plays: i64,
 }
 
 pub async fn create_channel(
@@ -620,7 +623,10 @@ pub async fn publications<'e, E: PgExecutor<'e>>(
                   b.dvr_window_seconds AS "live_dvr_window_seconds?",
                   b.latency_mode AS "live_latency_mode?",
                   b.scheduled_at AS "live_scheduled_at?",
-                  b.scheduled_starts AS "live_scheduled_starts?"
+                  b.scheduled_starts AS "live_scheduled_starts?",
+                  coalesce(b.chat_enabled, EXISTS(SELECT 1 FROM video_chat_rooms WHERE media_id=v.media_id)) AS "chat_enabled!",
+                  coalesce(b.rendition_mask,0) AS "rendition_mask!",
+                  coalesce((SELECT plays FROM video_audience WHERE media_id=v.media_id),0) AS "plays!"
            FROM video_publications v JOIN accounts a ON a.id = v.channel_id
            JOIN media_attachments m ON m.id = v.media_id
            LEFT JOIN video_compatibility_posters p ON p.media_id = v.media_id

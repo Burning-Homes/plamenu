@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT jsonb_build_object('slowModeSeconds',slow_mode,'rateWindowSeconds',rate_window,\n            'guestRateLimit',guest_rate,'memberRateLimit',member_rate,'accessMode',access_mode,'linkMode',link_mode,'timeoutPresets',timeouts) AS \"settings!\"\n            FROM live_chat_settings WHERE channel_id=$1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "settings!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "22819ffc1b6e2e51c8c0086cb9a8776036bc951733ab3d67566a4416f377d571"
+}

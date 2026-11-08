@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT l.subject_key,l.display_name,l.actor_url,l.avatar_url,live_chat_profile(p) AS profile FROM live_chat_logins l LEFT JOIN live_chat_profiles p USING(subject_key) WHERE token_hash=$1 AND expires_at>now()",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "subject_key",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_chat_logins",
+            "name": "subject_key"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "display_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_chat_logins",
+            "name": "display_name"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "actor_url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_chat_logins",
+            "name": "actor_url"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "avatar_url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_chat_logins",
+            "name": "avatar_url"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "profile",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "c89e470b3e9b8be7c335ee56571e2f3757696f91b71c40294a313687937cb988"
+}

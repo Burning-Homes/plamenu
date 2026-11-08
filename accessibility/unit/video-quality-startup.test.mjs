@@ -10,14 +10,18 @@ const require=createRequire(import.meta.url);
 const Hls=require('../../crates/server/src/web/assets/hls.min.js');
 const source=readFileSync(new URL('../../crates/server/src/web/assets/app.js',import.meta.url),'utf8');
 const code=source.slice(source.indexOf('  function buildQualityMenu('),source.indexOf('  const hlsCleanup'));
-function fixture(buffered,pending=false){
+function fixture(buffered,pending=false,sourceUrl){
   const hls=new Hls({autoStartLoad:false,enableWorker:false});
   // Two inert real SDK levels; no loader or MediaSource is attached.
   hls.levelController._levels=[240,480].map(height=>({height,width:height*2,bitrate:height*1000,
     url:['https://owned.invalid/'+height+'.m3u8'],attrs:{},loadError:0,fragmentError:0}));
+  if (sourceUrl) {
+    hls.levelController._levels[0].url = [sourceUrl];
+    hls.levelController._levels[0].height = 0;
+  }
   let change,select,flushes=0,bindings=0;
   hls.on(Hls.Events.BUFFER_FLUSHING,()=>flushes++);
-  const figure={querySelector:selector=>selector==='.video-quality'?select:null,appendChild:node=>{select=node;}};
+  const figure={matches:()=>false,querySelector:selector=>selector==='.video-quality'?select:null,appendChild:node=>{select=node;}};
   const video={readyState:buffered?4:0,buffered:{length:buffered?1:0},closest:()=>figure,
     getAttribute:()=>'/master.m3u8'};
   const document={createElement:()=>({children:[],dataset:{},setAttribute(){},querySelector:()=>null,
@@ -25,7 +29,7 @@ function fixture(buffered,pending=false){
     addEventListener(event,fn){if(event==='change'){change=fn;bindings++;}}})};
   if(pending){select=document.createElement('select');select.dataset.qualityPending='true';select.disabled=true;}
   const placeholder=select;
-  const refresh=()=>runInNewContext(`${code};buildQualityMenu(video,hls,Hls)`,{video,hls,Hls,document});
+  const refresh=()=>runInNewContext(`${code};buildQualityMenu(video,hls,Hls)`,{video,hls,Hls,document,URL,location:new URL('https://player.test/watch')});
   refresh();
   return{hls,placeholder,select,refresh,bindings:()=>bindings,choose(value){select.value=value;change();},flushes:()=>flushes};
 }
@@ -53,4 +57,16 @@ test('quality changes after buffering still switch immediately',()=>{
   const f=fixture(true);
   try{f.choose('1');assert.equal(f.hls.manualLevel,1);assert.ok(f.flushes()>0);}
   finally{f.hls.destroy();}
+});
+
+test('only the local source playlist is labeled Source', () => {
+  const path = '/media/hls/123/local/test-session/index.m3u8';
+  for (const [url, label] of [[path, 'Source'], ['https://remote.test' + path, '240k']]) {
+    const f = fixture(false, true, url);
+    try {
+      assert.equal(f.select.children[1].textContent, label);
+    } finally {
+      f.hls.destroy();
+    }
+  }
 });

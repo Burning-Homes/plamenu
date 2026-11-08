@@ -157,6 +157,10 @@ async fn rewind_input(
     };
     let pinned = if primary_ready {
         None
+    } else if let Some(primary) = primary {
+        crate::storage_mirror::rewind::pin_window(primary, slice, f64::from(CLIP_SECONDS))
+            .await
+            .map_err(|e| ApiError::Internal(Box::new(e)))?
     } else {
         state
             .media

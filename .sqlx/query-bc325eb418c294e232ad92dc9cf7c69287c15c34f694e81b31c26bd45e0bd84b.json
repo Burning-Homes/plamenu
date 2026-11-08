@@ -1,0 +1,59 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT ls.generation, ls.ended_at, m.status_id,CASE WHEN w.media_id IS NOT NULL THEN v.uuid END AS \"watch_uuid?\" FROM native_live_sessions ls\n         LEFT JOIN media_attachments m ON m.id = ls.replay_media_id\n         LEFT JOIN video_publications v ON v.media_id=m.id\n         LEFT JOIN live_watch_links w ON w.media_id=m.id AND NOT w.announced\n         WHERE ls.media_id = $1 AND ls.recorded ORDER BY ls.generation DESC LIMIT 30",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "generation",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "native_live_sessions",
+            "name": "generation"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "ended_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "native_live_sessions",
+            "name": "ended_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "status_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "media_attachments",
+            "name": "status_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "watch_uuid?",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "bc325eb418c294e232ad92dc9cf7c69287c15c34f694e81b31c26bd45e0bd84b"
+}

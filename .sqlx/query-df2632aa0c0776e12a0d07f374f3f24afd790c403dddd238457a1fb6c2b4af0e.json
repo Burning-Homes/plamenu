@@ -1,0 +1,40 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.media_id AS \"media_id!\",m.live_state FROM public_native_videos p JOIN media_attachments m ON m.id=p.media_id WHERE p.status_id=$1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "media_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "public_native_videos",
+            "name": "media_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "live_state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media_attachments",
+            "name": "live_state"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      true
+    ]
+  },
+  "hash": "df2632aa0c0776e12a0d07f374f3f24afd790c403dddd238457a1fb6c2b4af0e"
+}

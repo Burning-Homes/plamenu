@@ -4772,9 +4772,16 @@
       };
       addOption("-1", "Auto");
       levels.forEach((level, index) => {
+        // The native source playlist keeps the encoder resolution, which can
+        // change on reconnect. Its advertised bandwidth is just an estimate.
+        const nativeSource = level.url?.some(url => {
+          const rendition = new URL(url, location.href);
+          return rendition.origin === location.origin &&
+            /^\/media\/hls\/\d+\/local\/[^/]+\/index\.m3u8$/.test(rendition.pathname);
+        });
         addOption(
           String(index),
-          level.height
+          nativeSource ? 'Source' : level.height
             ? level.height + "p"
             : level.bitrate
               ? Math.round(level.bitrate / 1000) + "k"
@@ -4818,6 +4825,7 @@
       if (fresh) {
         const settings = figure.querySelector(".vod-controls__settings");
         if (settings) appendVodSetting(settings, select);
+        else if (figure.matches('[data-studio-monitor]')) figure.querySelector('.studio-preview-quality').append(select);
         else figure.appendChild(select);
       }
     }
@@ -5337,6 +5345,71 @@
     field.append(name, control); settings.append(field);
     return field;
   }
+  window.addEventListener('message', async event => {
+    if (event.data?.type !== 'xxivchat:request-identity' || !event.source) return;
+    const frame = Array.from(document.querySelectorAll('[data-chat-status] [data-stream-chat] iframe'))
+      .find(frame => frame.contentWindow === event.source && new URL(frame.src).origin === event.origin);
+    if (!frame) return;
+    try {
+      const response = await fetch('/chat/api/handoff/issue', {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, credentials: 'same-origin',
+        body: JSON.stringify({statusId: frame.closest('[data-chat-status]').dataset.chatStatus, room: frame.src})
+      });
+      if (response.ok) event.source.postMessage({type: 'xxivchat:identity', nonce: event.data.nonce,
+        proof: await response.json()}, event.origin);
+    } catch { /* Standalone sign-in is also available in this room. */ }
+  });
+  function sendChatLayout(frame) {
+    const player = frame.closest('.vod-player');
+    if (!player) return;
+    frame.contentWindow?.postMessage({type: 'xxivchat:host-layout', width: player.clientWidth,
+      fullscreen: document.fullscreenElement === player}, new URL(frame.src).origin);
+  }
+  window.addEventListener('message', event => {
+    if (!['xxivchat:presentation', 'xxivchat:layout-ready'].includes(event.data?.type)) return;
+    const frame = Array.from(document.querySelectorAll('.vod-player .stream-chat iframe'))
+      .find(frame => frame.contentWindow === event.source && new URL(frame.src).origin === event.origin);
+    if (!frame) return;
+    if (event.data.type === 'xxivchat:layout-ready') return sendChatLayout(frame);
+    const player = frame.closest('.vod-player');
+    player.classList.toggle('vod-player--chat-overlay', event.data.overlay === true);
+    if (Number.isFinite(event.data.width)) {
+      player.style.setProperty('--chat-width', Math.min(720, Math.max(240, event.data.width)) + 'px');
+    }
+  });
+  document.addEventListener('fullscreenchange', () => {
+    document.querySelectorAll('.vod-player .stream-chat iframe').forEach(sendChatLayout);
+  });
+  // Replace only the waiting poster when the origin reports a playable stream.
+  // Keep any open chat and the rest of the conversation in place.
+  function bindWaitingStream(root) {
+    const poster = root.querySelector('.thread__focus [data-stream-state]');
+    if (!poster || poster.dataset.waitingBound) return;
+    poster.dataset.waitingBound = '1';
+    async function check() {
+      if (!poster.isConnected) return;
+      if (!document.hidden) {
+        try {
+          const response = await fetch(poster.dataset.streamState, {cache: 'no-store'});
+          if (response.status === 404) return;
+          if (response.ok && ['live', 'video'].includes(await response.json())) {
+            const page = await fetch(location.href, {cache: 'no-store'});
+            if (!page.ok) throw new Error();
+            const next = new DOMParser().parseFromString(await page.text(), 'text/html')
+              .querySelector('.thread__focus figure.media--video:has(video)');
+            if (next && poster.isConnected) {
+              const parent = poster.parentElement;
+              poster.replaceWith(document.importNode(next, true));
+              enhance(parent);
+              return;
+            }
+          }
+        } catch { /* Retry a temporary connection failure. */ }
+      }
+      window.setTimeout(check, 10000);
+    }
+    window.setTimeout(check, 10000);
+  }
   function bindVodControls(root) {
     root.querySelectorAll('[data-vod-controls]').forEach(gallery => {
       const figure = gallery.closest('figure');
@@ -5360,6 +5433,30 @@
       } catch { return; }
       const owner = new AbortController();
       const listen = (target, kind, handler) => target.addEventListener(kind, handler, {signal: owner.signal});
+      const audience = figure.querySelector('.media__audience');
+      if (audience?.dataset.playbackPath && crypto.randomUUID) {
+        let token = crypto.randomUUID();
+        let lastReport = 0;
+        let inflight = false;
+        listen(video, 'ended', () => { token = crypto.randomUUID(); lastReport = 0; });
+        listen(video, 'timeupdate', async () => {
+          if (video.paused || video.ended || video.readyState < 2 || inflight ||
+              Date.now() - lastReport < 20000) return;
+          lastReport = Date.now();
+          inflight = true;
+          try {
+            const response = await fetch(audience.dataset.playbackPath, {
+              method: 'POST', credentials: 'omit', signal: owner.signal,
+              headers: {'Content-Type': 'application/json'}, body: JSON.stringify({token})
+            });
+            if (response.ok) {
+              const total = await response.json();
+              audience.querySelector('[data-audience-count]').textContent = Number.isSafeInteger(total) ? String(total) : '—';
+            }
+          } catch { /* Playback continues when metrics are unavailable. */ }
+          finally { inflight = false; }
+        });
+      }
       const labels = board.labels;
       const element = (tag, className) => {
         const node = document.createElement(tag);
@@ -5371,6 +5468,10 @@
         pause: '<path d="M8 5v14M16 5v14" stroke-width="4"/>',
         sound: '<path d="m11 5-6 4H2v6h3l6 4Z"/><path d="M15 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/>',
         muted: '<path d="m11 5-6 4H2v6h3l6 4Z"/><path d="m16 9 6 6m0-6-6 6"/>',
+        clip: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="m8 8 13 13M8 16 21 3"/>',
+        eye: '<path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="2.5"/>',
+        chat: '<path d="M3 4h18v13H9l-6 4Z"/>',
+        theater: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M3 15h18"/>',
         fullscreen: '<path d="M8 3H3v5m13-5h5v5M3 16v5h5m13-5v5h-5"/>',
         settings: '<path d="m9 3-.6 2.2-2 .9-2-.6-2 3.5 1.5 1.6v2.8L2.4 15l2 3.5 2-.6 2 .9L9 21h6l.6-2.2 2-.9 2 .6 2-3.5-1.5-1.6v-2.8L21.6 9l-2-3.5-2 .6-2-.9L15 3Z"/><circle cx="12" cy="12" r="3"/>',
         pip: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M12 12h6v5h-6Z" fill="currentColor" stroke="none"/>',
@@ -5400,6 +5501,27 @@
       volume.setAttribute('aria-label', labels.volume); volume.className = 'vod-controls__volume';
       const captions = element('select'); captions.setAttribute('aria-label', labels.captions);
       const fullscreen = button(labels.fullscreen, 'fullscreen');
+      const theater = button(labels.theater, 'theater');
+      theater.className = 'vod-controls__theater';
+      theater.setAttribute('aria-pressed', 'false');
+      const setTheater = enabled => {
+        wrapper.classList.toggle('vod-player--theater', enabled);
+        theater.setAttribute('aria-pressed', String(enabled));
+      };
+      listen(theater, 'click', () => {
+        const enabled = !wrapper.classList.contains('vod-player--theater');
+        const other = document.querySelector('.vod-player--theater .vod-controls__theater');
+        if (enabled && other && other !== theater) other.click();
+        setTheater(enabled);
+        wrapper.scrollIntoView({block: 'nearest'});
+      });
+      listen(wrapper, 'keydown', event => {
+        if (event.key === 'Escape' && !event.defaultPrevented && !document.fullscreenElement &&
+            wrapper.classList.contains('vod-player--theater')) {
+          setTheater(false);
+          theater.focus({preventScroll: true});
+        }
+      });
       const settings = element('details', 'vod-controls__menu');
       const summary = element('summary'); setIcon(summary, 'settings');
       summary.setAttribute('aria-label', labels.settings); summary.title = labels.settings;
@@ -5446,7 +5568,27 @@
         standard.before(standardSlot); standard.classList.add('vod-controls__standard'); options.append(standard);
       }
       settings.append(summary, options);
-      row.append(play, time, mute, volume, settings, fullscreen); controls.append(timeline, row);
+      row.append(play, time, mute, volume, settings, theater, fullscreen); controls.append(timeline, row);
+      const clip = figure.querySelector('form[data-player-clip]');
+      const clipSlot = clip && document.createComment('clip form');
+      if (clip) {
+        clip.before(clipSlot);
+        const submit = clip.querySelector('button');
+        submit.title = submit.textContent.trim(); submit.setAttribute('aria-label', submit.title);
+        setIcon(submit, 'clip');
+        // Keep the broadcast playing while the browser opens the new clip.
+        clip.target = '_blank'; clip.rel = 'noopener';
+        settings.before(clip);
+      }
+      const audienceSlot = audience && document.createComment('audience');
+      if (audience) {
+        audience.before(audienceSlot);
+        const label = audience.querySelector('[data-audience-label]');
+        audience.title = label.textContent;
+        label.classList.add('visually-hidden');
+        const icon = element('span', 'vod-controls__eye'); setIcon(icon, 'eye');
+        audience.prepend(icon); time.after(audience);
+      }
       const goLive = isLive && figure.querySelector('.media__go-live');
       const liveSlot = goLive && document.createComment('live edge control');
       if (goLive) { goLive.before(liveSlot); time.after(goLive); }
@@ -5496,22 +5638,25 @@
       };
       const sync = () => {
         if (disposed) return;
-        if (isLive) {
+        if (isLive && !dragging) {
           const ranges = video.seekable;
           rangeStart = ranges.length ? ranges.start(ranges.length - 1) : 0;
           duration = ranges.length ? ranges.end(ranges.length - 1) : 0;
           seek.min = String(rangeStart); seek.max = String(duration);
-          timeline.hidden = duration - rangeStart <= 1 || Number(video.dataset.liveDvr) === 0;
+          timeline.hidden = video.dataset.liveDvr === '0';
+          // Reserve the scrubber row while the live playlist loads.
+          timeline.classList.toggle('vod-controls__timeline--pending', duration - rangeStart <= 1);
         }
         if (!dragging && pending === null) seek.value = String(clamp(video.currentTime));
         const position = dragging ? Number(seek.value) : pending ?? video.currentTime;
         seek.disabled = duration <= rangeStart;
         const behind = Math.max(0, duration - position);
-        const timeLabel = isLive ? (behind > 4 ? `−${format(behind)}` : (labels.live || 'Live')) : `${format(position)} / ${format(duration)}`;
+        const atLiveEdge = isLive && (goLive ? goLive.hidden : behind <= 4);
+        const timeLabel = isLive ? (!atLiveEdge ? `−${format(behind)}` : (labels.live || 'Live')) : `${format(position)} / ${format(duration)}`;
         seek.setAttribute('aria-valuetext', timeLabel);
         seek.style.setProperty('--vod-progress', `${duration > rangeStart ? (clamp(position) - rangeStart) / (duration - rangeStart) * 100 : 0}%`);
         time.textContent = timeLabel;
-        time.classList.toggle('vod-controls__time--live', isLive && behind <= 4);
+        time.classList.toggle('vod-controls__time--live', atLiveEdge);
         const nextPlayIcon = video.paused ? 'play' : 'pause';
         if (playIcon !== nextPlayIcon) { setIcon(play, nextPlayIcon); playIcon = nextPlayIcon; }
         play.setAttribute('aria-label', video.paused ? labels.play : labels.pause); play.title = play.getAttribute('aria-label');
@@ -5699,12 +5844,14 @@
       listen(video, 'emptied', () => { release(); hidePreview(); sync(); });
       listen(video, 'durationchange', () => {
         if (video.readyState < HTMLMediaElement.HAVE_METADATA) return;
+        if (isLive && dragging) return;
         release(); hidePreview(); syncMetadata();
       });
       // A media error can still trigger the existing engine fallback. Return
       // native chrome immediately rather than trapping it behind broken UI.
       listen(video, 'error', () => dispose());
       const previousTabIndex = video.getAttribute('tabindex');
+      let chatSlot;
       const dispose = () => {
         if (disposed) return;
         disposed = true; release(); clearTimeout(chromeTimer); owner.abort();
@@ -5716,12 +5863,39 @@
         if (quality && quality.dataset.qualityPending !== 'true') figure.append(quality);
         if (standard) { standard.classList.remove('vod-controls__standard'); standardSlot.replaceWith(standard); }
         if (goLive) liveSlot.replaceWith(goLive);
+        if (clip) {
+          const submit = clip.querySelector('button');
+          submit.textContent = submit.title;
+          clip.removeAttribute('target'); clip.removeAttribute('rel'); clipSlot.replaceWith(clip);
+        }
+        if (audience) {
+          audience.querySelector('.vod-controls__eye').remove();
+          audience.querySelector('[data-audience-label]').classList.remove('visually-hidden');
+          audienceSlot.replaceWith(audience);
+        }
+        const attachedChat = wrapper.querySelector('[data-stream-chat]');
+        if (attachedChat && chatSlot?.parentNode) chatSlot.replaceWith(attachedChat);
         if (wrapper.parentNode) { wrapper.before(video); wrapper.remove(); }
         vodControllers.delete(video);
       };
       // Bind every handler before removing the working native controls.
       video.before(wrapper); wrapper.append(video, controls);
       video.tabIndex = 0; syncCaptions(); sync(); gallery.hidden = true; video.controls = false;
+      const focus = figure.closest('.thread__focus');
+      const chat = focus?.querySelector(':scope > [data-stream-chat]');
+      if (chat && focus.querySelector('video') === video) {
+        chatSlot = document.createComment('chat');
+        chat.before(chatSlot);
+        const chatButton = button(chat.querySelector('summary').textContent.trim(), 'chat');
+        chatButton.className = 'vod-controls__chat';
+        chatButton.setAttribute('aria-pressed', 'true');
+        row.insertBefore(chatButton, fullscreen);
+        listen(chatButton, 'click', () => { chat.open = !chat.open; });
+        listen(chat, 'toggle', () => { chatButton.setAttribute('aria-pressed', String(chat.open)); });
+        if (wrapper.moveBefore && chat.isConnected) wrapper.moveBefore(chat, null);
+        else wrapper.append(chat);
+        chat.open = true;
+      }
       vodControllers.set(video, dispose);
     });
     if (!vodObserver && vodControllers.size) {
@@ -7585,8 +7759,19 @@
     bindLightboxes(root);
     bindAltDescriptions(root);
     bindBlurhashes(root);
+    bindWaitingStream(root);
     bindHlsVideos(root);
     bindVodControls(root);
+    for (const chat of root.querySelectorAll('[data-stream-chat]')) {
+      if (chat.dataset.bound) continue;
+      chat.dataset.bound = '1';
+      const mount = () => {
+        const template = chat.querySelector('template');
+        if (chat.open && template) template.replaceWith(template.content.cloneNode(true));
+      };
+      chat.addEventListener('toggle', mount);
+      mount();
+    }
     bindAudioControls(root);
     bindVideoChapters(root);
     bindVideoHistory(root);

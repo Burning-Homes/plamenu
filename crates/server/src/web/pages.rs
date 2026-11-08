@@ -4064,6 +4064,18 @@ pub(crate) async fn thread_view(
     // a re-ingest is a deep future, and inlining it here would push every
     // thread-view request's future (and so `get_status`'s) far past the size
     // clippy flags, for a branch almost no request takes.
+    if focus.uri.is_some()
+        && focus.object_type.as_deref() == Some("Video")
+        && !sqlx::query_scalar!(
+            "SELECT EXISTS(SELECT 1 FROM remote_video_presentation WHERE status_id=$1)",
+            status_id
+        )
+        .fetch_one(&state.pool)
+        .await?
+        .unwrap_or(false)
+    {
+        Box::pin(crate::live_refresh::refresh_status(state, status_id)).await;
+    }
     Box::pin(crate::live_refresh::refresh_statuses(state, &[status_id])).await;
 
     // Opening a direct thread reads it: every one of the viewer's rows for
@@ -4235,6 +4247,13 @@ pub(crate) async fn thread_view(
         }
     }
 
+    let discussion = focus_entity["media_attachments"]
+        .as_array()
+        .and_then(|items| {
+            items
+                .iter()
+                .find_map(|item| item["discussion_url"].as_str())
+        });
     let body = html! {
         section.column {
             @if focus.visibility=="direct" {nav {a href="/conversations" {(locale.text("page-private-mentions"))}}}
@@ -4251,11 +4270,12 @@ pub(crate) async fn thread_view(
                     ))
                 }
             }
-            div.thread__focus {
+            div.thread__focus data-chat-status=[(session.is_some() && focus.uri.is_some()).then_some(status_id)] {
                 @if let Some(message) = &translation_error {
                     p.thread__translate-error { (message) }
                 }
                 (view::status_detail(&view::Status(&focus_entity), &ctx))
+                @if let Some(url)=discussion {(super::chat::panel(url,locale))}
             }
             @if !live_replays.is_empty() {
                 nav aria-label=(locale.text("videos-live-session-replays")) {
@@ -4303,7 +4323,7 @@ pub(crate) async fn thread_view(
         noindex,
         locale,
     );
-    Ok(layout::shell_visitor_subject_localized(
+    let mut response = layout::shell_visitor_subject_localized(
         &super::meta::status_page_title(&focus_view, locale),
         session.as_ref(),
         anon_nav(state).await,
@@ -4311,7 +4331,13 @@ pub(crate) async fn thread_view(
         &meta,
         locale,
     )
-    .into_response())
+    .into_response();
+    if let Some(url) = discussion.and_then(|value| url::Url::parse(value).ok()) {
+        response
+            .extensions_mut()
+            .insert(super::chat::ChatFrame(url.origin().ascii_serialization()));
+    }
+    Ok(response)
 }
 
 /// The handles a direct reply will reach: the parent's author plus everyone

@@ -181,7 +181,7 @@ videos-live-latency = Playback latency
 videos-live-latency-low = Low delay
 videos-live-latency-balanced = Balanced
 videos-live-latency-resilient = Smoother on unstable connections
-videos-live-playback-hint = Viewers can rewind while live, then return to the live edge. Shorter segments reduce delay but increase request overhead; an external encoder's keyframe interval can limit the actual segment duration. Settings can change while waiting, before the encoder connects.
+videos-live-playback-hint = Choose how far viewers can rewind and how quickly new video reaches them.
 videos-live-playback-settings = Playback settings
 videos-live-save-playback = Save playback settings
 videos-live-planned-start = Planned start (optional)
@@ -1081,7 +1081,7 @@ videos-live-calendar-broadcast = Broadcast calendar URL
 videos-live-calendar-reminder = Broadcast calendar URL with a 15-minute reminder
 status-p2p-enabled = Share video with other viewers
 status-p2p-explanation = Peer-assisted playback shares your network address with this video's tracker and other viewers. Turn this off before playing to use the server only.
-status-go-live = Go live
+status-go-live = Jump to live
 status-live-playlist = Open the rewindable HLS playlist in a compatible player
 status-live-rewind = Rewind this live broadcast
 status-live-rewind-intro = Choose a five-minute portion of this broadcast, measured back from the live edge. Each portion plays in native video controls and can be sought without JavaScript.
@@ -2341,7 +2341,7 @@ studio-accessibility = Descriptions and captions
 
 studio-upload-limit = Maximum file size:
 
-studio-live-intro = Add a title and choose who can watch. Next, preview your camera or screen before going live.
+studio-live-intro = Creating this broadcast publishes its watch page. Start your camera or encoder when you’re ready.
 
 studio-live-details = Broadcast details
 
@@ -2378,6 +2378,7 @@ video-player-mute = Mute
 video-player-unmute = Unmute
 video-player-volume = Volume
 video-player-off = Off
+video-player-theater = Theater mode
 video-player-fullscreen = Fullscreen
 video-player-settings = Playback settings
 video-player-speed = Playback speed
@@ -3545,3 +3546,55 @@ music-playlist-manage = Manage this playlist or library
 
 audio-player-live = Live
 audio-player-loading = Loading audio…
+
+studio-recording = Recording
+
+studio-record-on = Save a replay
+
+studio-record-off = Live only
+
+studio-quality = Output quality
+
+studio-quality-auto = Use encoder settings
+
+studio-watching = Watching now
+studio-plays = Plays
+
+studio-chat = Live chat
+studio-open-chat = Open chat in a new tab
+studio-chat-on = Enabled
+studio-chat-off = Disabled
+studio-chat-disable = Turn chat off
+studio-chat-enable = Turn chat on
+
+studio-announcement = Announcement
+studio-announce-now = Publish a post now
+studio-announce-start = Publish when the stream starts
+studio-announce-never = Watch link only
+studio-watch-page = Watch page
+
+studio-allow-clips = Let signed-in viewers save 30-second clips
+studio-clips = Clips
+studio-clip = Clip
+studio-delete-clip = Delete clip
+studio-create-clip = Clip the last 30 seconds
+
+studio-health = Stream health
+studio-signal = Video signal
+studio-viewers = Viewers
+studio-uptime = Time live
+studio-bitrate = Output bitrate
+studio-signal-good = Receiving video
+studio-signal-stalled = Video delayed
+studio-signal-starting = Waiting for video
+studio-health-unavailable = Connection unavailable
+
+studio-renditions = Additional streaming qualities
+
+studio-monitor = Preview outgoing video
+studio-save-details = Save stream details
+studio-details-saved = Stream details saved.
+studio-post-published = Post published
+studio-post-pending = Post will publish when the stream starts
+
+studio-preview-quality = Preview quality

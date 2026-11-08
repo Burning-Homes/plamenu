@@ -1,7 +1,6 @@
-import { readFileSync } from 'node:fs';
 import { expect, test } from '../fixtures.mjs';
 
-const stylesheet = readFileSync(new URL('../../crates/server/src/web/assets/app.css', import.meta.url), 'utf8');
+import { stylesheet } from '../stylesheet.mjs';
 const rtl = 'كيف نقدر نوسّع مساحة الترجمة؟';
 
 // Native direction is tested with the production stylesheet and representative

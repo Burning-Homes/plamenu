@@ -1,47 +1,35 @@
 # Live broadcasting
 
-In **Video studio → Create live broadcast**, select a channel, title,
-description, audience, category/licence and content warning. Choose the offered
-DVR/latency and recording options. Keep the broadcast management page private:
-encoder credentials allow someone to transmit as your broadcast.
+Open **Video studio → Create live broadcast**. Choose the channel, title, description and post audience. Set a content warning when viewers should see it before playback.
 
-## Camera or screen
+## Watch link and announcement
 
-Open the browser broadcast controls on a supported HTTPS browser, grant the
-needed device permissions and preview your camera/screen. A preview alone does
-not transmit. Choose **Go live** when ready. **Cancel preview** releases capture;
-**Stop broadcasting** ends transmission. Browser capture requires JavaScript
-and support for the selected device/format.
+The watch link is available as soon as you create the broadcast. Choose when a post appears on the channel and goes out to followers.
 
-## External encoder
+- **Publish a post now** announces the waiting page.
+- **Publish when the stream starts** announces the first live session.
+- **Watch link only** lets anyone you share the link with open the stream. The link also opens the replay if you save one.
 
-Copy the server URL and stream key from the management page into your encoder.
-Use the advertised RTMP, RTMPS or HTTPS-FLV option supported by your operator and
-encoder. Do not guess a public ingest address from the website URL: the operator
-must configure network reachability and TLS. Treat stream keys as passwords;
-rotate exposed credentials using the broadcast controls.
+A planned start appears in the broadcast calendar. The encoder starts the actual broadcast. Subscribe to the calendar to receive schedule changes through your calendar app.
 
-Check the waiting/player page from another browser, start the encoder, then
-verify picture, sound, captions/alternatives and the chosen audience. Stop the
-encoder deliberately when finished and wait for any recording finalization.
-Channel permission changes or suspension can terminate broadcasting authority.
+## Broadcast dashboard
 
-## Announcements and recordings
+Open the broadcast from **Video studio**. The dashboard brings together the incoming video, signal, output bitrate, time on air, viewers and chat. **Preview quality** selects the version you monitor. **Output quality** sets the versions offered to viewers. Output bitrate comes from the latest completed video segment. A stalled signal means fresh segments have stopped arriving.
 
-Planned starts announce a time; they do not start your camera or encoder.
-The waiting/management page offers calendar subscription and reminder links.
-Subscribe for later changes; a one-time calendar import may stay unchanged.
-The calendar app delivers reminders. The channel calendar includes public
-broadcasts; an unlisted broadcast's schedule requires its direct link.
+For **camera or screen**, grant access, preview the source, then choose **Go live**. **Cancel preview** releases the device. **Stop broadcasting** ends transmission. Browser broadcasting requires HTTPS and a supported capture format.
 
-A one-shot broadcast keeps its publication for the recording. A reusable
-broadcast can create separate recordings per session. Check each recording's
-warning, licence and alternatives: parent settings can change after it was
-prepared. Waiting reusable broadcasts must be retired before a channel transfer.
+For an **external encoder**, copy the displayed server address and stream key to your encoder. The address reflects the ingest protocols the operator configured. Save the key when it is first displayed. Anyone with it can broadcast to this page. Rotate it from the dashboard when you need a replacement.
 
-DVR availability and latency depend on the chosen mode, source and server
-resources. On interruption, reload the broadcast's state before reconnecting;
-a restored server does not mean a previous encoder is still on air. Operators
-should inspect [live recovery and storage](../operators/media.md).
-Peer-assisted playback has the same [privacy choice](video.md#watch-privately)
-as recorded video. See [known limits](../KNOWN_ISSUES.md) for qualification gaps.
+## Quality, recordings and clips
+
+Use the encoder settings to pass through a compatible source. Select a maximum output quality to re-encode it. Additional qualities let the player switch as the viewer’s connection changes. Adjust these options while the broadcast is waiting.
+
+Enable **Save replay** to keep the full broadcast. A reusable broadcast can publish a separate replay for each recorded session. With clips enabled, a signed-in viewer can save the latest 30 seconds. Clips remain available after the broadcast, including when full recording is off. The broadcaster can delete them from **Clips** on the dashboard.
+
+## Watching and chat
+
+Theater mode widens the player on the current page. **Jump to live** returns from the rewind window to the live edge. The player shows concurrent viewers for a live stream and plays for a video. Use the scissors button to open a clip of the last 30 seconds in a new tab when the broadcaster allows clips. Remote counts depend on reports from the video’s home instance.
+
+The broadcaster can enable or disable chat on the dashboard. To add a room to an on-demand video, open its sharing settings and turn chat on. Open chat settings for moderation, chat presentation, the standalone room and a transparent OBS overlay. A compatible remote room connects to the video’s home instance. Signed-in Plamenu and PeerTube viewers can use their home account. Guest access and Fediverse sign-in depend on the host’s settings.
+
+See [peer-assisted playback and privacy](video.md#watch-privately) and [live recovery and storage](../operators/media.md).

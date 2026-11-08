@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM live_chat_images WHERE refreshed_at<now()-interval '40 days'",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "1ec57799bbd33f51f604eb04e4da2d7f72cb63bba909aaa0f17908b4289e89eb"
+}

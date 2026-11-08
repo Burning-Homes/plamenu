@@ -75,7 +75,7 @@ pub async fn ensure_web_app(state: &AppState) -> Result<App, crate::error::ApiEr
 }
 
 /// Reads a single cookie value out of the request's `Cookie` header.
-fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+pub(super) fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get(header::COOKIE)?
         .to_str()

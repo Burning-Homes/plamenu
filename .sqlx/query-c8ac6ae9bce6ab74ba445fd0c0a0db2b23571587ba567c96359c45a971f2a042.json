@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE native_live_broadcasts SET chat_enabled=$2 WHERE media_id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "c8ac6ae9bce6ab74ba445fd0c0a0db2b23571587ba567c96359c45a971f2a042"
+}

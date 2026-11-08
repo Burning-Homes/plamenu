@@ -593,7 +593,16 @@ test('live DVR rewinds and returns to the live edge accessibly', async ({ page }
     await expect(viewer.locator('.vod-controls')).toBeVisible();
     expect(await video.evaluate(v=>v.controls)).toBe(false);
     await expect(viewer.getByRole('slider',{name:'Seek',exact:true})).toBeVisible();
-    const goLive = viewer.getByRole('button', { name: 'Go live' });
+    const theater = viewer.getByRole('button', {name: 'Theater mode'});
+    const original = await video.elementHandle();
+    const watchUrl = viewer.url();
+    await theater.click();
+    await expect(theater).toHaveAttribute('aria-pressed', 'true');
+    expect(viewer.url()).toBe(watchUrl);
+    expect(await video.evaluate((current, previous) => current === previous && !current.paused, original)).toBe(true);
+    await theater.click();
+    await original.dispose();
+    const goLive = viewer.getByRole('button', { name: 'Jump to live' });
     await expect(goLive).toBeVisible();
     const controlBounds=await goLive.boundingBox(), pictureBounds=await video.boundingBox();
     expect(controlBounds.y).toBeGreaterThanOrEqual(pictureBounds.y+pictureBounds.height-1);

@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO live_chat_messages(id,media_id,channel_id,author_key,author_name,author_kind,author_role,actor_url,avatar_url,body)\n        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING live_chat_message(live_chat_messages) AS \"message!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "message!",
+        "type_info": "Jsonb",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "4813e796d4942335c1ccc1691b2aae7721d94294cf3265a365e5cc1810299dcc"
+}

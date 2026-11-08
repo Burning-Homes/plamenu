@@ -57,7 +57,7 @@ fn fresh_replica_playlist(path: &std::path::Path) -> bool {
     })
 }
 
-pub(super) async fn playlist_directory(
+pub(crate) async fn playlist_directory(
     state: &AppState,
     media_id: i64,
     session: &str,
@@ -209,7 +209,7 @@ pub async fn sha256_manifest(
     let path = directory.join(
         crate::storage_mirror::checkpoint_playlist_file(&directory).ok_or(ApiError::NotFound)?,
     );
-    let names = match tokio::fs::symlink_metadata(&path).await {
+    let mut names = match tokio::fs::symlink_metadata(&path).await {
         Ok(meta)
             if meta.is_file() && !meta.file_type().is_symlink() && meta.len() <= MAX_PLAYLIST =>
         {
@@ -236,6 +236,22 @@ pub async fn sha256_manifest(
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
         _ => return Err(ApiError::NotFound),
     };
+    let studio = plamenu_db::native_live::studio_options(&state.pool, media_id).await?;
+    for height in plamenu_db::native_live::rendition_heights(studio.rendition_mask) {
+        let path = directory.join(format!("{height}p.m3u8"));
+        if let Ok(meta) = tokio::fs::symlink_metadata(&path).await
+            && meta.is_file()
+            && meta.len() <= MAX_PLAYLIST
+            && let Ok(body) = tokio::fs::read_to_string(path).await
+        {
+            names.extend(
+                body.lines()
+                    .filter(|name| variant_segment(name) == Some(height))
+                    .take(MAX_HASHED_SEGMENTS)
+                    .map(str::to_owned),
+            );
+        }
+    }
     let hashes = session_hashes(media_id, &session, &directory);
     let replica = replica_directory(state, media_id, &session);
     let manifest = tokio::task::spawn_blocking(move || {
@@ -336,9 +352,18 @@ pub async fn master(state: &AppState, media_id: i64) -> Result<Option<Response>,
     else {
         return Ok(None);
     };
-    let body = format!(
+    let mut body = format!(
         "#EXTM3U\n#EXT-X-VERSION:3\n#EXT-X-STREAM-INF:BANDWIDTH=4000000\n/media/hls/{media_id}/local/{session}/index.m3u8\n"
     );
+    let studio = plamenu_db::native_live::studio_options(&state.pool, media_id).await?;
+    for height in plamenu_db::native_live::rendition_heights(studio.rendition_mask) {
+        let (width, bandwidth) = match height {
+            360 => (640, 850_000),
+            480 => (854, 1_350_000),
+            _ => (1280, 2_700_000),
+        };
+        writeln!(body,"#EXT-X-STREAM-INF:BANDWIDTH={bandwidth},RESOLUTION={width}x{height}\n/media/hls/{media_id}/local/{session}/{height}p.m3u8").expect("String write");
+    }
     Ok(Some(
         (
             [
@@ -362,8 +387,23 @@ pub async fn child(
     if current.as_deref() != Some(session.as_str()) || !valid_uuid(&session) {
         return Err(ApiError::NotFound);
     }
-    let playlist = name == "index.m3u8";
-    if !playlist && !valid_segment(&name) {
+    let variant = [360, 480, 720]
+        .into_iter()
+        .find(|height| name == format!("{height}p.m3u8"))
+        .or_else(|| variant_segment(&name));
+    if let Some(height) = variant
+        && !plamenu_db::native_live::rendition_heights(
+            plamenu_db::native_live::studio_options(&state.pool, media_id)
+                .await?
+                .rendition_mask,
+        )
+        .any(|h| h == height)
+    {
+        return Err(ApiError::NotFound);
+    }
+    let playlist =
+        name == "index.m3u8" || (variant.is_some_and(|height| name == format!("{height}p.m3u8")));
+    if !playlist && !valid_segment(&name) && variant.is_none() {
         return Err(ApiError::NotFound);
     }
     let mut bytes = None;
@@ -376,7 +416,7 @@ pub async fn child(
     .into_iter()
     .flatten()
     {
-        let path = directory.join(if playlist {
+        let path = directory.join(if playlist && variant.is_none() {
             let Some(file) = crate::storage_mirror::checkpoint_playlist_file(&directory) else {
                 continue;
             };
@@ -412,7 +452,9 @@ pub async fn child(
         for line in source.lines() {
             if line.starts_with('#') || line.is_empty() {
                 output.push_str(line);
-            } else if valid_segment(line) {
+            } else if (variant.is_none() && valid_segment(line))
+                || (variant.is_some() && variant_segment(line) == variant)
+            {
                 write!(output, "/media/hls/{media_id}/local/{session}/{line}")
                     .expect("writing to a String cannot fail");
             } else {
@@ -449,6 +491,14 @@ pub(crate) fn valid_uuid(value: &str) -> bool {
                 b.is_ascii_hexdigit()
             }
         })
+}
+
+fn variant_segment(name: &str) -> Option<i32> {
+    let (height, segment) = name.split_once("p-")?;
+    if !matches!(height, "360" | "480" | "720") || !valid_segment(segment) {
+        return None;
+    }
+    height.parse().ok()
 }
 
 pub(crate) fn valid_segment(name: &str) -> bool {

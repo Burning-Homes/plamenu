@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT coalesce((SELECT chat_enabled FROM native_live_broadcasts WHERE media_id=$1),\n            EXISTS(SELECT 1 FROM video_chat_rooms WHERE media_id=$1)) AS \"enabled!\"",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "enabled!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "bc06613908d77ae853816ec7abbfc94a7e6785f393127b5eb3be26e4edad43f6"
+}

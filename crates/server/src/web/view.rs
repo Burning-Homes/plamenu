@@ -2777,7 +2777,7 @@ fn preview_dimensions(item: &Value) -> (Option<i64>, Option<i64>) {
 /// matched or when the viewer's reading preference (or the post's sensitive
 /// flag) calls for it. Used only where there is no content warning — a CW
 /// already covers the media itself.
-fn media_section(status: &Status, ctx: &Ctx, blur: &[String]) -> Markup {
+pub(super) fn media_section(status: &Status, ctx: &Ctx, blur: &[String]) -> Markup {
     if gallery_media(status).is_empty() {
         return html! {};
     }
@@ -3069,6 +3069,7 @@ fn media_markup(media: &[Value], ctx: &Ctx, language: Option<&str>, owner: Optio
                                         (ctx.locale.text("status-go-live"))
                                     }
                                     @if item.get("live").and_then(|l| l.get("dvr_window_seconds")).and_then(Value::as_i64).unwrap_or(0) > 0 {
+                                        details.media__transcript {summary {(ctx.locale.text("videos-live-playback-settings"))}
                                         @if let Some(rewind) = item.get("live").and_then(|l| l.get("rewind_url")).and_then(Value::as_str) {
                                             a.media__live-playlist href=(rewind) {
                                                 (ctx.locale.text("status-live-rewind"))
@@ -3079,6 +3080,7 @@ fn media_markup(media: &[Value], ctx: &Ctx, language: Option<&str>, owner: Optio
                                                 (ctx.locale.text("status-live-playlist"))
                                             }
                                         }
+                                    }
                                     }
                                     div.media__badges {
                                         span.media__badge.media__badge--live { (ctx.locale.text("status-live-badge")) }
@@ -3109,6 +3111,23 @@ fn media_markup(media: &[Value], ctx: &Ctx, language: Option<&str>, owner: Optio
                                 }
                                 (media_transcript(item, language, ctx.locale))
                                 (media_caption_transcripts(item, ctx.locale))
+                                @if let (Some(path),Some(csrf))=(item["clip_path"].as_str(),ctx.csrf) {
+                                    form data-player-clip method="post" action=(path) {
+                                        input type="hidden" name="csrf" value=(csrf);
+                                        button type="submit" {(ctx.locale.text("studio-create-clip"))}
+                                    }
+                                }
+                                @let count = if live_state==Some("live") {&item["viewers"]} else {&item["plays"]};
+                                @if (live_state.is_none() || live_state==Some("live")) && (count.is_number() || item["playback_path"].is_string()) {
+                                    p.media__audience data-playback-path=[item["playback_path"].as_str()] {
+                                        span data-audience-label {(ctx.locale.text(if live_state==Some("live") {"studio-watching"} else {"studio-plays"}))} " "
+                                        span data-audience-count { (count.as_i64().map_or_else(||"—".to_owned(),|v|v.to_string())) }
+                                    }
+                                }
+                                label.media__basic-theater {
+                                    input type="checkbox" data-basic-theater;
+                                    (ctx.locale.text("video-player-theater"))
+                                }
                                 (media_seek_previews(item, url, ctx.locale))
                                 (media_history(item, url, ctx))
                                 (video_metadata_details(item, ctx.locale))
@@ -3215,7 +3234,7 @@ fn offline_live(
         _ => "status-live-waiting",
     };
     html! {
-        figure.media.media--video.media--live-offline data-has-schedules=(!future_dates.is_empty()) {
+        figure.media.media--video.media--live-offline data-stream-state=[(state != "ended" || permanent).then(|| item["playback_path"].as_str()).flatten()] data-has-schedules=(!future_dates.is_empty()) {
             @if !preview.is_empty() {
                 img src=(preview) alt=(alt) lang=[language]
                     loading="lazy" width=[width] height=[height];
@@ -3534,6 +3553,7 @@ fn media_seek_previews(item: &Value, video_url: &str, locale: Locale) -> Markup 
                 "seek": locale.text("video-player-seek"), "mute": locale.text("video-player-mute"),
                 "unmute": locale.text("video-player-unmute"), "volume": locale.text("video-player-volume"),
                 "captions": locale.text("status-captions"), "off": locale.text("video-player-off"),
+                "theater": locale.text("video-player-theater"),
                 "fullscreen": locale.text("video-player-fullscreen"), "settings": locale.text("video-player-settings"),
                 "speed": locale.text("video-player-speed"), "pip": locale.text("video-player-pip"),
                 "live": locale.text("status-live-badge"),

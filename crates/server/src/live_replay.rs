@@ -174,7 +174,11 @@ pub async fn finalize(
             let params = crate::actions::PostParams {
                 username: &publication.username,
                 text: &text,
-                visibility: &publication.visibility,
+                visibility: if publication.visibility == "direct" {
+                    "unlisted"
+                } else {
+                    &publication.visibility
+                },
                 media_ids: &[media_id],
                 language: publication.language.as_deref(),
                 content_type: crate::compose::PostFormat::from_media_type(

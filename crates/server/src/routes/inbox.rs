@@ -94,6 +94,7 @@ macro_rules! dispatch_authenticated_activity {
                 }
                 "Update" => handle_update(state, sender, activity, raw).await?,
                 "Delete" => handle_delete(state, sender, activity, raw).await?,
+                "View" => crate::video_views::incoming(state, actor_id, raw).await?,
                 "Like" => handle_like(state, sender, activity, raw).await?,
                 "EmojiReact" | "EmojiReaction" => {
                     handle_emoji_react(state, sender, activity, raw).await?;

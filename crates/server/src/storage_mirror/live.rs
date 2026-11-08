@@ -53,18 +53,19 @@ impl MirroredDiskStore {
 
     async fn direct_recording_checkpoint(&self, directory: &Path) -> io::Result<()> {
         let recording = Self::key_path(directory, "replay.mp4")?;
-        let mut input = match tokio::fs::File::open(&recording).await {
-            Ok(file) => file,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(()),
+        match tokio::fs::File::open(&recording).await {
+            Ok(mut input) => {
+                let offset = committed_offset(directory).await?;
+                let end = fragment_end(&mut input, offset).await?;
+                if end > offset {
+                    input.sync_all().await?;
+                    Self::sync_root(directory.to_path_buf()).await?;
+                    self.live_atomic(directory, RECORDING_OFFSET, end.to_string().as_bytes())
+                        .await?;
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {}
             Err(error) => return Err(error),
-        };
-        let offset = committed_offset(directory).await?;
-        let end = fragment_end(&mut input, offset).await?;
-        if end > offset {
-            input.sync_all().await?;
-            Self::sync_root(directory.to_path_buf()).await?;
-            self.live_atomic(directory, RECORDING_OFFSET, end.to_string().as_bytes())
-                .await?;
         }
         let playlist = read_playlist(directory).await?;
         let names = playlist_names(&playlist)?;

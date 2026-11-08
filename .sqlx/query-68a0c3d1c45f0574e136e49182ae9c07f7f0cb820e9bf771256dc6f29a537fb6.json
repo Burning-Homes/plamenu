@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM video_chat_rooms WHERE media_id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "68a0c3d1c45f0574e136e49182ae9c07f7f0cb820e9bf771256dc6f29a537fb6"
+}

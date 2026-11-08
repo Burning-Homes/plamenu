@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT count(*) FILTER (WHERE created_at>now()-make_interval(secs=>$3)) AS sent,\n            bool_or(created_at>now()-make_interval(secs=>$4)) AS wait FROM live_chat_messages\n            WHERE media_id=$1 AND author_key=$2 AND created_at>now()-interval '5 minutes'",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "sent",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "wait",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Float8",
+        "Float8"
+      ]
+    },
+    "nullable": [
+      null,
+      null
+    ]
+  },
+  "hash": "df27dc0ea1ab07cb37ba1397f711797a7715f85dc8a8dd5cb5066bf7e1d04701"
+}

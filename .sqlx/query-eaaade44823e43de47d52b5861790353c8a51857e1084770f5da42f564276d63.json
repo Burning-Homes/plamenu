@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE native_live_broadcasts SET save_replay=$2,output_height=$3,rendition_mask=$4,clips_enabled=$5 WHERE status_id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Bool",
+        "Int4",
+        "Int4",
+        "Bool"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "eaaade44823e43de47d52b5861790353c8a51857e1084770f5da42f564276d63"
+}

@@ -6,6 +6,39 @@ use time::OffsetDateTime;
 
 use crate::{DbError, video};
 
+#[derive(Debug, Clone, Copy, sqlx::FromRow)]
+pub struct StudioOptions {
+    pub save_replay: bool,
+    pub output_height: i32,
+    pub chat_enabled: bool,
+    pub clips_enabled: bool,
+    pub rendition_mask: i32,
+}
+
+pub fn rendition_heights(mask: i32) -> impl Iterator<Item = i32> {
+    [(1, 360), (2, 480), (4, 720)]
+        .into_iter()
+        .filter_map(move |(flag, height)| (mask & flag != 0).then_some(height))
+}
+
+impl Default for StudioOptions {
+    fn default() -> Self {
+        Self {
+            save_replay: true,
+            output_height: 0,
+            chat_enabled: true,
+            clips_enabled: false,
+            rendition_mask: 0,
+        }
+    }
+}
+
+pub async fn studio_options(pool: &PgPool, media_id: i64) -> Result<StudioOptions, DbError> {
+    Ok(sqlx::query_as!(StudioOptions,
+        "SELECT save_replay, output_height, chat_enabled, clips_enabled, rendition_mask FROM native_live_broadcasts WHERE media_id=$1",
+        media_id).fetch_one(pool).await?)
+}
+
 #[derive(Debug, Clone)]
 pub struct Broadcast {
     pub media_id: i64,
@@ -82,7 +115,7 @@ pub async fn recoverable_replays(pool: &PgPool) -> Result<Vec<ReplayRecovery>, D
            JOIN native_live_broadcasts b ON b.media_id = ls.media_id
            JOIN media_attachments m ON m.id = ls.media_id
            LEFT JOIN media_attachments replay ON replay.id = ls.replay_media_id
-           WHERE ls.ended_at IS NOT NULL AND b.status_id IS NOT NULL
+           WHERE ls.ended_at IS NOT NULL AND b.status_id IS NOT NULL AND ls.recorded
              AND (ls.replay_media_id IS NULL OR replay.status_id IS NULL)
              AND (b.permanent OR (b.state IN ('interrupted', 'ended')
                  AND m.file_name IS NULL
@@ -210,7 +243,7 @@ pub async fn public_infohash_exists(pool: &PgPool, infohash: &str) -> Result<boo
          JOIN native_live_broadcasts b ON b.media_id = ls.media_id
          JOIN public_native_videos v ON v.media_id = b.media_id AND v.status_id = b.status_id
          JOIN media_attachments m ON m.id = b.media_id AND m.live_state = 'live'
-         WHERE ls.p2p_infohash = $1 AND ls.ended_at IS NULL AND b.state = 'live'
+         WHERE (ls.p2p_infohash = $1 OR ls.rendition_hashes @> ARRAY[$1]) AND ls.ended_at IS NULL AND b.state = 'live'
            AND b.latency_mode <> 3)",
         infohash,
     )
@@ -411,6 +444,16 @@ pub async fn update_playback(
     owner: i64,
     options: PlaybackOptions,
 ) -> Result<bool, DbError> {
+    update_output(pool, status_id, owner, options, None).await
+}
+
+pub async fn update_output(
+    pool: &PgPool,
+    status_id: i64,
+    owner: i64,
+    options: PlaybackOptions,
+    studio: Option<StudioOptions>,
+) -> Result<bool, DbError> {
     if !options.valid() {
         return Ok(false);
     }
@@ -443,6 +486,10 @@ pub async fn update_playback(
     .await?
     .rows_affected()
         == 1;
+    if changed && let Some(studio) = studio {
+        sqlx::query!("UPDATE native_live_broadcasts SET save_replay=$2,output_height=$3,rendition_mask=$4,clips_enabled=$5 WHERE status_id=$1",
+            status_id,studio.save_replay,studio.output_height,studio.rendition_mask,studio.clips_enabled).execute(&mut *tx).await?;
+    }
     if changed {
         sqlx::query!(
             "UPDATE statuses SET edited_at = now(), updated_at = now() WHERE id = $1",
@@ -558,12 +605,27 @@ async fn activate(
     let p2p_infohash = publication_uuid
         .as_deref()
         .map(|uuid| crate::native_video_hls::p2p_infohash(uuid, 0));
+    let mask = sqlx::query_scalar!(
+        "SELECT rendition_mask FROM native_live_broadcasts WHERE media_id=$1",
+        media_id
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    let rendition_hashes: Vec<String> = publication_uuid
+        .as_ref()
+        .map(|uuid| {
+            rendition_heights(mask)
+                .map(|height| crate::native_video_hls::p2p_infohash(uuid, height))
+                .collect()
+        })
+        .unwrap_or_default();
     let session_id = sqlx::query_scalar!(
-        "INSERT INTO native_live_sessions (media_id, generation, p2p_infohash)
-         VALUES ($1, $2, $3) ON CONFLICT DO NOTHING RETURNING session_id",
+        "INSERT INTO native_live_sessions (media_id, generation, p2p_infohash,rendition_hashes,recorded)
+         SELECT $1,$2,$3,$4,save_replay FROM native_live_broadcasts WHERE media_id=$1 ON CONFLICT DO NOTHING RETURNING session_id",
         media_id,
         generation,
         p2p_infohash,
+        &rendition_hashes,
     )
     .fetch_optional(&mut **tx)
     .await?;
@@ -1030,6 +1092,7 @@ pub async fn recurring_replay_publication(
 }
 
 pub struct SessionReplay {
+    pub watch_uuid: Option<String>,
     pub generation: i64,
     pub ended_at: Option<OffsetDateTime>,
     pub status_id: Option<i64>,
@@ -1038,9 +1101,11 @@ pub struct SessionReplay {
 pub async fn session_replays(pool: &PgPool, media_id: i64) -> Result<Vec<SessionReplay>, DbError> {
     Ok(sqlx::query_as!(
         SessionReplay,
-        "SELECT ls.generation, ls.ended_at, m.status_id FROM native_live_sessions ls
+        r#"SELECT ls.generation, ls.ended_at, m.status_id,CASE WHEN w.media_id IS NOT NULL THEN v.uuid END AS "watch_uuid?" FROM native_live_sessions ls
          LEFT JOIN media_attachments m ON m.id = ls.replay_media_id
-         WHERE ls.media_id = $1 ORDER BY ls.generation DESC LIMIT 30",
+         LEFT JOIN video_publications v ON v.media_id=m.id
+         LEFT JOIN live_watch_links w ON w.media_id=m.id AND NOT w.announced
+         WHERE ls.media_id = $1 AND ls.recorded ORDER BY ls.generation DESC LIMIT 30"#,
         media_id,
     )
     .fetch_all(pool)
@@ -1269,8 +1334,9 @@ pub async fn allocate(
     permanent: bool,
     scheduled_starts: &[OffsetDateTime],
     playback: PlaybackOptions,
+    studio: StudioOptions,
 ) -> Result<Option<Broadcast>, DbError> {
-    if !playback.valid() {
+    if !playback.valid() || !matches!(studio.output_height, 0 | 480 | 720 | 1080) {
         return Ok(None);
     }
     let scheduled_at = scheduled_starts.first().copied();
@@ -1307,8 +1373,8 @@ pub async fn allocate(
         Broadcast,
         r#"INSERT INTO native_live_broadcasts
             (media_id, owner_account_id, channel_id, ingest_key_hash, permanent, scheduled_at,
-             scheduled_starts, dvr_window_seconds, latency_mode)
-           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
+             scheduled_starts, dvr_window_seconds, latency_mode, save_replay, output_height, chat_enabled, clips_enabled, rendition_mask)
+           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)
            RETURNING media_id, status_id, owner_account_id, channel_id,
                      broadcast_uuid, state, permanent, scheduled_at, scheduled_starts,
                      reconnect_deadline, key_generation, dvr_window_seconds, latency_mode"#,
@@ -1320,7 +1386,7 @@ pub async fn allocate(
         scheduled_at,
         scheduled_starts,
         playback.dvr_window_seconds,
-        playback.latency_mode,
+        playback.latency_mode, studio.save_replay, studio.output_height, studio.chat_enabled, studio.clips_enabled, studio.rendition_mask,
     )
     .fetch_one(&mut *tx)
     .await?;
@@ -1533,6 +1599,7 @@ mod tests {
                 dvr_window_seconds: 600,
                 latency_mode: 1,
             },
+            super::StudioOptions::default(),
         )
         .await
         .unwrap()

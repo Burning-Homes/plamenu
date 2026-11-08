@@ -163,6 +163,8 @@ plays both advertised HLS qualities, seeks, and confirms decoded frames on
 desktop and 320px layouts. It writes a video-frame screenshot under
 `target/e2e/`. HTTP/API import alone is not a substitute for this browser gate.
 
+For the two-way chat test, install XXIV Chat 0.8.50 or later on the PeerTube fixture, enable Fediverse login and set its trusted development instance to the Plamenu fixture URL. Run `PLAMENU_XXIVCHAT=1 ./dev e2e -k authenticated_remote_rooms`. The test imports a video in each direction, posts through both origin WebSockets and tries to reuse each identity grant.
+
 ## The Plamenu peers
 
 Two of the peers are this server, started and stopped by the test session

@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT s.uri, a.inbox_url,m.live_state,r.plays,CASE WHEN r.viewers_until>now() THEN r.viewers END AS viewers\n        FROM media_attachments m JOIN statuses s ON s.id=m.status_id JOIN remote_video_presentation r ON r.status_id=s.id JOIN accounts a ON a.id=s.account_id\n        WHERE m.id=$1 AND s.uri IS NOT NULL AND s.visibility IN ('public','unlisted') AND s.deleted_at IS NULL\n        AND (m.live_state IS NULL OR m.live_state='live')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "uri",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "statuses",
+            "name": "uri"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "inbox_url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "inbox_url"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "live_state",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media_attachments",
+            "name": "live_state"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "plays",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "remote_video_presentation",
+            "name": "plays"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "viewers",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      false,
+      true,
+      true,
+      null
+    ]
+  },
+  "hash": "e1259eed1e19b33f96fe4b8c4ca34b45044da93a852e91b2638b824d49e238ca"
+}

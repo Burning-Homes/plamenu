@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT discussion_url FROM remote_video_presentation WHERE status_id=$1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "discussion_url",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "remote_video_presentation",
+            "name": "discussion_url"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true
+    ]
+  },
+  "hash": "fbf13927e0c9dc75c2e0ea7925662f52c3fdf4db924dc8755b321d52b8eb3d89"
+}

@@ -388,6 +388,7 @@ pub struct AppState {
     /// The streaming subscriber registry; events reach it through the
     /// LISTEN task (`streaming::spawn`).
     pub streaming: Arc<Hub>,
+    pub(crate) chat: Arc<crate::web::chat::Hub>,
     pub webxdc_realtime: Arc<crate::webxdc_realtime::Hub>,
     /// 5-minute cache for the admin metrics endpoints (`admin_metrics`).
     pub metrics_cache: Arc<MetricsCache>,
@@ -492,6 +493,7 @@ impl AppState {
             video_analytics: Arc::new(crate::video_analytics::Collector::default()),
             federation_keyring,
             streaming: Arc::new(Hub::default()),
+            chat: Arc::default(),
             webxdc_realtime: Arc::new(crate::webxdc_realtime::Hub::default()),
             metrics_cache: Arc::new(MetricsCache::default()),
             rate_limiter: Arc::new(RateLimiter::default()),

@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT w.timing,w.audience,w.announced FROM live_watch_links w WHERE w.media_id=$1",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "timing",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_watch_links",
+            "name": "timing"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "audience",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "live_watch_links",
+            "name": "audience"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "announced",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "live_watch_links",
+            "name": "announced"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ce5398031002c9fc53f4f2041f2a09231e2d5680a5bec7f7b229b70fb9ce14b4"
+}

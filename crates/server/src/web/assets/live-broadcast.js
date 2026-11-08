@@ -2,6 +2,78 @@
 // works without JavaScript; this path uses the same broadcast and HLS session.
 (() => {
   'use strict';
+  const health = document.querySelector('[data-studio-health]');
+  let healthTimer;
+  async function refreshHealth() {
+    if (!health || !health.isConnected) return;
+    if (!document.hidden) {
+      try {
+        const response = await fetch(health.dataset.studioHealth, {credentials: 'same-origin', cache: 'no-store'});
+        if (!response.ok) throw new Error();
+        const sample = await response.json();
+        const monitor = document.querySelector('[data-studio-monitor]');
+        monitor.hidden = !sample.live;
+        if (!sample.live) monitor.querySelector('video').pause();
+        const uptime = Number.isFinite(sample.uptime) ?
+          [Math.floor(sample.uptime / 3600), Math.floor(sample.uptime / 60) % 60, sample.uptime % 60]
+            .map(n => String(n).padStart(2, '0')).join(':') : null;
+        const metrics = {...sample, uptime, bitrate: sample.bitrate == null ? null : sample.bitrate + ' kb/s'};
+        health.querySelectorAll('[data-metric]').forEach(node => { node.textContent = metrics[node.dataset.metric] ?? '—'; });
+        document.querySelector('[data-studio-state]').textContent = sample.state;
+      } catch {
+        health.querySelectorAll('[data-metric]').forEach(node => { node.textContent = '—'; });
+        health.querySelector('[data-metric="signal"]').textContent = health.dataset.unavailable;
+      }
+    }
+    healthTimer = window.setTimeout(refreshHealth, 5000);
+  }
+  refreshHealth();
+  window.addEventListener('pagehide', () => clearTimeout(healthTimer));
+  window.addEventListener('pageshow', event => { if (event.persisted) refreshHealth(); });
+  const details = document.querySelector('[data-studio-details]');
+  details?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const feedback = details.querySelector('[data-studio-feedback]');
+    const button = details.querySelector('button');
+    button.disabled = true;
+    try {
+      const response = await fetch(details.action, {method:'POST', headers:{Accept:'application/json'},
+        body:new URLSearchParams(new FormData(details))});
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error || health.dataset.unavailable);
+      document.querySelector('[data-studio-title]').textContent = result.title;
+      feedback.textContent = result.message;
+    } catch (error) {
+      feedback.textContent = error.message;
+    } finally { button.disabled = false; }
+  });
+  const room = document.querySelector('[data-studio-room]');
+  const chat = room?.querySelector('[data-stream-chat]');
+  if (chat && !room.hidden) chat.open = true;
+  const chatToggle = document.querySelector('[data-studio-chat-toggle]');
+  chatToggle?.addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = chatToggle.querySelector('button');
+    button.disabled = true;
+    try {
+      const response = await fetch(chatToggle.action, {method:'POST', credentials:'same-origin',
+        headers: {Accept:'application/json'}, body: new URLSearchParams(new FormData(chatToggle))});
+      if (!response.ok) throw new Error();
+      const enabled = await response.json();
+      room.hidden = !enabled;
+      const frame = chat.querySelector('iframe');
+      if (!enabled && frame) {
+        const template = document.createElement('template');
+        frame.replaceWith(template);
+        template.content.append(frame);
+      }
+      chat.open = enabled;
+      chatToggle.elements.enabled.value = enabled ? 'off' : 'on';
+      button.textContent = enabled ? chatToggle.dataset.disable : chatToggle.dataset.enable;
+    } catch {
+      document.querySelector('[data-studio-state]').textContent = health.dataset.unavailable;
+    } finally { button.disabled = false; }
+  });
   const root = document.querySelector('[data-live-browser]');
   if (!root) return;
   const camera = root.querySelector('[data-live-camera]');

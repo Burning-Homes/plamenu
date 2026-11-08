@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO live_chat_access(channel_id,subject_key,display_name,banned,expires_at) VALUES($1,$2,$3,$4,$5)\n                ON CONFLICT(channel_id,subject_key) DO UPDATE SET banned=excluded.banned,expires_at=excluded.expires_at",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Bool",
+        "Timestamptz"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d0fef771414de1c3efc4ce236ddbc164f95b4f0a7e4cc2673d054c590dd7e442"
+}

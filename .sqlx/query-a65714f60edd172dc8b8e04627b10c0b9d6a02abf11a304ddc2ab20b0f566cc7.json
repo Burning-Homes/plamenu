@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT a.plays,p.status_id AS \"status_id!\",s.account_id\n        FROM video_audience a JOIN public_native_videos p USING(media_id) JOIN statuses s ON s.id=p.status_id\n        WHERE a.media_id=$1 AND a.plays<>a.reported_plays AND s.visibility IN ('public','unlisted')\n        FOR UPDATE OF a SKIP LOCKED",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "plays",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "video_audience",
+            "name": "plays"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "status_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "public_native_videos",
+            "name": "status_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "account_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "statuses",
+            "name": "account_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      true,
+      false
+    ]
+  },
+  "hash": "a65714f60edd172dc8b8e04627b10c0b9d6a02abf11a304ddc2ab20b0f566cc7"
+}

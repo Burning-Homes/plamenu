@@ -886,6 +886,11 @@ async fn serve(state: AppState) -> Result<(), AnyError> {
         }
     }
     let mut recoverable = Vec::new();
+    // No clip writer survives a process restart. Deleting its journal queues
+    // any partial file for the ordinary quota-refunding cleanup worker.
+    sqlx::query!("DELETE FROM live_clips WHERE NOT ready")
+        .execute(&state.pool)
+        .await?;
     for replay in plamenu_db::native_live::recoverable_replays(&state.pool).await? {
         match state
             .media

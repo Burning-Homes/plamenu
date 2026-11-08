@@ -140,6 +140,7 @@ pub mod video_resources;
 pub mod video_source_edit;
 pub mod video_source_import;
 pub mod video_source_sync;
+pub(crate) mod video_views;
 pub mod video_worker;
 pub mod web;
 pub mod web_push;
@@ -238,6 +239,7 @@ fn make_request_span(request: &Request) -> tracing::Span {
 /// also match an unrelated `/loginfoo`.
 fn is_credential_path(path: &str) -> bool {
     const PREFIXES: &[&str] = &[
+        "/chat",
         "/login",        // password + security-key sign-in
         "/signup",       // registration (may carry an invite token)
         "/logout",       // session termination
@@ -314,6 +316,7 @@ fn content_security_policy(
     csp_reporting: bool,
     oauth_form_action: Option<&str>,
     embeddable: bool,
+    chat_frame: Option<&str>,
 ) -> axum::http::HeaderValue {
     use base64::Engine;
     use sha2::Digest;
@@ -333,6 +336,7 @@ fn content_security_policy(
         || "'self'".to_owned(),
         |callback| format!("'self' {callback}"),
     );
+    let frame_source = chat_frame.map_or_else(String::new, |origin| format!(" {origin}"));
     let frame_ancestors = if embeddable { "*" } else { "'none'" };
     // Federated P2P HLS needs to signal to the publisher's signed WSS tracker.
     // Hash manifests and all media HTTP still use our same-origin proxy; do
@@ -342,7 +346,7 @@ fn content_security_policy(
              style-src 'self' 'sha256-ZgqGuQlekW98cv0XQjYUGCLTvc3q5MkU+2SkqlFGoTM='; \
              style-src-attr 'unsafe-inline'; \
              img-src {media_sources}; media-src {media_sources}; connect-src 'self' wss:; \
-             worker-src 'self' blob:; frame-src https://*.{webxdc_domain}; \
+             worker-src 'self' blob:; frame-src https://*.{webxdc_domain}{frame_source}; \
              manifest-src 'self'; form-action {form_action}; \
              base-uri 'none'; frame-ancestors {frame_ancestors}; object-src 'none'{reporting}"
     ))
@@ -408,6 +412,12 @@ fn browser_login_throttle(
     response
 }
 
+fn is_chat_document(path: &str) -> bool {
+    path.strip_prefix("/chat/").is_some_and(|part| {
+        crate::routes::native_live_hls::valid_uuid(part.strip_suffix("/overlay").unwrap_or(part))
+    })
+}
+
 /// Global response hardening. Denies framing of every HTML page except the
 /// public, read-only status and music embeds; this blocks clickjacking of login, OAuth
 /// consent, and settings actions, and marks credential-bearing responses
@@ -430,12 +440,14 @@ async fn security_headers(
         .strip_prefix("/web/statuses/")
         .and_then(|rest| rest.strip_suffix("/embed"))
         .is_some_and(|id| id.parse::<i64>().is_ok());
+    let chat_document = is_chat_document(request.uri().path());
     let embeddable_music = web::music_embeds::is_frame_path(request.uri().path());
     let security = RequestSecurityContext::default();
     request.extensions_mut().insert(security.clone());
     let mut response = browser_login_throttle(next.run(request).await, login_locale);
     let embeddable_response =
-        (embeddable_status || embeddable_music) && response.status().is_success();
+        (embeddable_status || embeddable_music || chat_document) && response.status().is_success();
+    let chat_frame = response.extensions_mut().remove::<web::chat::ChatFrame>();
     let headers = response.headers_mut();
     // Content-type sniffing is refused everywhere, not just on HTML. It
     // matters most on `/media/{file}`, which serves attacker-supplied bytes
@@ -456,7 +468,8 @@ async fn security_headers(
     // Webxdc origin and explicit sensitive-route responses have the stricter
     // contract that they send no referrer at all. Preserve only that exact
     // stronger policy, never an arbitrary handler-supplied weaker policy.
-    let no_referrer = music_share
+    let no_referrer = chat_document
+        || music_share
         || webxdc_runtime
         || headers
             .get(header::REFERRER_POLICY)
@@ -496,6 +509,7 @@ async fn security_headers(
                 state.config.csp_reporting,
                 security.oauth_form_action(),
                 embeddable_response,
+                chat_frame.as_ref().map(|frame| frame.0.as_str()),
             ),
         );
     }

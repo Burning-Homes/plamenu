@@ -1,0 +1,71 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT p.media_id AS \"media_id!\",p.channel_id AS \"channel_id!\",c.owner_account_id AS owner_id,p.uuid AS \"uuid!\",\n        (m.live_state IS NOT NULL) AS \"live!\" FROM public_native_videos p LEFT JOIN native_live_broadcasts b USING(media_id)\n        JOIN video_channels c ON c.account_id=p.channel_id JOIN media_attachments m ON m.id=p.media_id\n        WHERE p.uuid=$1 AND coalesce(b.chat_enabled, EXISTS(SELECT 1 FROM video_chat_rooms WHERE media_id=p.media_id))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "media_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "public_native_videos",
+            "name": "media_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "channel_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "public_native_videos",
+            "name": "channel_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "owner_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "video_channels",
+            "name": "owner_account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "uuid!",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "public_native_videos",
+            "name": "uuid"
+          }
+        }
+      },
+      {
+        "ordinal": 4,
+        "name": "live!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      false,
+      true,
+      null
+    ]
+  },
+  "hash": "98464293303e065512ac56dd6e9b3847ec6336031edddeef393a03554d364298"
+}

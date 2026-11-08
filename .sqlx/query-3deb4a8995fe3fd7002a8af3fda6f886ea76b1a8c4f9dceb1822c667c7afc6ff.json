@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO live_watch_links(media_id,timing,audience)\n                SELECT $1,'never',w.audience FROM live_watch_links w JOIN native_live_sessions ls USING(media_id)\n                WHERE ls.session_id=$2 AND NOT w.announced ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "3deb4a8995fe3fd7002a8af3fda6f886ea76b1a8c4f9dceb1822c667c7afc6ff"
+}

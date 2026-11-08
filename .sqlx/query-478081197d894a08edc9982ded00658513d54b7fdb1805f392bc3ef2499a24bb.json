@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO video_audience(media_id,plays) VALUES($1,$2)\n            ON CONFLICT(media_id) DO UPDATE SET plays=video_audience.plays+excluded.plays RETURNING plays",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "plays",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "video_audience",
+            "name": "plays"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "478081197d894a08edc9982ded00658513d54b7fdb1805f392bc3ef2499a24bb"
+}

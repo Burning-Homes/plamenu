@@ -219,7 +219,7 @@ async fn refresh_owncast(state: &AppState, item: &media::Media) -> bool {
 
 /// Re-reads one broadcast's status from its origin, if the throttle and the
 /// failure backoff both allow it.
-async fn refresh_status(state: &AppState, status_id: i64) -> bool {
+pub(crate) async fn refresh_status(state: &AppState, status_id: i64) -> bool {
     if !claim(status_id) {
         return false;
     }
