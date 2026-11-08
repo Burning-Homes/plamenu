@@ -27,7 +27,7 @@ impl DiscoveryBudget for Budget {
         Box::pin(async move {
             if self
                 .remaining
-                .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
+                .try_update(Ordering::SeqCst, Ordering::SeqCst, |n| n.checked_sub(1))
                 .is_err()
             {
                 return Err(FederationError::DiscoveryStale);

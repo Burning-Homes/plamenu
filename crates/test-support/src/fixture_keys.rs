@@ -14,7 +14,7 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 /// with the same name receive independent keys. Never recycle an exhausted
 /// reserve: large fixtures must retain their distinct identities too.
 pub(super) fn rsa_keypair() -> KeyPairPem {
-    match NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |index| {
+    match NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |index| {
         (index < data::PAIRS.len()).then_some(index + 1)
     }) {
         Ok(index) => {

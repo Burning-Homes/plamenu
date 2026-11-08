@@ -49,7 +49,7 @@ fn allocate(last: &AtomicI64, unix_ms: i64) -> i64 {
         .filter(|value| *value >= 0)
         .expect("system clock outside the snowflake timestamp range");
     let previous = last
-        .fetch_update(Ordering::Relaxed, Ordering::Relaxed, |previous| {
+        .try_update(Ordering::Relaxed, Ordering::Relaxed, |previous| {
             previous
                 .checked_add(2)
                 .map(|next| next.max(floor | (previous & 1)))

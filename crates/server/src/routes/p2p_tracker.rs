@@ -51,7 +51,7 @@ impl Admission {
 
     fn try_on(connections: &'static AtomicUsize) -> Option<Self> {
         connections
-            .fetch_update(Ordering::AcqRel, Ordering::Relaxed, |count| {
+            .try_update(Ordering::AcqRel, Ordering::Relaxed, |count| {
                 (count < MAX_CONNECTIONS).then_some(count + 1)
             })
             .ok()

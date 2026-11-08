@@ -9,11 +9,6 @@ unused-ignored-advisory = "warn"
 ignore = [
   # rsa: timing side-channel risk in RSA private-key operations, including federation signing.
   "RUSTSEC-2023-0071",
-  # Temporary exception accepted 2026-10-26: crypto-bigint 0.5.5 via WebAuthn's
-  # published crypto-glue 0.1 dependency. Remove after a published WebAuthn
-  # upgrade eliminates the affected chain (crypto-bigint must be >=0.7.6).
-  # https://rustsec.org/advisories/RUSTSEC-2026-0387.html
-  "RUSTSEC-2026-0387",
 ]
 
 [licenses]
@@ -45,42 +40,30 @@ highlight = "all"
 # Exact versions keep new duplicates visible to the check.
 skip = [
   # Older RustCrypto APIs used by WebAuthn, RSA, and X.509 dependencies.
-  "aead@0.5.2",
-  "aes@0.8.4",
-  "aes-gcm@0.10.3",
   "argon2@0.5.3",
-  "base16ct@0.2.0",
   "blake2@0.10.6",
   "block-buffer@0.10.4",
-  "cipher@0.4.4",
   "const-oid@0.9.6",
   "cpufeatures@0.2.17",
-  "crypto-bigint@0.5.5",
   "crypto-common@0.1.7",
-  "ctr@0.9.2",
   "der@0.7.10",
   "digest@0.10.7",
-  "ecdsa@0.16.9",
-  "elliptic-curve@0.13.8",
-  "ff@0.13.1",
-  "ghash@0.5.1",
-  "group@0.13.0",
-  "hkdf@0.12.4",
   "hmac@0.12.1",
-  "inout@0.1.4",
-  "p256@0.13.2",
   "password-hash@0.5.0",
   "pem-rfc7468@0.7.0",
   "pkcs8@0.10.2",
-  "polyval@0.6.2",
-  "primeorder@0.13.6",
-  "rfc6979@0.4.0",
-  "sec1@0.7.3",
   "sha1@0.10.6",
   "sha2@0.10.9",
   "signature@2.2.0",
   "spki@0.7.3",
-  "universal-hash@0.5.1",
+
+  # ALTCHA still uses PBKDF2 0.12. WebAuthn's crypto-glue uses 0.13.
+  "pbkdf2@0.12.2",
+  # Federation uses stable RSA 0.9 and PKCS#1 0.7. WebAuthn uses RSA 0.10-rc.
+  "rsa@0.9.10",
+  "pkcs1@0.7.5",
+  # Tungstenite uses rand 0.9, alongside consumers of the newer RNG API.
+  "rand_chacha@0.9.0",
 
   # Versions required by WebAuthn, HTML sanitization, and middleware dependencies.
   "base64@0.21.7",

@@ -9,7 +9,7 @@ static NEXT: AtomicUsize = AtomicUsize::new(0);
 /// Callers own their strings. Generation/parameter/rotation tests must continue
 /// calling the production hash function explicitly.
 pub fn fixture_password_hash() -> String {
-    match NEXT.fetch_update(Ordering::Relaxed, Ordering::Relaxed, |index| {
+    match NEXT.try_update(Ordering::Relaxed, Ordering::Relaxed, |index| {
         (index < HASHES.len()).then_some(index + 1)
     }) {
         Ok(index) => HASHES[index].to_owned(),
