@@ -1121,6 +1121,8 @@ pub enum MediaDisplay {
 #[derive(Clone, Default)]
 pub struct ViewPrefs {
     pub expand_media: MediaDisplay,
+    pub video_management:
+        std::sync::Arc<HashMap<i64, plamenu_db::video_channel_access::ManagementTarget>>,
     pub bookmark_memberships: Option<std::sync::Arc<std::collections::HashMap<String, String>>>,
     /// Reveal content-warning text without the extra click.
     pub expand_spoilers: bool,
@@ -3882,6 +3884,19 @@ fn status_privileged_menu(status: &Status, ctx: &Ctx) -> Option<Markup> {
     })
 }
 
+pub(super) fn video_management_link(status: &Status, ctx: &Ctx) -> Option<Markup> {
+    use plamenu_db::video_channel_access::ManagementTarget;
+    let target = ctx
+        .prefs
+        .video_management
+        .get(&status.id().parse::<i64>().ok()?)?;
+    let href = match target {
+        ManagementTarget::Video { media_id } => format!("/videos/{media_id}/manage"),
+        ManagementTarget::Live { status_id } => format!("/videos/live/{status_id}"),
+    };
+    Some(html! { a.status__menu-item href=(href) { (ctx.locale.text("studio-manage")) } })
+}
+
 /// The "…" overflow menu: a `<details>` disclosure, so it opens without
 /// JavaScript too — JS only adds outside-click/Escape closing and viewport
 /// placement. The engagement-list links mean every menu has working
@@ -3896,6 +3911,7 @@ fn overflow_menu(status: &Status, ctx: &Ctx) -> Markup {
         details.status__menu data-status-menu {
             summary.action title=(ctx.locale.text("status-more-options")) { (icon("more")) }
             div.status__menu-pop {
+                @if let Some(link) = video_management_link(status, ctx) { (link) }
                 (video_settings_link(status, ctx.locale))
                 @if !url.is_empty() {
                     button.status__menu-item.status__menu-item--js type="button"

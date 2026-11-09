@@ -81,16 +81,26 @@ pub(super) async fn prefs_of<'a>(
     let Some((user, settings)) = viewer else {
         return Ok(view::ViewPrefs::default());
     };
+    let mut bookmarked = Vec::new();
+    let mut videos = Vec::new();
+    for entity in statuses {
+        collect_menu_statuses(entity, &mut bookmarked, &mut videos);
+    }
+    let video_management = plamenu_db::video_channel_access::management_targets(
+        &state.pool,
+        user.current.account.id,
+        &videos,
+        user.current.has_scope("read:media"),
+    )
+    .await?;
     let bookmark_memberships = if settings.bookmark_folders_enabled {
         let folders = super::bookmark_folders::directory(state, user).await?;
-        let mut ids = Vec::new();
-        if !folders.is_empty() {
-            for status in statuses {
-                collect_bookmarked(status, &mut ids);
-            }
+        if folders.is_empty() {
+            bookmarked.clear();
         }
         Some(std::sync::Arc::new(
-            bookmark::folders::memberships(&state.pool, user.current.account.id, &ids).await?,
+            bookmark::folders::memberships(&state.pool, user.current.account.id, &bookmarked)
+                .await?,
         ))
     } else {
         None
@@ -107,19 +117,26 @@ pub(super) async fn prefs_of<'a>(
             ReadingExpandMedia::HideAll => view::MediaDisplay::HideAll,
         },
         bookmark_memberships,
+        video_management: std::sync::Arc::new(video_management),
         expand_spoilers: settings.reading_expand_spoilers,
         autoplay_gifs: settings.reading_autoplay_gifs,
     })
 }
 
-/// Only saved posts on this page can have selected folders. Boosts, quotes,
-/// conversations and notifications carry the actual post inside a wrapper.
-fn collect_bookmarked(entity: &Value, ids: &mut Vec<i64>) {
+/// Menus on boosts, quotes, conversations and notifications act on the
+/// nested publication. Collect only the IDs that need viewer-specific data.
+fn collect_menu_statuses(entity: &Value, bookmarked: &mut Vec<i64>, videos: &mut Vec<i64>) {
     let status = view::Status(entity);
     if status.bookmarked()
         && let Ok(id) = status.id().parse()
     {
-        ids.push(id);
+        bookmarked.push(id);
+    }
+    if status.object_type() == Some("Video")
+        && !status.is_remote()
+        && let Ok(id) = status.id().parse()
+    {
+        videos.push(id);
     }
     for inner in [
         entity.get("reblog"),
@@ -131,7 +148,7 @@ fn collect_bookmarked(entity: &Value, ids: &mut Vec<i64>) {
     .flatten()
     .filter(|v| v.is_object())
     {
-        collect_bookmarked(inner, ids);
+        collect_menu_statuses(inner, bookmarked, videos);
     }
 }
 

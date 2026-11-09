@@ -1268,7 +1268,15 @@ pub async fn watch(
         .unwrap_or_else(|| video.account());
     let body = html! {
         section.column.thread__focus {
-            h1 { (title) }
+            header.video-form__heading {
+                h1 { (title) }
+                @if let Some(link) = super::view::video_management_link(&video, &ctx) {
+                    details.status__menu data-status-menu {
+                        summary.action title=(locale.text("status-more-options")) { (super::view::icon("more")) }
+                        div.status__menu-pop { (link) }
+                    }
+                }
+            }
             p { a href=(channel.profile_path()) { (channel.name_markup()) } }
             @if !status.spoiler_text.is_empty() { p { (status.spoiler_text) } }
             (super::view::media_section(&video,&ctx,&[]))

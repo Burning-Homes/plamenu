@@ -77,6 +77,164 @@ async fn context(state: &plamenu::AppState, stored: &status::Status, viewer: Opt
         .unwrap()
 }
 
+fn manage_item(path: &str) -> String {
+    format!(r#"<a class="status__menu-item" href="{path}">Manage video</a>"#)
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn published_video_menu_tracks_channel_authority(pool: PgPool) {
+    common::open_previews(&pool).await;
+    let owner = create_local_account(&pool, "owner", "Owner").await;
+    let publisher = create_local_account(&pool, "publisher", "Publisher").await;
+    let editor = create_local_account(&pool, "editor", "Editor").await;
+    let state = common::test_state_with(pool.clone(), StubFederation::with_actors([]));
+    let channel = plamenu::video::create_channel(&state, &owner, "films", "Films")
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO video_channel_grants(channel_id,account_id,role,accepted) VALUES ($1,$2,'publisher',true),($1,$3,'editor',false)")
+        .bind(channel.id).bind(publisher.id).bind(editor.id).execute(&pool).await.unwrap();
+    let own_post = film(&pool, publisher.id, channel.id).await;
+    let other_post = film(&pool, owner.id, channel.id).await;
+    let publications = plamenu_db::video::publications(&pool, &[own_post.id, other_post.id])
+        .await
+        .unwrap();
+    let owner_session = cookie(&state, owner.id).await;
+    let publisher_session = cookie(&state, publisher.id).await;
+    let editor_session = cookie(&state, editor.id).await;
+    for publication in &publications {
+        let manage = format!("/videos/{}/manage", publication.media_id);
+        let post = format!(
+            "/@{}/{}",
+            if publication.status_id == own_post.id {
+                "publisher"
+            } else {
+                "owner"
+            },
+            publication.status_id
+        );
+        for (viewer, allowed) in [
+            (Some(owner_session.as_str()), true),
+            (
+                Some(publisher_session.as_str()),
+                publication.status_id == own_post.id,
+            ),
+            (Some(editor_session.as_str()), false),
+            (None, false),
+        ] {
+            let (code, html) = page(&state, &post, viewer).await;
+            assert_eq!(code, StatusCode::OK);
+            assert_eq!(html.contains(&manage_item(&manage)), allowed);
+            assert_eq!(
+                page(&state, &manage, viewer).await.0 == StatusCode::OK,
+                allowed
+            );
+        }
+    }
+    status::create_local_reblog(&pool, editor.id, own_post.id)
+        .await
+        .unwrap();
+    for accepted in [true, false] {
+        sqlx::query(
+            "UPDATE video_channel_grants SET accepted=$1 WHERE channel_id=$2 AND account_id=$3",
+        )
+        .bind(accepted)
+        .bind(channel.id)
+        .bind(editor.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+        let (_, profile) = page(&state, "/@editor", Some(&editor_session)).await;
+        let publication = publications
+            .iter()
+            .find(|row| row.status_id == own_post.id)
+            .unwrap();
+        let manage = format!("/videos/{}/manage", publication.media_id);
+        assert_eq!(
+            profile.contains(&manage_item(&manage)),
+            accepted,
+            "boost of the original video"
+        );
+        assert_eq!(
+            page(&state, &manage, Some(&editor_session)).await.0 == StatusCode::OK,
+            accepted
+        );
+    }
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn broadcast_menu_opens_the_dashboard_or_the_accessible_video_manager(pool: PgPool) {
+    common::open_previews(&pool).await;
+    let owner = create_local_account(&pool, "creator", "Creator").await;
+    let editor = create_local_account(&pool, "editor", "Editor").await;
+    let state = common::test_state_with(pool.clone(), StubFederation::with_actors([]));
+    let channel = plamenu::video::create_channel(&state, &owner, "films", "Films")
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO video_channel_grants(channel_id,account_id,role,accepted) VALUES ($1,$2,'editor',true)")
+        .bind(channel.id).bind(editor.id).execute(&pool).await.unwrap();
+    let creator = cookie(&state, owner.id).await;
+    let collaborator = cookie(&state, editor.id).await;
+    for timing in ["now", "never"] {
+        let live = plamenu::native_live::create_with_options(
+            &state,
+            &owner,
+            channel.id,
+            "Live show",
+            "",
+            None,
+            "public",
+            false,
+            plamenu_db::native_live::PlaybackOptions {
+                dvr_window_seconds: 600,
+                latency_mode: 1,
+            },
+            &[],
+            &plamenu::video_metadata::Input::default(),
+            plamenu_db::native_live::StudioOptions::default(),
+            timing,
+        )
+        .await
+        .unwrap();
+        let publication = plamenu_db::video::publications(&pool, &[live.status.id])
+            .await
+            .unwrap()
+            .pop()
+            .unwrap();
+        let post = if timing == "now" {
+            format!("/@creator/{}", live.status.id)
+        } else {
+            format!("/watch/{}", publication.uuid)
+        };
+        let dashboard = format!("/videos/live/{}", live.status.id);
+        let manage = format!("/videos/{}/manage", publication.media_id);
+        let (code, html) = page(&state, &post, Some(&creator)).await;
+        assert_eq!(code, StatusCode::OK);
+        assert!(html.contains(&manage_item(&dashboard)));
+        assert_eq!(
+            page(&state, &dashboard, Some(&creator)).await.0,
+            StatusCode::OK
+        );
+        let (code, html) = page(&state, &post, Some(&collaborator)).await;
+        assert_eq!(code, StatusCode::OK);
+        assert!(!html.contains(&manage_item(&dashboard)));
+        assert_eq!(
+            page(&state, &dashboard, Some(&collaborator)).await.0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(html.contains(&manage_item(&manage)), timing == "now");
+        assert_eq!(
+            page(&state, &manage, Some(&collaborator)).await.0 == StatusCode::OK,
+            timing == "now"
+        );
+        assert!(
+            !page(&state, &post, None)
+                .await
+                .1
+                .contains("Manage video</a>")
+        );
+    }
+}
+
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 #[allow(
     clippy::too_many_lines,
