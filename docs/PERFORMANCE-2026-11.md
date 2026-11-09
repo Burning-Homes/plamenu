@@ -1,0 +1,119 @@
+# November 2026 performance audit
+
+This pass traced SQL-bearing loops through the server's request handlers, shared
+entity renderers, database helpers, federation ingest and workers. A loop over a
+batch already loaded by SQL is not an N+1. The candidates below issue additional
+statements inside the loop, or fetch data the caller discards.
+
+## Shape of the instance
+
+A read-only staging sample on November 9 found approximately 207k statuses, 42k
+accounts, 556k favourites, 21k media attachments and 259k retained discovery
+identities (PostgreSQL live-row estimates). The discovery directory had 80
+verified, enabled, directory-capable sources and 79 cached icons (median 4,489
+bytes). The catalogue had 5,528 profiles, 748 communities, 1,735 posts and 537
+videos. No account had custom filters at sampling time: the dense filter
+benchmark measures supported client behavior, not current staging traffic.
+These are aggregate sizes, not request frequencies or production latency.
+
+## Measured results
+
+| Focused router case | Response workload | SQL statements before → after | Median before → after | Speedup |
+| --- | --- | ---: | ---: | ---: |
+| `api/lemmy_community_posts` | 20 community posts | 805 → 10 | 210.88 → 19.01 ms | 11.1× |
+| `api/notification_requests` | 30 notification requests and previews | 1,065 → 69 | 149.72 → 17.53 ms | 8.5× |
+| `web/discovery_servers` | 20 server cards (19 cached icons) | 79 → 16 | 31.67 → 3.33 ms | 9.5× |
+| `api/filters_v2` | 25 filters with 50 keywords | 54 → 6 | 5.32 → 0.74 ms | 7.2× |
+
+The [measurement record](../bench/investigations/2026-11-09-read-paths.json)
+includes response sizes and median confidence intervals. These are local
+Criterion medians, not production response times: Intel Core
+i7-11700F, PostgreSQL 18 over loopback, optimized Cargo `iteration` profile,
+16 connections, 128 preparation requests and 20 samples per case. Each pair ran
+serially against the same v5 data; all four runs on the original application
+preceded the optimized runs. The new latency ceilings start at twice the
+optimized median, rounded up to a tenth of a millisecond; SQL ceilings use the
+observed statement count. Ordinary host load makes small timing differences
+less conclusive than the reductions in round trips.
+
+The filter JSON and all 30 notification requests were byte-identical. The
+directory HTML was identical after substituting the per-run CSRF token. For
+Lemmy, resolving typed post, community and creator aliases to the stable
+ActivityPub URIs in each response made the entire JSON document identical,
+including order, viewer state, counts and cursor. No bytes were removed from
+the workload to obtain the speedups.
+
+All four original measurements fail their new SQL ceilings; all four optimized
+measurements pass focused strict grading. Route tests cover both sides of the
+permission boundary: hidden previews stay null, a silenced server's icon cannot
+be fetched directly, and a filtered mixed Lemmy feed preserves the viewer's
+vote, bookmark, subscription, read state and creator role. The filter index also
+returns populated and empty child arrays on the correct parent.
+
+## Reproduce the comparison
+
+Use a disposable PostgreSQL 18 development server and the same checkout for both
+runs. To reproduce the baseline, apply only the benchmark changes from this pass
+to revision `a602f654`. Keep that binary, then build the optimized revision.
+Use the same seed v5 database for both. The following selects one case; repeat
+for each ID in the results table, with a separate Criterion directory each time:
+
+```sh
+PLAMENU_BENCH_READ_CASE=api/lemmy_community_posts \
+  CRITERION_HOME="$PWD/target/lemmy-comparison" \
+  ./dev bench --profile iteration -- --noplot
+./dev bench-check --filtered --strict --criterion-dir "$PWD/target/lemmy-comparison"
+```
+
+Run the grader on the optimized revision; the baseline should exceed the new
+ceilings. Set `PLAMENU_BENCH_DIAGNOSTICS` to a private directory to inspect
+the counted SQL and compare the untimed responses. Web bodies contain session
+CSRF tokens. Do not commit those dumps.
+
+## Priorities
+
+| Path | Finding |
+| --- | --- |
+| Lemmy post list | Each post renders a full Mastodon status for three viewer flags; also computes person and community aggregates whose counts are discarded. A mixed feed resolves boost targets and community attributions individually before rendering. |
+| Discovery server directory | Up to 200 candidate sources, two instance policy reads per eligible candidate, then one full icon blob per displayed source just to decide whether to emit an image URL. |
+| Mastodon v2 filter list | Two ordered child reads for every owned filter, even those with no rules. The existing v1 keyword and timeline matching paths already batch. |
+| Discovery recommendations, topics and wider search | Up to 2,000 journey candidates are checked one by one until a page fills. Post cards recheck the author's listing consent; video cards reread details and recommendation eligibility. Wider search checks per-source readiness. Benchmark a sparse/rejected journey as well as a full page before batching: tombstones, consent withdrawal and per-user moderation must remain live. |
+| Other Lemmy lists | Person details fetches up to `page × limit` account statuses and skips the offset in Rust; a deep page can transfer most of a prolific account’s posts. Comment rendering walks parents; community lists build aggregate and relationship views separately for each group. These require different fixtures than post feeds (deep threads, many groups). |
+| Notifications | The request inbox serializes the sender and last status per request. Admin report notifications load each report and its authorized projection. Ordinary grouped notification fixtures do not exercise these branches. |
+| Music clients | Subsonic playlist listings compute statistics per collection (including source visibility); download lists check container access and resolve each selected playable for up to 51 downloads. Use a library with many nonempty playlists and revoked sources before changing this. |
+| Federation, storage and workers | Move replay and remote attachment ingest remain in the per-item inventory. Discovery acquisition loops also perform per-item durable admission/accounting under locks. HLS waits and progressive streaming loops include bounded waits or reads of actual payload, so eliminating awaits alone is not a useful target. |
+
+The delivery queue had a separate investigation and active changes during this
+pass. It needs a failure/recovery workload, distinct from serial request latency.
+
+## What the database trace showed
+
+* The 20-post Lemmy response issued 805 statements. It recalculated the same
+  community's activity totals 20 times and ran the full status-rendering path
+  for every post. The feed now fetches boost targets and attributions in sets,
+  uses a projection of just the required post fields and viewer state, and loads
+  accounts and engagement counts for the returned page. Filtering still precedes
+  the page offset; mixed-feed cursors still refer to the original timeline row.
+* Thirty notification requests with 30 previews issued 1,065 statements. The
+  sender and status queries now run once per batch. The viewer's visibility is
+  checked before the previews are rendered; an inaccessible preview stays null
+  while the request and its sender remain visible.
+* Twenty server cards issued 79 statements, including 21 federation and 21
+  silence probes and 20 full icon lookups. Both policies are now applied to
+  the bounded set of candidate domains; icon presence is fetched for the
+  visible page and avatar fallback is looked up only where needed.
+* The account avatar lookup was already one statement, but its OR between
+  two URI membership tests defeated the URI index. On the benchmark DB,
+  `EXPLAIN (ANALYZE, BUFFERS)` on the same 60 negative URI probes for
+  both queries showed 65,367 accounts filtered and 8,129 shared buffers
+  touched before, versus a bitmap scan of `idx_accounts_uri` and 3 shared
+  buffers after. Both the custom and generic plans showed this difference.
+  Execution buffers exclude planning. No index or migration was required.
+* The dense filter list issued 25 keyword queries and 25 status-rule queries
+  for 25 filters. Both child tables are now read for the whole set of owned
+  IDs, retaining filter and child ordering and empty rule arrays.
+
+The optimized-profile Clippy check also identified a 38,208-byte folder-scan
+future embedded in the long-lived Music polling task. The worker now allocates
+that future only after claiming a folder. This changes idle task storage; it is
+not a measured reduction in process RSS or in active scan time.

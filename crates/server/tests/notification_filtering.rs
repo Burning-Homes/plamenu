@@ -247,7 +247,7 @@ async fn policy_v1_shape_and_update(pool: PgPool) {
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn private_mentions_policy_accept_filter_drop(pool: PgPool) {
-    let (_alice, alice_token) = user_with_token(&pool, "alice").await;
+    let (alice, alice_token) = user_with_token(&pool, "alice").await;
     let (bob, bob_token) = user_with_token(&pool, "bob").await;
     let (carol, carol_token) = user_with_token(&pool, "carol").await;
     let (_dave, dave_token) = user_with_token(&pool, "dave").await;
@@ -320,6 +320,40 @@ async fn private_mentions_policy_accept_filter_drop(pool: PgPool) {
     .await;
     assert_eq!(requests.as_array().unwrap().len(), 1);
     assert_eq!(requests[0]["account"]["id"], carol.id.to_string());
+
+    assert_eq!(requests[0]["last_status"]["visibility"], "direct");
+    // A request persists if its preview is no longer addressed to this
+    // recipient. Never return the now-private text through list or detail.
+    let preview: i64 = requests[0]["last_status"]["id"]
+        .as_str()
+        .unwrap()
+        .parse()
+        .unwrap();
+    sqlx::query("DELETE FROM status_mentions WHERE status_id=$1 AND account_id=$2")
+        .bind(preview)
+        .bind(alice.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let details_path = format!(
+        "/api/v1/notifications/requests/{}",
+        requests[0]["id"].as_str().unwrap()
+    );
+    for path in ["/api/v1/notifications/requests", details_path.as_str()] {
+        let (code, body) = api(
+            test_app(pool.clone()),
+            "GET",
+            path,
+            Some(&alice_token),
+            None,
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK);
+        let entry = body.as_array().map_or(&body, |rows| &rows[0]);
+        assert_eq!(entry["id"], requests[0]["id"]);
+        assert_eq!(entry["account"], requests[0]["account"]);
+        assert_eq!(entry.get("last_status"), Some(&Value::Null));
+    }
 
     let (status, policy) = api(
         test_app(pool.clone()),

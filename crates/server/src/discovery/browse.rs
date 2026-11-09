@@ -26,29 +26,60 @@ pub struct Page {
     pub next: Option<Cursor>,
 }
 
+/// Evaluate the very same policy for the directory list and the single-source
+/// icon/action paths. Keep the caller's ordering and scan cursor independent of
+/// the database's result order.
+pub async fn visible_source_ids<S: std::hash::BuildHasher>(
+    state: &AppState,
+    sources: &[db::Source],
+    domains: &HashSet<String, S>,
+) -> Result<HashSet<i64>, DbError> {
+    let now = OffsetDateTime::now_utc();
+    let candidates: Vec<_> = sources
+        .iter()
+        .filter_map(|source| {
+            let domain = crate::instance_policy::domain_from_url(&source.origin)?;
+            (source.enabled
+                && source.verified_at.is_some_and(|v| v <= now)
+                && source.capabilities.iter().any(|v| {
+                    matches!(
+                        v.as_str(),
+                        "directory" | "community_directory" | "video_catalogue"
+                    )
+                })
+                && !domains.contains(&domain))
+            .then_some((source.id, domain))
+        })
+        .collect();
+    let mut authorities: Vec<_> = candidates
+        .iter()
+        .map(|(_, domain)| domain.clone())
+        .collect();
+    authorities.sort_unstable();
+    authorities.dedup();
+    let normalized: Vec<_> = authorities
+        .iter()
+        .map(|d| crate::instance_policy::federation_domain(d))
+        .collect();
+    let allowed =
+        db::listable_source_domains(&state.pool, &authorities, &normalized, &state.config.domain)
+            .await?;
+    Ok(candidates
+        .into_iter()
+        .filter_map(|(id, domain)| allowed.contains(&domain).then_some(id))
+        .collect())
+}
+
 pub async fn source_visible<S: std::hash::BuildHasher>(
     state: &AppState,
     source: &db::Source,
     domains: &HashSet<String, S>,
 ) -> Result<bool, DbError> {
-    let now = OffsetDateTime::now_utc();
-    let Some(domain) = crate::instance_policy::domain_from_url(&source.origin) else {
-        return Ok(false);
-    };
-    Ok(source.enabled
-        && source.verified_at.is_some_and(|v| v <= now)
-        && source
-            .capabilities
-            .iter()
-            .any(|v| v == "directory" || v == "community_directory" || v == "video_catalogue")
-        && !domains.contains(&domain)
-        && crate::instance_policy::can_federate_url(
-            &state.pool,
-            &state.config.domain,
-            &source.origin,
-        )
-        .await?
-        && !plamenu_db::instance_policy::is_domain_silenced(&state.pool, &domain).await?)
+    Ok(
+        visible_source_ids(state, std::slice::from_ref(source), domains)
+            .await?
+            .contains(&source.id),
+    )
 }
 
 pub async fn eligible(

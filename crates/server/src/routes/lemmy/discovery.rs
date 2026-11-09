@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use crate::AppState;
 
 use super::auth::MaybeLemmyUser;
-use super::entities::{comment_view, community, person, post_view, post_view_with_read};
+use super::entities::{comment_view, community, person, post_view};
 use super::error::LemmyError;
 use super::ids::resolve_required;
 use plamenu_db::lemmy_id::Kind;
@@ -114,33 +114,13 @@ pub async fn person_details(
     .await?;
     let offset = usize::try_from((page - 1).saturating_mul(limit)).unwrap_or(usize::MAX);
     let statuses = statuses.into_iter().skip(offset).collect::<Vec<_>>();
-    let read_ids = match viewer {
-        Some(account_id) => {
-            let ids = statuses
-                .iter()
-                .filter(|status| status.in_reply_to_id.is_none())
-                .map(|status| status.id)
-                .collect::<Vec<_>>();
-            plamenu_db::post_read::read_ids(&state.pool, account_id, &ids).await?
-        }
-        None => std::collections::HashSet::new(),
-    };
     let mut posts = Vec::new();
     let mut comments = Vec::new();
     for status in statuses {
         let view = if status.in_reply_to_id.is_some() {
             comment_view(&state, &status, viewer).await.ok()
         } else if let Some(group) = community_of_root(&state, &status).await? {
-            Some(
-                post_view_with_read(
-                    &state,
-                    &status,
-                    &group,
-                    viewer,
-                    read_ids.contains(&status.id),
-                )
-                .await?,
-            )
+            Some(post_view(&state, &status, &group, viewer).await?)
         } else {
             None
         };
@@ -312,16 +292,6 @@ pub async fn search(
             },
         )
         .await?;
-        let read_ids = plamenu_db::post_read::read_ids(
-            &state.pool,
-            user.account.id,
-            &statuses
-                .iter()
-                .filter(|status| status.in_reply_to_id.is_none())
-                .map(|status| status.id)
-                .collect::<Vec<_>>(),
-        )
-        .await?;
         for status in statuses {
             if status.in_reply_to_id.is_some() && kind != "Posts" {
                 if let Ok(view) = comment_view(&state, &status, viewer).await
@@ -334,16 +304,7 @@ pub async fn search(
                 && let Some(group) = community_of_root(&state, &status).await?
                 && community_id.is_none_or(|id| id == group.id)
             {
-                posts.push(
-                    post_view_with_read(
-                        &state,
-                        &status,
-                        &group,
-                        viewer,
-                        read_ids.contains(&status.id),
-                    )
-                    .await?,
-                );
+                posts.push(post_view(&state, &status, &group, viewer).await?);
             }
         }
     }

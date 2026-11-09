@@ -1,0 +1,25 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT authority AS \"authority!\" FROM unnest($1::text[], $2::text[]) d(authority, federation_domain)\n         WHERE (lower(federation_domain) = lower($3) OR instance_domain_allowed(federation_domain))\n           AND NOT EXISTS (SELECT 1 FROM domain_blocks b\n                           WHERE b.domain=d.authority AND b.severity='silence')",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "authority!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "a30d9152b621c48b8fbead60905904f700603c686ea8b46f4b36ebffff1fca7c"
+}

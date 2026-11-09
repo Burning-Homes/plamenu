@@ -1,0 +1,52 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT id, custom_filter_id, status_id FROM custom_filter_statuses\n         WHERE custom_filter_id = ANY($1) ORDER BY custom_filter_id, id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "custom_filter_statuses",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "custom_filter_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "custom_filter_statuses",
+            "name": "custom_filter_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "status_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "custom_filter_statuses",
+            "name": "status_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "edabc81b034966e8e5d13a87ef6b77dcbdf2dece428f8a98813774bcb6268046"
+}

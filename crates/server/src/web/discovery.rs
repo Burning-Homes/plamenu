@@ -148,9 +148,10 @@ async fn sources(state: &AppState, user: &WebUser, after: i64) -> Result<Markup,
     let full = candidates.len() == 200;
     let mut scanned = after;
     let mut visible = Vec::new();
+    let allowed = browse::visible_source_ids(state, &candidates, &domains).await?;
     for source in candidates {
         scanned = source.id;
-        if browse::source_visible(state, &source, &domains).await? {
+        if allowed.contains(&source.id) {
             visible.push(source);
             if visible.len() == 21 {
                 break;
@@ -163,8 +164,15 @@ async fn sources(state: &AppState, user: &WebUser, after: i64) -> Result<Markup,
         full.then_some(scanned)
     };
     visible.truncate(20);
+    let ids: Vec<_> = visible.iter().map(|s| s.id).collect();
+    let server_images: std::collections::HashMap<_, _> = db::sources_with_icons(&state.pool, &ids)
+        .await?
+        .into_iter()
+        .map(|id| (id, format!("/web/discover/servers/{id}/icon")))
+        .collect();
     let actors: Vec<_> = visible
         .iter()
+        .filter(|s| !server_images.contains_key(&s.id))
         .flat_map(|s| {
             [
                 s.origin.clone(),
@@ -173,19 +181,7 @@ async fn sources(state: &AppState, user: &WebUser, after: i64) -> Result<Markup,
             ]
         })
         .collect();
-    let known_images = images::Images::load(state, user, &[], &actors).await?;
-    let mut server_images = std::collections::HashMap::new();
-    for source in &visible {
-        if db::server_icon(&state.pool, source.id)
-            .await?
-            .is_some_and(|i| i.image.is_some())
-        {
-            server_images.insert(
-                source.id,
-                format!("/web/discover/servers/{}/icon", source.id),
-            );
-        }
-    }
+    let known_images = images::avatars(state, user, &[], &actors).await?;
     let next = next.map(|after| format!("/discover?sources=true&source={after}"));
     Ok(html! {
         @if visible.is_empty() {p.empty {(l.text("discovery-empty-sources"))}}
@@ -193,7 +189,7 @@ async fn sources(state: &AppState, user: &WebUser, after: i64) -> Result<Markup,
             @for source in &visible {
                 article.discovery-card.discovery-server id=(format!("discovery-server-{}",source.id)) data-discovery-server=(source.id) {
                     header.discovery-card__identity {
-                        (images::avatar(server_images.get(&source.id).map(String::as_str).or_else(||known_images.get(&source.origin)).or_else(||known_images.get(&format!("{}/",source.origin))).or_else(||known_images.get(&format!("{}/actor",source.origin))), &view::icon("explore")))
+                        (images::avatar(server_images.get(&source.id).map(String::as_str).or_else(||known_images.get(&source.origin).map(String::as_str)).or_else(||known_images.get(&format!("{}/",source.origin)).map(String::as_str)).or_else(||known_images.get(&format!("{}/actor",source.origin)).map(String::as_str)), &view::icon("explore")))
                         div {h2 {(server_name(&source.origin))}}
                     }
                     div.discovery-card__actions {

@@ -242,7 +242,9 @@ pub fn spawn(state: AppState) -> JoinHandle<()> {
             let _ = super::journal::run_due(&state).await;
             match claim(&state).await {
                 Ok(Some(folder)) => {
-                    if process(&state, &folder).await.is_err() {
+                    // The scan future is ~38 KiB. Only allocate it while a folder
+                    // is claimed, not in the long-lived idle polling task.
+                    if Box::pin(process(&state, &folder)).await.is_err() {
                         let _=sqlx::query("UPDATE music_local_folders SET state='failed',last_error='Music folder is unavailable or changed; check its mount and retry',lease=NULL,lease_until=NULL,next_scan_at=now()+interval '60 seconds' WHERE id=$1 AND lease=$2").bind(folder.id).bind(&folder.lease).execute(&state.pool).await;
                     }
                 }

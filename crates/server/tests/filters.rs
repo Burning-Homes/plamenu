@@ -393,6 +393,30 @@ async fn v2_keyword_and_status_subresources(pool: PgPool) {
     assert_eq!(entry["status_id"], post_id);
     let entry_id = entry["id"].as_str().unwrap().to_owned();
 
+    let (_, empty) = api(
+        test_app(pool.clone()),
+        "POST",
+        "/api/v2/filters",
+        Some(&token),
+        Some(json!({"title":"empty", "context":["home"]})),
+    )
+    .await;
+    let (_, list) = api(
+        test_app(pool.clone()),
+        "GET",
+        "/api/v2/filters",
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(list[0]["id"], filter_id);
+    assert_eq!(list[0]["keywords"], json!([updated]));
+    assert_eq!(list[0]["statuses"], json!([entry]));
+    assert_eq!(
+        list[1], empty,
+        "an empty filter must not inherit another filter's rules"
+    );
+
     let (status, dup) = api(
         test_app(pool.clone()),
         "POST",

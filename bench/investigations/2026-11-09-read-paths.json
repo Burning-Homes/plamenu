@@ -1,0 +1,108 @@
+{
+  "scope": "focused hot_paths diagnostics (not release evidence)",
+  "date": "2026-11-09",
+  "cpu": "Intel Core i7-11700F",
+  "postgresql": "18.4",
+  "cargo_profile": "iteration",
+  "seed_version": "5",
+  "baseline_application": "a602f654a8aaef7863133823f099efdf8b907f89",
+  "workload": "Benchmark definitions in this change; same persistent v5 database for both binaries.",
+  "cases": {
+    "web/discovery_servers": {
+      "before": {
+        "bytes": 35525,
+        "queries": 79,
+        "median_ms": 31.66758,
+        "median_95pct_ci_ms": [
+          31.34942,
+          32.44583
+        ],
+        "samples": 20,
+        "setup_requests": 128
+      },
+      "after": {
+        "bytes": 35525,
+        "queries": 16,
+        "median_ms": 3.33058,
+        "median_95pct_ci_ms": [
+          3.26466,
+          3.38089
+        ],
+        "samples": 20,
+        "setup_requests": 128
+      }
+    },
+    "api/filters_v2": {
+      "before": {
+        "bytes": 7171,
+        "queries": 54,
+        "median_ms": 5.32452,
+        "median_95pct_ci_ms": [
+          5.23787,
+          5.57083
+        ],
+        "samples": 20,
+        "setup_requests": 128
+      },
+      "after": {
+        "bytes": 7171,
+        "queries": 6,
+        "median_ms": 0.73749,
+        "median_95pct_ci_ms": [
+          0.71918,
+          0.75662
+        ],
+        "samples": 20,
+        "setup_requests": 128
+      }
+    },
+    "api/lemmy_community_posts": {
+      "before": {
+        "bytes": 33417,
+        "queries": 805,
+        "median_ms": 210.88476,
+        "median_95pct_ci_ms": [
+          209.21458,
+          213.09582
+        ],
+        "samples": 20,
+        "setup_requests": 128
+      },
+      "after": {
+        "bytes": 33435,
+        "queries": 10,
+        "median_ms": 19.01092,
+        "median_95pct_ci_ms": [
+          18.77008,
+          19.45601
+        ],
+        "samples": 20,
+        "setup_requests": 128
+      }
+    },
+    "api/notification_requests": {
+      "before": {
+        "bytes": 170952,
+        "queries": 1065,
+        "median_ms": 149.71838,
+        "median_95pct_ci_ms": [
+          145.40109,
+          153.61297
+        ],
+        "samples": 20,
+        "setup_requests": 128
+      },
+      "after": {
+        "bytes": 170952,
+        "queries": 69,
+        "median_ms": 17.53064,
+        "median_95pct_ci_ms": [
+          17.2552,
+          18.15089
+        ],
+        "samples": 20,
+        "setup_requests": 128
+      }
+    }
+  }
+}

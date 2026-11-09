@@ -78,7 +78,7 @@ use time::{Duration, OffsetDateTime};
 
 /// Bump to invalidate existing `plamenu_bench` databases after changing the
 /// dataset shape below.
-pub const SEED_VERSION: &str = "4";
+pub const SEED_VERSION: &str = "5";
 
 const BENCH_DB: &str = "plamenu_bench";
 const RNG_SEED: u64 = 0x0050_6c61_6d65_6e75; // "Plamenu"
@@ -1132,6 +1132,8 @@ async fn seed(pool: &PgPool) {
     set_marker(pool, "list_id", &list_id.to_string()).await;
     set_marker(pool, "lookup_acct", &lookup_acct).await;
 
+    seed_discovery_directory(pool).await;
+
     // Fresh bulk-loaded tables have no planner statistics until autoanalyze
     // catches up — without this the first benches run on absurd plans
     // (measured: home timeline 2.8s stale vs 65ms analyzed).
@@ -1146,6 +1148,28 @@ async fn seed(pool: &PgPool) {
     set_marker(pool, "migrations", &applied.to_string()).await;
     record_dataset_baseline(pool).await;
     set_marker(pool, "version", SEED_VERSION).await;
+}
+
+/// A complete paginated server directory, with cached icons. Pause acquisition:
+/// a directory read serves retained evidence and must not require network work.
+async fn seed_discovery_directory(pool: &PgPool) {
+    sqlx::query("UPDATE discovery_settings SET enabled=true, paused=true WHERE singleton")
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query(
+        "INSERT INTO discovery_sources(id,origin,endpoint,canonical_uri,capabilities,verified_at,valid_until)
+         SELECT n,origin,origin||'/nodeinfo',origin||'/actor',ARRAY['directory'],now(), now()+interval '20 years'
+         FROM generate_series(1,80) n, LATERAL (SELECT 'https://directory-'||n||'.bench.invalid' AS origin) d",
+    ).execute(pool).await.unwrap();
+    sqlx::query(
+        "INSERT INTO discovery_server_icons(source_id,image,outcome)
+         SELECT id,$1,'cached' FROM discovery_sources WHERE id BETWEEN 2 AND 80",
+    )
+    .bind(&include_bytes!("../../src/web/assets/favicon.png")[..])
+    .execute(pool)
+    .await
+    .unwrap();
 }
 
 /// Benches hammer single tokens far past the API buckets; measurements must

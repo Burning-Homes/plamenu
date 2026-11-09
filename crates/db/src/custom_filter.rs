@@ -500,6 +500,21 @@ pub async fn statuses_for(
     Ok(rows)
 }
 
+/// Status rules for a filter list, in the same per-filter order as `statuses_for`.
+pub async fn statuses_for_filters(
+    pool: &PgPool,
+    ids: &[i64],
+) -> Result<Vec<CustomFilterStatus>, DbError> {
+    Ok(sqlx::query_as!(
+        CustomFilterStatus,
+        "SELECT id, custom_filter_id, status_id FROM custom_filter_statuses
+         WHERE custom_filter_id = ANY($1) ORDER BY custom_filter_id, id",
+        ids,
+    )
+    .fetch_all(pool)
+    .await?)
+}
+
 /// A status entry by id, only if the owning filter belongs to `account_id`.
 pub async fn find_owned_status(
     pool: &PgPool,

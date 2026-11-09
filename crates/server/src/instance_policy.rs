@@ -93,13 +93,17 @@ fn canonical_email_hash_for_login(email: &str) -> Option<String> {
     canonical_email_hash(email).ok()
 }
 
+pub(crate) fn federation_domain(remote_domain: &str) -> String {
+    normalize_domain(Some(remote_domain))
+        .unwrap_or_else(|_| remote_domain.trim().to_ascii_lowercase())
+}
+
 pub async fn can_federate_domain(
     pool: &PgPool,
     local_domain: &str,
     remote_domain: &str,
 ) -> Result<bool, plamenu_db::DbError> {
-    let normalized = normalize_domain(Some(remote_domain))
-        .unwrap_or_else(|_| remote_domain.trim().to_ascii_lowercase());
+    let normalized = federation_domain(remote_domain);
     if normalized.eq_ignore_ascii_case(local_domain) {
         return Ok(true);
     }

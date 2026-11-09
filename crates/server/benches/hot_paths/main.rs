@@ -501,6 +501,14 @@ async fn collect_case_metrics(fx: &Fixture, selection: &ReadSelection) {
                 ));
             }
         }
+        for &(marker, expected) in &case.occurrences {
+            let actual = text.matches(marker).count();
+            if actual != expected {
+                problems.push(format!(
+                    "{id}: expected {expected} occurrences of {marker:?}, got {actual}"
+                ));
+            }
+        }
         record_metrics(&id, queries, body.len());
     }
     assert!(
@@ -1414,6 +1422,9 @@ struct ReadCase {
     /// each go empty independently — a search whose statuses arm fills and
     /// whose account arm does not is the same size and a different endpoint.
     must_contain: Vec<&'static str>,
+    /// Count unambiguous row markers in the untimed response. A half-full page
+    /// can still clear a size floor and contain the right title.
+    occurrences: Vec<(&'static str, usize)>,
     /// Overrides [`MEASUREMENT`] where the median alone would overrun it and
     /// criterion would spend the run warning about it.
     measurement: Option<Duration>,
@@ -1427,12 +1438,18 @@ impl ReadCase {
             auth,
             min_len,
             must_contain: Vec::new(),
+            occurrences: Vec::new(),
             measurement: None,
         }
     }
 
     fn containing(mut self, needle: &'static str) -> Self {
         self.must_contain.push(needle);
+        self
+    }
+
+    fn exactly(mut self, marker: &'static str, count: usize) -> Self {
+        self.occurrences.push((marker, count));
         self
     }
 
@@ -1530,6 +1547,20 @@ fn api_cases(fx: &Fixture) -> Vec<ReadCase> {
     let sparse = || Auth::Bearer(fx.sparse_token.clone());
     let dense = || Auth::Bearer(fx.dense_token.clone());
     vec![
+        ReadCase::new("filters_v2", "/api/v2/filters", dense(), 5_000)
+            .containing("dense filter 24")
+            .containing("filterterm0")
+            .exactly(r#""filter_action":"#, 25)
+            .exactly(r#""whole_word":"#, 50),
+        ReadCase::new(
+            "lemmy_community_posts",
+            "/api/v3/post/list?community_name=bench_group&sort=New&limit=20",
+            sparse(),
+            20_000,
+        )
+        .containing("bench_group")
+        .containing(r#""next_page":"g:20""#)
+        .exactly(r#""creator_banned_from_community":"#, 20),
         ReadCase::new("home_sparse", "/api/v1/timelines/home", sparse(), 8_000),
         // The 1,500-follow persona is the suite's slowest read by an order of
         // magnitude; 20 samples of it alone overrun the default window.
@@ -1578,6 +1609,14 @@ fn api_cases(fx: &Fixture) -> Vec<ReadCase> {
             sparse(),
             500,
         ),
+        ReadCase::new(
+            "notification_requests",
+            "/api/v1/notifications/requests",
+            dense(),
+            20_000,
+        )
+        .exactly(r#""last_status":{"#, 30)
+        .containing("notifications_count"),
         ReadCase::new("notifications", "/api/v1/notifications", sparse(), 8_000),
         ReadCase::new(
             "notifications_grouped",
@@ -2497,6 +2536,16 @@ fn web_cases(fx: &Fixture) -> Vec<ReadCase> {
     // persona's session.
     let dense_cookie = || Auth::Cookie(format!("__Host-plamenu_session={}", fx.dense_token));
     vec![
+        ReadCase::new(
+            "discovery_servers",
+            "/discover?sources=true",
+            cookie(),
+            10_000,
+        )
+        .containing("directory-20.bench.invalid")
+        .containing("/web/discover/servers/20/icon")
+        .exactly("data-discovery-server=", 20)
+        .exactly(r#"src="/web/discover/servers/"#, 19),
         ReadCase::new("web_home", "/", cookie(), 20_000).containing("bench_sparse"),
         ReadCase::new("web_profile", "/@bench_popular", cookie(), 20_000)
             .containing("bench_popular"),

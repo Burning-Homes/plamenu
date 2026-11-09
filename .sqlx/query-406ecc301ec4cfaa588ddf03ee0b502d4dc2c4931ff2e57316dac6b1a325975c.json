@@ -1,0 +1,135 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT p.id AS \"status_id!\", s.text AS \"text?\",\n               EXISTS (SELECT 1 FROM group_locked_posts l\n                       WHERE l.group_account_id=p.community AND l.status_id=p.id) AS \"locked!\",\n               EXISTS (SELECT 1 FROM status_pins pin\n                       WHERE pin.account_id=p.community AND pin.status_id=p.id) AS \"featured!\",\n               role.permissions AS \"permissions?\", author.affiliation AS \"creator_affiliation?\",\n               coalesce(member.affiliation='outcast', false) AS \"viewer_banned!\",\n               f.pending AS \"follow_pending?\", coalesce(g.sensitive,false) AS \"sensitive_group!\",\n               g.posting_policy AS \"posting_policy?\",\n               s.deleted_at IS NULL AND EXISTS (\n                   SELECT 1 FROM bookmarks bm WHERE bm.account_id=$4\n                   AND bm.status_id=coalesce(s.reblog_of_id,p.id)) AS \"saved!\",\n               CASE WHEN s.deleted_at IS NOT NULL THEN NULL\n                    WHEN EXISTS (SELECT 1 FROM favourites fav WHERE fav.account_id=$4\n                                 AND fav.status_id=coalesce(s.reblog_of_id,p.id)) THEN 1\n                    WHEN EXISTS (SELECT 1 FROM status_dislikes d WHERE d.account_id=$4\n                                 AND d.status_id=coalesce(s.reblog_of_id,p.id)) THEN -1 END AS \"vote?\",\n               EXISTS (SELECT 1 FROM post_reads rd WHERE rd.account_id=$4 AND rd.status_id=p.id) AS \"read!\"\n        FROM unnest($1::bigint[], $2::bigint[], $3::bigint[]) p(id,community,creator)\n        LEFT JOIN statuses s ON s.id=p.id -- STUBKEEP: deleted responses retain their community and creator\n        LEFT JOIN groups g ON g.account_id=p.community\n        LEFT JOIN users u ON u.account_id=p.creator\n        LEFT JOIN user_roles role ON role.id=u.role_id\n        LEFT JOIN group_affiliations author ON author.group_account_id=p.community AND author.account_id=p.creator\n               AND (author.expires_at IS NULL OR author.expires_at>now())\n        LEFT JOIN group_affiliations member ON member.group_account_id=p.community AND member.account_id=$4\n               AND (member.expires_at IS NULL OR member.expires_at>now())\n        LEFT JOIN follows f ON f.account_id=$4 AND f.target_account_id=p.community\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "status_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "text?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "statuses",
+            "name": "text"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "locked!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 3,
+        "name": "featured!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "permissions?",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "user_roles",
+            "name": "permissions"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "creator_affiliation?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "group_affiliations",
+            "name": "affiliation"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "viewer_banned!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 7,
+        "name": "follow_pending?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "follows",
+            "name": "pending"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "sensitive_group!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 9,
+        "name": "posting_policy?",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "groups",
+            "name": "posting_policy"
+          }
+        }
+      },
+      {
+        "ordinal": 10,
+        "name": "saved!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 11,
+        "name": "vote?",
+        "type_info": "Int4",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 12,
+        "name": "read!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      null,
+      null,
+      true,
+      false,
+      null,
+      true,
+      null,
+      true,
+      null,
+      null,
+      null
+    ]
+  },
+  "hash": "406ecc301ec4cfaa588ddf03ee0b502d4dc2c4931ff2e57316dac6b1a325975c"
+}

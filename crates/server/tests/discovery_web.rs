@@ -199,6 +199,52 @@ async fn browsing_is_private_and_has_no_acquisition_or_import_side_effects(pool:
 }
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn directory_page_and_icon_route_observe_current_domain_policy(pool: PgPool) {
+    let f = fixture(&pool).await;
+    let second = source(&pool, "two.example:8443").await;
+    sqlx::query("INSERT INTO discovery_server_icons(source_id,image) VALUES ($1,$2),($3,NULL)")
+        .bind(second)
+        .bind(b"icon".as_slice())
+        .bind(f.source)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO accounts(id,username,domain,uri,public_key,inbox_url,avatar_file_name)
+        VALUES($1,'server','one.example','https://one.example/actor','','https://one.example/inbox','known.png')")
+        .bind(plamenu_db::id::next()).execute(&pool).await.unwrap();
+    let icon = format!("/web/discover/servers/{second}/icon");
+    let first_icon = format!("/web/discover/servers/{}/icon", f.source);
+    let directory = "/discover?sources=true";
+    let page = f.get(directory).await;
+    assert!(page.contains(&icon));
+    assert!(!page.contains(&first_icon));
+    assert!(
+        page.contains("/media/known.png"),
+        "missing icons fall back to a visible, already-resolved account"
+    );
+    assert_eq!(f.request("GET", &icon, &[]).await.2, "icon");
+    sqlx::query(
+        "INSERT INTO domain_blocks(id,domain,severity) VALUES (1,'two.example:8443','silence')",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    assert!(!f.get(directory).await.contains("two.example:8443"));
+    assert_eq!(f.request("GET", &icon, &[]).await.0, StatusCode::NOT_FOUND);
+    sqlx::query("DELETE FROM domain_blocks WHERE id=1")
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO domain_allows(id,domain) VALUES (1,'two.example:8443')")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let page = f.get(directory).await;
+    assert!(page.contains(&icon));
+    assert!(!page.contains("one.example"));
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn explicit_open_requires_csrf_resolves_one_profile_and_keeps_follow_separate(pool: PgPool) {
     let f = fixture(&pool).await;
     let path = format!("/web/discover/{}/open", f.entry);

@@ -3,13 +3,14 @@ use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
 
 use crate::AppState;
 use crate::actions::{DeleteMode, EditParams, PostParams};
 use crate::compose::PostFormat;
 
 use super::auth::{LemmyUser, MaybeLemmyUser};
-use super::entities::{community, person, post_view, post_view_with_read};
+use super::entities::{community, person, post_object, post_view};
 use super::error::LemmyError;
 use super::ids::{resolve_required, resolve_required_many};
 use plamenu_db::lemmy_id::Kind;
@@ -339,74 +340,105 @@ pub async fn list(
     if (query.saved_only || query.liked_only || query.disliked_only) && current.is_none() {
         return Err(LemmyError::unauthorized("not_logged_in"));
     }
-    let mut seen = std::collections::HashSet::new();
-    let mut candidate_entities = Vec::new();
-    for timeline_status in timeline {
-        let raw_cursor = timeline_status.id;
-        let status = match timeline_status.reblog_of_id {
-            Some(id) => match plamenu_db::status::find_by_id(&state.pool, id).await? {
-                Some(status) => status,
-                None => continue,
-            },
-            None => timeline_status,
-        };
-        if status.in_reply_to_id.is_some() || !seen.insert(status.id) {
-            continue;
-        }
-        let group = if let Some(group) = &wanted_group {
-            group.clone()
-        } else {
-            let Some(group) = crate::groups::communities_of_status(&state, &status)
-                .await
-                .map_err(LemmyError::from)?
-                .into_iter()
-                .next()
-            else {
-                continue;
+    let targets: Vec<_> = timeline.iter().filter_map(|s| s.reblog_of_id).collect();
+    let mut originals: HashMap<_, _> = plamenu_db::status::find_by_ids(&state.pool, &targets)
+        .await?
+        .into_iter()
+        .map(|s| (s.id, s))
+        .collect();
+    let mut seen = HashSet::new();
+    let roots: Vec<_> = timeline
+        .into_iter()
+        .filter_map(|row| {
+            let cursor = row.id;
+            let status = match row.reblog_of_id {
+                Some(id) => originals.remove(&id)?,
+                None => row,
             };
-            group
-        };
-        candidate_entities.push((raw_cursor, status, group));
-    }
-    let mut candidates = Vec::new();
-    for (raw_cursor, status, group) in candidate_entities {
-        let view = post_view_with_read(&state, &status, &group, viewer, false).await?;
-        if query.show_nsfw == Some(false) && view["post"]["nsfw"].as_bool() == Some(true) {
-            continue;
+            (status.in_reply_to_id.is_none()
+                && seen.insert(status.id)
+                && (query.show_nsfw != Some(false) || !status.sensitive))
+                .then_some((cursor, status))
+        })
+        .collect();
+    // Use the same local-mention-first, video-channel-excluding attribution
+    // as the object renderer; keep the raw timeline cursor for mixed feeds.
+    let mut first_group = HashMap::new();
+    if wanted_group.is_none() {
+        let ids: Vec<_> = roots.iter().map(|(_, s)| s.id).collect();
+        for (id, group) in plamenu_db::group::community_attributions_of(&state.pool, &ids).await? {
+            first_group.entry(id).or_insert(group);
         }
-        if query.saved_only && view["saved"].as_bool() != Some(true) {
-            continue;
-        }
-        if query.liked_only && view["my_vote"].as_i64() != Some(1) {
-            continue;
-        }
-        if query.disliked_only && view["my_vote"].as_i64() != Some(-1) {
-            continue;
-        }
-        candidates.push((raw_cursor, view));
     }
     let offset = if wanted_group.is_some() || cursor.is_some() {
         0
     } else {
         usize::try_from((page - 1).saturating_mul(limit)).unwrap_or(usize::MAX)
     };
-    let mut page = candidates
+    let limit = usize::try_from(limit).unwrap_or(usize::MAX);
+    let candidates = roots.into_iter().filter_map(|(cursor, status)| {
+        let group = wanted_group
+            .as_ref()
+            .map(|g| g.id)
+            .or_else(|| first_group.get(&status.id).copied())?;
+        Some((cursor, status, group))
+    });
+    // Ordinary requests only hydrate the returned page. For interaction
+    // filters, inspect the bounded candidate set before applying the offset.
+    let filtered = query.liked_only || query.disliked_only || query.saved_only;
+    let candidates: Vec<_> = if filtered {
+        candidates.collect()
+    } else {
+        candidates.skip(offset).take(limit).collect()
+    };
+    let keys: Vec<_> = candidates
+        .iter()
+        .map(|(_, s, g)| plamenu_db::lemmy_post::PostKey {
+            status: s.id,
+            group: *g,
+            creator: s.account_id,
+        })
+        .collect();
+    let details = plamenu_db::lemmy_post::details(&state.pool, &keys, viewer).await?;
+    let selected: Vec<_> = candidates
         .into_iter()
-        .skip(offset)
-        .take(usize::try_from(limit).unwrap_or(usize::MAX))
-        .collect::<Vec<_>>();
-    if let Some(account_id) = viewer {
-        let status_ids = page
-            .iter()
-            .filter_map(|(_, view)| view["post"]["id"].as_i64())
-            .collect::<Vec<_>>();
-        let read_ids =
-            plamenu_db::post_read::read_ids(&state.pool, account_id, &status_ids).await?;
-        for (_, view) in &mut page {
-            if let Some(id) = view["post"]["id"].as_i64() {
-                view["read"] = Value::Bool(read_ids.contains(&id));
-            }
-        }
+        .filter(|(_, s, _)| {
+            let d = &details[&s.id];
+            (!query.liked_only || d.vote == Some(1))
+                && (!query.disliked_only || d.vote == Some(-1))
+                && (!query.saved_only || d.saved)
+        })
+        .skip(if filtered { offset } else { 0 })
+        .take(limit)
+        .collect();
+    let ids: Vec<_> = selected.iter().map(|(_, s, _)| s.id).collect();
+    let counts = plamenu_db::status::engagement_for(&state.pool, &ids).await?;
+    let ids: Vec<_> = selected
+        .iter()
+        .flat_map(|(_, s, g)| [s.account_id, *g])
+        .collect();
+    let accounts: HashMap<_, _> = plamenu_db::account::find_by_ids(&state.pool, &ids)
+        .await?
+        .into_iter()
+        .map(|a| (a.id, a))
+        .collect();
+    let mut page = Vec::with_capacity(selected.len());
+    for (cursor, s, g) in selected {
+        let creator = accounts
+            .get(&s.account_id)
+            .ok_or_else(|| LemmyError::new(StatusCode::NOT_FOUND, "person_not_found"))?;
+        let group = accounts
+            .get(&g)
+            .ok_or_else(|| LemmyError::new(StatusCode::NOT_FOUND, "couldnt_find_community"))?;
+        let view = post_object(
+            &state,
+            &s,
+            group,
+            creator,
+            &details[&s.id],
+            counts.get(&s.id).copied().unwrap_or_default(),
+        )?;
+        page.push((cursor, view));
     }
     let next_page = if wanted_group.is_some() {
         (!page.is_empty())

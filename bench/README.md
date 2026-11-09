@@ -118,9 +118,9 @@ PLAMENU_BENCH_RESEED=1 ./dev bench
 
 | Group | Main cases |
 | --- | --- |
-| `api` | Timelines, threads, notifications, profiles, relationships, search, and trends |
+| `api` | Timelines, threads, notifications and request previews, filters, Lemmy community posts, profiles, relationships, search, and trends |
 | `write` | Posting, replies, edits, deletions, interactions, and signed inbox ingestion |
-| `web` | Home, profile, thread, notifications, lists, and explore pages |
+| `web` | Home, profile, thread, notifications, lists, explore, and the discovery server directory |
 | `ap` | Actor, followers, outbox, Note, and replies documents |
 | `stream` | Routing a status to one or fifty subscribers |
 | `db`, `db_jobs` | Account posts, account purge, trends refresh, delivery, link crawling, and post cleanup |
@@ -173,6 +173,13 @@ dispersion, and host load before attributing small timing changes to code.
 Query counts can reveal extra database work even when latency stays within
 budget. Use [`NPLUS1_INVENTORY.md`](../docs/NPLUS1_INVENTORY.md) to locate known
 per-item queries; counts alone do not identify their cause.
+
+The [November 2026 audit](../docs/PERFORMANCE-2026-11.md) compares four
+populated read paths before and after batching. Seed v5 adds 80 verified
+directory sources, 79 with cached icons, and pauses acquisition; the page
+renders 20 cards. The new API cases reuse the existing group, inbox and filter
+fixtures. Untimed response checks count the posts, previews, filters, rules
+and server cards so a partially empty response cannot pass as an improvement.
 
 ## Hot-path budgets
 

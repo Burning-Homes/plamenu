@@ -16,6 +16,15 @@ dataset changes can lower counts without improving code.
 | `ingest-store-remote-attachments` | medium | 100 per Note | Inbound attachment rows are inserted individually. |
 | `inbox-flag-report-per-target` | low | 50 targets | Each local target receives a distinct report; instance reports may also enqueue webhooks. |
 | `ingest-thread-ancestor-backfill` | low | 5 ancestors | Each missing ancestor requires guarded network fetch and full ingest. |
+| `discovery-journey-eligibility` | high | up to 2,000 journey IDs to fill 20 slots | Per-candidate eligibility and filtering; stale or rejected candidates can dominate a page. |
+| `discovery-card-policy` | medium | per rendered post/video | Card display can require stricter consent than indexing or search; post cards recheck the author and video cards recheck channel eligibility. |
+| `lemmy-comments-and-community-lists` | high | per comment/community | Comments walk parent chains and build nested views; community lists call the aggregate builder separately for each group. |
+| `music-download-selections` | medium | up to 51 downloads × 500 selected items | Rechecks container and playable access for the owner; do not reuse a stale authorization result. |
+| `subsonic-playlist-statistics` | medium | per returned playlist | Computing totals walks each collection's visible entries, in chunks of 100. |
+| `notification-admin-reports` | medium | per report on page | Report lookup and its authorized presentation are called per report; ordinary notification pages do not cover this. |
+
+See the [November pass](PERFORMANCE-2026-11.md) for workload sizes, measured
+fixes, and additional read and worker paths to investigate.
 
 ## Details
 

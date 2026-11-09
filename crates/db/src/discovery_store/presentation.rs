@@ -69,6 +69,17 @@ pub struct ServerIcon {
     pub image: Option<Vec<u8>>,
     pub due: bool,
 }
+/// A directory card needs only the icon URL. Never load the image bytes here.
+pub async fn sources_with_icons(
+    pool: &PgPool,
+    ids: &[i64],
+) -> Result<std::collections::HashSet<i64>, DbError> {
+    if ids.is_empty() {
+        return Ok(std::collections::HashSet::new());
+    }
+    Ok(sqlx::query_scalar!("SELECT source_id FROM discovery_server_icons WHERE source_id=ANY($1) AND image IS NOT NULL", ids).fetch_all(pool).await?.into_iter().collect())
+}
+
 pub async fn server_icon(pool: &PgPool, source: i64) -> Result<Option<ServerIcon>, DbError> {
     Ok(sqlx::query_as("SELECT icon_uri,image,next_check_at<=now() AS due FROM discovery_server_icons WHERE source_id=$1").bind(source).fetch_optional(pool).await?)
 }

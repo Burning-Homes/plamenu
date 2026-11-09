@@ -17,7 +17,7 @@ use serde_json::{Value, json};
 
 use super::params::{parse_body, repeated_form_field};
 use crate::auth::CurrentUser;
-use crate::entities::{account_json, render_statuses, rfc3339};
+use crate::entities::{filter_viewable, render_accounts, render_statuses, rfc3339};
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -202,41 +202,41 @@ pub struct RequestParams {
 }
 
 /// The Mastodon `NotificationRequest` entity.
-async fn request_json(
+async fn request_entities(
     state: &AppState,
     viewer: i64,
-    request: &NotificationRequest,
-) -> Result<Value, ApiError> {
-    let from = account::find_by_id(&state.pool, request.from_account_id)
-        .await?
-        .ok_or(ApiError::NotFound)?;
-    let account_entity =
-        account_json(&state.pool, &state.config.domain, &from, Some(viewer)).await?;
-    let last_status = match request.last_status_id {
-        Some(status_id) => match status::find_by_id(&state.pool, status_id).await? {
-            Some(item) if crate::entities::can_view(&state.pool, &item, Some(viewer)).await? => {
-                render_statuses(
-                    &state.pool,
-                    &state.config.domain,
-                    std::slice::from_ref(&item),
-                    Some(viewer),
-                )
-                .await?
-                .pop()
-                .unwrap_or(Value::Null)
-            }
-            _ => Value::Null,
-        },
-        None => Value::Null,
+    requests: &[NotificationRequest],
+) -> Result<Vec<Value>, ApiError> {
+    let senders: Vec<_> = requests.iter().map(|r| r.from_account_id).collect();
+    let accounts = account::find_by_ids(&state.pool, &senders).await?;
+    let rendered =
+        render_accounts(&state.pool, &state.config.domain, &accounts, Some(viewer)).await?;
+    let accounts: std::collections::HashMap<_, _> =
+        accounts.iter().map(|a| a.id).zip(rendered).collect();
+
+    let ids: Vec<_> = requests.iter().filter_map(|r| r.last_status_id).collect();
+    let rows = status::find_by_ids(&state.pool, &ids).await?;
+    let visible = filter_viewable(&state.pool, &rows, Some(viewer)).await?;
+    let rendered = if visible.is_empty() {
+        Vec::new()
+    } else {
+        render_statuses(&state.pool, &state.config.domain, &visible, Some(viewer)).await?
     };
-    Ok(json!({
-        "id": request.id.to_string(),
-        "created_at": rfc3339(request.created_at)?,
-        "updated_at": rfc3339(request.updated_at)?,
-        "notifications_count": request.notifications_count.to_string(),
-        "account": account_entity,
-        "last_status": last_status,
-    }))
+    let statuses: std::collections::HashMap<_, _> =
+        visible.iter().map(|s| s.id).zip(rendered).collect();
+    requests
+        .iter()
+        .map(|r| {
+            Ok(json!({
+                "id": r.id.to_string(),
+                "created_at": rfc3339(r.created_at)?,
+                "updated_at": rfc3339(r.updated_at)?,
+                "notifications_count": r.notifications_count.to_string(),
+                "account": accounts.get(&r.from_account_id).ok_or(ApiError::NotFound)?,
+                "last_status": r.last_status_id.and_then(|id| statuses.get(&id)),
+            }))
+        })
+        .collect()
 }
 
 fn requests_link_header(domain: &str, limit: i64, page: &[NotificationRequest]) -> HeaderMap {
@@ -280,10 +280,7 @@ pub async fn requests_index(
         limit,
     )
     .await?;
-    let mut entities = Vec::with_capacity(requests.len());
-    for request in &requests {
-        entities.push(request_json(&state, current.account.id, request).await?);
-    }
+    let entities = request_entities(&state, current.account.id, &requests).await?;
     let headers = requests_link_header(&state.config.domain, limit, &requests);
     Ok((headers, Json(Value::Array(entities))))
 }
@@ -306,7 +303,10 @@ pub async fn request_show(
         .await?
         .ok_or(ApiError::NotFound)?;
     Ok(Json(
-        request_json(&state, current.account.id, &request).await?,
+        request_entities(&state, current.account.id, std::slice::from_ref(&request))
+            .await?
+            .pop()
+            .ok_or(ApiError::NotFound)?,
     ))
 }
 

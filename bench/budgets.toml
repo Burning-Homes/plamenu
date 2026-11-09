@@ -11,6 +11,12 @@
 
 [budgets]
 
+# Populated November reads; see docs/PERFORMANCE-2026-11.md for comparisons.
+"api/filters_v2" = { ms = 1.5, queries = 6, bytes = 7171, calibrated = "2026-11-09" }
+"api/lemmy_community_posts" = { ms = 38.1, queries = 10, bytes = 33435, calibrated = "2026-11-09" }
+"api/notification_requests" = { ms = 35.1, queries = 69, bytes = 170952, calibrated = "2026-11-09" }
+"web/discovery_servers" = { ms = 6.7, queries = 16, bytes = 35525, calibrated = "2026-11-09" }
+
 # Includes the actor’s identity-proof lookup.
 "ap/actor" = { ms = 1.29, queries = 3, bytes = 5441, calibrated = "2026-07-28" }
 "ap/followers_collection" = { ms = 2.6, queries = 4, bytes = 841, calibrated = "2026-08-22" }

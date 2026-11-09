@@ -52,6 +52,7 @@ pub mod lemmy_emoji;
 pub mod lemmy_id;
 pub mod lemmy_inbox;
 pub mod lemmy_media;
+pub mod lemmy_post;
 pub mod lemmy_user;
 pub mod link_verification;
 pub mod list;

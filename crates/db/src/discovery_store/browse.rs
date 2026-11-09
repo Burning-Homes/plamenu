@@ -12,11 +12,14 @@ pub async fn resolved_avatars(
     actor_uris: &[String],
     viewer: i64,
 ) -> Result<Vec<ResolvedAvatar>, DbError> {
+    // Form a single array of page URIs so PostgreSQL can probe the accounts URI
+    // index. An OR between two membership tests scanned the entire account table.
     Ok(sqlx::query_as::<_, ResolvedAvatar>(
         "SELECT id,uri,avatar_file_name,avatar_remote_url FROM accounts
-         WHERE (uri=ANY($2) OR uri IN (
+         WHERE uri=ANY(ARRAY(
+             SELECT unnest($2::text[]) UNION ALL
              SELECT actor_uri FROM discovery_entries WHERE id=ANY($1)
-             UNION SELECT channel_uri FROM discovery_video_details WHERE entry_id=ANY($1)
+             UNION ALL SELECT channel_uri FROM discovery_video_details WHERE entry_id=ANY($1)
          )) AND suspended_at IS NULL AND silenced_at IS NULL
          AND NOT account_hidden($3,id)",
     )
@@ -180,4 +183,27 @@ pub async fn browse_sources(pool: &PgPool, after: i64) -> Result<Vec<super::Sour
     )
     .fetch_all(pool)
     .await?)
+}
+
+/// Apply the directory's live federation and silence policy in one snapshot.
+/// Federation uses a normalized authority; the silence record is keyed by the
+/// URL authority (including a non-default port).
+pub async fn listable_source_domains(
+    pool: &PgPool,
+    domains: &[String],
+    federation_domains: &[String],
+    local_domain: &str,
+) -> Result<std::collections::HashSet<String>, DbError> {
+    if domains.is_empty() {
+        return Ok(std::collections::HashSet::new());
+    }
+    let rows = sqlx::query_scalar!(
+        r#"SELECT authority AS "authority!" FROM unnest($1::text[], $2::text[]) d(authority, federation_domain)
+         WHERE (lower(federation_domain) = lower($3) OR instance_domain_allowed(federation_domain))
+           AND NOT EXISTS (SELECT 1 FROM domain_blocks b
+                           WHERE b.domain=d.authority AND b.severity='silence')"#, domains, federation_domains, local_domain,
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().collect())
 }

@@ -426,10 +426,28 @@ pub async fn index_v2(
 ) -> Result<Json<Value>, ApiError> {
     current.require_scope("read:filters")?;
     let filters = custom_filter::owned_by(&state.pool, current.account.id).await?;
-    let mut entities = Vec::with_capacity(filters.len());
-    for filter in &filters {
-        entities.push(serialize_filter(&state, filter).await?);
+    if filters.is_empty() {
+        return Ok(Json(json!([])));
     }
+    let ids: Vec<_> = filters.iter().map(|f| f.id).collect();
+    let mut keywords = std::collections::HashMap::<_, Vec<_>>::new();
+    for row in custom_filter::keywords_for_filters(&state.pool, &ids).await? {
+        keywords.entry(row.custom_filter_id).or_default().push(row);
+    }
+    let mut statuses = std::collections::HashMap::<_, Vec<_>>::new();
+    for row in custom_filter::statuses_for_filters(&state.pool, &ids).await? {
+        statuses.entry(row.custom_filter_id).or_default().push(row);
+    }
+    let entities = filters
+        .iter()
+        .map(|f| {
+            filter_json(
+                f,
+                keywords.get(&f.id).map_or(&[], Vec::as_slice),
+                statuses.get(&f.id).map_or(&[], Vec::as_slice),
+            )
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(Json(Value::Array(entities)))
 }
 

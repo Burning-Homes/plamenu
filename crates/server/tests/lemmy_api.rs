@@ -823,6 +823,22 @@ async fn community_feed_reports_and_admin_lifecycle_use_real_state(pool: PgPool)
     assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.json);
     assert_eq!(saved.json["post_view"]["saved"], true);
 
+    // A filtered mixed feed (community Announce + original) must project the
+    // same viewer, group and author state as the mutation response.
+    let filtered = request_json(
+        app.clone(),
+        "GET",
+        "/api/v3/post/list?saved_only=true&liked_only=true",
+        Some(&reporter_token),
+        None,
+    )
+    .await;
+    assert_eq!(filtered.status, StatusCode::OK);
+    assert_eq!(filtered.json["posts"], json!([saved.json["post_view"]]));
+    assert_eq!(filtered.json["posts"][0]["subscribed"], "Subscribed");
+    assert_eq!(filtered.json["posts"][0]["creator_is_moderator"], true);
+    assert_eq!(filtered.json["posts"][0]["read"], true);
+
     let comment = request_json(
         app.clone(),
         "POST",

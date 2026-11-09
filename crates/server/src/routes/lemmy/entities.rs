@@ -1,4 +1,8 @@
 use plamenu_db::account::Account;
+use plamenu_db::{
+    lemmy_post,
+    status::{Engagement, Status},
+};
 use serde_json::{Value, json};
 
 use crate::AppState;
@@ -65,11 +69,7 @@ pub async fn community(
         Some(viewer) => plamenu_db::follow::find(&state.pool, viewer, account.id).await?,
         None => None,
     };
-    let subscribed = match follow {
-        Some(edge) if edge.pending => "Pending",
-        Some(_) => "Subscribed",
-        None => "NotSubscribed",
-    };
+    let subscribed = subscription(follow.map(|edge| edge.pending));
     let blocked = match viewer {
         Some(viewer) => plamenu_db::block::exists(&state.pool, viewer, account.id).await?,
         None => false,
@@ -81,29 +81,14 @@ pub async fn community(
         }
         None => false,
     };
-    let description = lemmy_markdown_text(
-        (!account.note_source.is_empty()).then_some(account.note_source.as_str()),
-        &account.note,
-    );
-    let community = json!({
-        "id": account.id,
-        "name": account.username,
-        "title": if account.display_name.is_empty() { account.username.as_str() } else { account.display_name.as_str() },
-        "description": (!description.is_empty()).then_some(description),
-        "removed": account.suspended(),
-        "published": published,
-        "updated": rfc3339(account.updated_at).map_err(LemmyError::from)?,
-        "deleted": false,
-        "nsfw": sidecar.as_ref().is_some_and(|group| group.sensitive),
-        "actor_id": account_uri(&state.config.domain, account),
-        "local": account.is_local(),
-        "icon": avatar_url(&state.config.domain, account, false),
-        "banner": header_url(&state.config.domain, account, false),
-        "hidden": !account.discoverable.unwrap_or(false),
-        "posting_restricted_to_mods": sidecar.as_ref().is_some_and(plamenu_db::group::Group::posting_restricted_to_mods),
-        "instance_id": instance_id_for_domain(account.domain.as_deref()),
-        "visibility": "Public",
-    });
+    let community = community_object(
+        state,
+        account,
+        sidecar.as_ref().is_some_and(|g| g.sensitive),
+        sidecar
+            .as_ref()
+            .is_some_and(plamenu_db::group::Group::posting_restricted_to_mods),
+    )?;
     Ok(json!({
         "community": community,
         "subscribed": subscribed,
@@ -124,96 +109,124 @@ pub async fn community(
     }))
 }
 
-pub async fn post_view(
-    state: &AppState,
-    status: &plamenu_db::status::Status,
-    community_account: &Account,
-    viewer: Option<i64>,
-) -> Result<Value, LemmyError> {
-    let read = match viewer {
-        Some(account_id) => {
-            plamenu_db::post_read::contains(&state.pool, account_id, status.id).await?
-        }
-        None => false,
-    };
-    post_view_with_read(state, status, community_account, viewer, read).await
+fn subscription(pending: Option<bool>) -> &'static str {
+    match pending {
+        Some(true) => "Pending",
+        Some(false) => "Subscribed",
+        None => "NotSubscribed",
+    }
 }
 
-/// Build a post view when a page handler has already loaded read state for the
-/// whole page in one query.
-pub async fn post_view_with_read(
+fn community_object(
     state: &AppState,
-    status: &plamenu_db::status::Status,
-    community_account: &Account,
-    viewer: Option<i64>,
-    read: bool,
+    account: &Account,
+    sensitive: bool,
+    restricted: bool,
 ) -> Result<Value, LemmyError> {
+    let description = lemmy_markdown_text(
+        (!account.note_source.is_empty()).then_some(account.note_source.as_str()),
+        &account.note,
+    );
+    Ok(json!({
+        "id": account.id,
+        "name": account.username,
+        "title": if account.display_name.is_empty() { account.username.as_str() } else { account.display_name.as_str() },
+        "description": (!description.is_empty()).then_some(description),
+        "removed": account.suspended(),
+        "published": rfc3339(account.created_at)?,
+        "updated": rfc3339(account.updated_at).map_err(LemmyError::from)?,
+        "deleted": false,
+        "nsfw": sensitive,
+        "actor_id": account_uri(&state.config.domain, account),
+        "local": account.is_local(),
+        "icon": avatar_url(&state.config.domain, account, false),
+        "banner": header_url(&state.config.domain, account, false),
+        "hidden": !account.discoverable.unwrap_or(false),
+        "posting_restricted_to_mods": restricted,
+        "instance_id": instance_id_for_domain(account.domain.as_deref()),
+        "visibility": "Public",
+    }))
+}
+
+pub async fn post_view(
+    state: &AppState,
+    status: &Status,
+    group: &Account,
+    viewer: Option<i64>,
+) -> Result<Value, LemmyError> {
+    let facts = lemmy_post::details(
+        &state.pool,
+        &[lemmy_post::PostKey {
+            status: status.id,
+            group: group.id,
+            creator: status.account_id,
+        }],
+        viewer,
+    )
+    .await?;
+    let details = facts
+        .get(&status.id)
+        .ok_or(crate::error::ApiError::NotFound)?;
     let creator = plamenu_db::account::find_by_id(&state.pool, status.account_id)
         .await?
         .ok_or_else(|| LemmyError::new(axum::http::StatusCode::NOT_FOUND, "person_not_found"))?;
-    let rendered =
-        crate::entities::render_status(&state.pool, &state.config.domain, status, viewer)
-            .await
-            .map_err(LemmyError::from)?;
-    let source = plamenu_db::status::source_of(&state.pool, status.id).await?;
-    let body = lemmy_markdown_body(source, &status.content);
-    let engagement = plamenu_db::status::engagement_for(&state.pool, &[status.id])
-        .await?
-        .remove(&status.id)
-        .unwrap_or_default();
-    let locked =
-        plamenu_db::group::thread_locked(&state.pool, community_account.id, status.id).await?;
-    let featured = !plamenu_db::pin::pinned_of(&state.pool, community_account.id, &[status.id])
-        .await?
-        .is_empty();
-    let creator_admin = if creator.is_local() {
-        plamenu_db::role::for_account(&state.pool, creator.id)
-            .await?
-            .is_some_and(|role| role.can(plamenu_db::role::permission::ADMINISTRATOR))
-    } else {
-        false
-    };
-    let creator_mod = matches!(
-        plamenu_db::group::affiliation_of(&state.pool, community_account.id, creator.id).await?,
-        Some(plamenu_db::group::Affiliation::Owner | plamenu_db::group::Affiliation::Moderator)
-    );
-    let creator_banned =
-        plamenu_db::group::affiliation_of(&state.pool, community_account.id, creator.id).await?
-            == Some(plamenu_db::group::Affiliation::Outcast);
-    let community_view = community(state, community_account, viewer).await?;
-    let published = rfc3339(status.created_at).map_err(LemmyError::from)?;
-    let my_vote = if rendered["favourited"].as_bool() == Some(true) {
-        Some(1)
-    } else if rendered["downvoted"].as_bool() == Some(true) {
-        Some(-1)
-    } else {
-        None
-    };
+    let counts = plamenu_db::status::engagement_for(&state.pool, &[status.id]).await?;
+    post_object(
+        state,
+        status,
+        group,
+        &creator,
+        details,
+        counts.get(&status.id).copied().unwrap_or_default(),
+    )
+}
+
+pub(super) fn post_object(
+    state: &AppState,
+    status: &Status,
+    community_account: &Account,
+    creator: &Account,
+    details: &lemmy_post::PostDetails,
+    engagement: Engagement,
+) -> Result<Value, LemmyError> {
+    if !community_account.is_group() {
+        return Err(LemmyError::new(
+            axum::http::StatusCode::NOT_FOUND,
+            "couldnt_find_community",
+        ));
+    }
+    let published = rfc3339(status.created_at)?;
+    let creator_admin = creator.is_local()
+        && details.permissions.unwrap_or(0) & plamenu_db::role::permission::ADMINISTRATOR != 0;
+    let affiliation = details
+        .creator_affiliation
+        .as_deref()
+        .and_then(plamenu_db::group::Affiliation::parse);
     Ok(json!({
         "post": {
             "id": status.id,
             "name": status.title.as_deref().filter(|title| !title.is_empty()).unwrap_or("Untitled post"),
             "url": status.external_url,
-            "body": body,
+            "body": lemmy_markdown_text(details.text.as_deref(), &status.content),
             "creator_id": creator.id,
             "community_id": community_account.id,
             "removed": false,
-            "locked": locked,
+            "locked": details.locked,
             "published": published,
             "updated": status.edited_at.and_then(|at| rfc3339(at).ok()),
             "deleted": false,
             "nsfw": status.sensitive,
-            "ap_id": crate::entities::status_uri_for_account(&state.config.domain, status, &creator),
+            "ap_id": crate::entities::status_uri_for_account(&state.config.domain, status, creator),
             "local": status.uri.is_none(),
             "language_id": 1,
-            "featured_community": featured,
+            "featured_community": details.featured,
             "featured_local": false,
         },
-        "creator": person(state, &creator, creator_admin).await?["person"],
-        "community": community_view["community"],
-        "creator_banned_from_community": creator_banned,
-        "banned_from_community": community_view["banned_from_community"],
-        "creator_is_moderator": creator_mod,
+        "creator": person_object(state, creator)?,
+        "community": community_object(state, community_account, details.sensitive_group, details.posting_policy.as_deref().is_some_and(|p| plamenu_db::group::PostingPolicy::parse(p).restricted_to_mods()))?,
+        "creator_banned_from_community": affiliation == Some(plamenu_db::group::Affiliation::Outcast),
+        "banned_from_community": details.viewer_banned,
+        "creator_is_moderator": matches!(affiliation, Some(plamenu_db::group::Affiliation::Owner | plamenu_db::group::Affiliation::Moderator)),
         "creator_is_admin": creator_admin,
         "counts": {
             "post_id": status.id,
@@ -224,12 +237,12 @@ pub async fn post_view_with_read(
             "published": published,
             "newest_comment_time": published,
         },
-        "subscribed": community_view["subscribed"],
-        "saved": rendered["bookmarked"],
-        "read": read,
+        "subscribed": subscription(details.follow_pending),
+        "saved": details.saved,
+        "read": details.read,
         "hidden": false,
         "creator_blocked": false,
-        "my_vote": my_vote,
+        "my_vote": details.vote,
         "unread_comments": 0,
     }))
 }
@@ -330,10 +343,8 @@ pub async fn comment_view(
             "distinguished": false,
             "language_id": 1,
         },
-        "creator": person(state, &creator, creator_admin).await?["person"],
-        // A comment embeds only the post entity, not the viewer's post-view
-        // read flag, so avoid an otherwise per-comment post-read lookup.
-        "post": post_view_with_read(state, &root, &group, viewer, false).await?["post"],
+        "creator": person_object(state, &creator)?,
+        "post": post_view(state, &root, &group, viewer).await?["post"],
         "community": group_view["community"],
         "counts": {
             "comment_id": comment.id,
@@ -369,6 +380,14 @@ pub async fn person(
     account: &Account,
     is_admin: bool,
 ) -> Result<Value, LemmyError> {
+    Ok(json!({
+        "person": person_object(state, account)?,
+        "counts": person_counts(state, account.id).await?,
+        "is_admin": is_admin,
+    }))
+}
+
+fn person_object(state: &AppState, account: &Account) -> Result<Value, LemmyError> {
     let published = rfc3339(account.created_at).map_err(LemmyError::from)?;
     let updated = rfc3339(account.updated_at).map_err(LemmyError::from)?;
     let fields = account
@@ -388,7 +407,7 @@ pub async fn person(
                 .collect::<Vec<_>>()
         })
         .unwrap_or_default();
-    let person = json!({
+    Ok(json!({
         "id": account.id,
         "name": account.username,
         "display_name": (!account.display_name.is_empty()).then_some(account.display_name.as_str()),
@@ -406,11 +425,6 @@ pub async fn person(
         "bot_account": account.is_bot,
         "instance_id": instance_id_for_domain(account.domain.as_deref()),
         "extra_fields": fields,
-    });
-    Ok(json!({
-        "person": person,
-        "counts": person_counts(state, account.id).await?,
-        "is_admin": is_admin,
     }))
 }
 

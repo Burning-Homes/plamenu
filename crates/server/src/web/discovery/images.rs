@@ -13,28 +13,7 @@ impl Images {
         actors: &[String],
     ) -> Result<Self, ApiError> {
         let ids: Vec<_> = entries.iter().map(|entry| entry.id).collect();
-        let rows = db::resolved_avatars(&state.pool, &ids, actors, user.current.account.id).await?;
-        let allow_direct =
-            crate::entities::allow_direct_media(&state.pool, Some(user.current.account.id)).await;
-        let mut images = HashMap::new();
-        for (id, uri, file, remote) in rows {
-            let image = file
-                .map(|file| format!("https://{}/media/{file}", state.config.domain))
-                .or_else(|| {
-                    remote.map(|_| {
-                        crate::entities::media_proxy_url(
-                            &state.config.domain,
-                            "avatar",
-                            id,
-                            false,
-                            allow_direct,
-                        )
-                    })
-                });
-            if let Some(image) = image {
-                images.insert(uri, image);
-            }
-        }
+        let images = avatars(state, user, &ids, actors).await?;
         let uris: Vec<String> = sqlx::query_scalar("SELECT actor_uri FROM discovery_entries WHERE id=ANY($1) AND actor_uri IS NOT NULL UNION SELECT canonical_uri FROM discovery_entries WHERE id=ANY($1) AND kind IN ('profile','community') UNION SELECT channel_uri FROM discovery_video_details WHERE entry_id=ANY($1) UNION SELECT unnest($2::text[])")
             .bind(&ids).bind(actors).fetch_all(&state.pool).await.map_err(plamenu_db::DbError::from)?;
         let labels = db::actor_labels(&state.pool, &uris, user.current.account.id)
@@ -68,6 +47,43 @@ impl Images {
     pub(super) fn get(&self, actor: &str) -> Option<&str> {
         self.0.get(actor).map(String::as_str)
     }
+}
+
+pub(super) async fn avatars(
+    state: &AppState,
+    user: &WebUser,
+    ids: &[i64],
+    actors: &[String],
+) -> Result<HashMap<String, String>, ApiError> {
+    if ids.is_empty() && actors.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows = db::resolved_avatars(&state.pool, ids, actors, user.current.account.id).await?;
+    if rows.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let allow_direct =
+        crate::entities::allow_direct_media(&state.pool, Some(user.current.account.id)).await;
+    let mut images = HashMap::new();
+    for (id, uri, file, remote) in rows {
+        let image = file
+            .map(|file| format!("https://{}/media/{file}", state.config.domain))
+            .or_else(|| {
+                remote.map(|_| {
+                    crate::entities::media_proxy_url(
+                        &state.config.domain,
+                        "avatar",
+                        id,
+                        false,
+                        allow_direct,
+                    )
+                })
+            });
+        if let Some(image) = image {
+            images.insert(uri, image);
+        }
+    }
+    Ok(images)
 }
 
 pub(super) fn avatar(image: Option<&str>, fallback: &Markup) -> Markup {
