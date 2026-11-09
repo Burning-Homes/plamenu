@@ -84,6 +84,7 @@ async fn mention_page(
         })
         .collect();
     let mut skip = (page - 1).saturating_mul(limit);
+    let page_size = usize::try_from(limit).expect("page limit is clamped to 1..=50");
     let mut views = Vec::new();
     for chunk in selected.chunks(50) {
         let rows: Vec<_> = chunk.iter().map(|(_, s, _)| (*s).clone()).collect();
@@ -108,7 +109,7 @@ async fn mention_page(
                 replies,
                 base,
             )?);
-            if views.len() as i64 == limit {
+            if views.len() == page_size {
                 return Ok(views);
             }
         }
