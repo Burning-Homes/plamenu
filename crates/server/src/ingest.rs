@@ -2122,8 +2122,8 @@ async fn promote_edited_remote_status(
     media::promote_for_status(&state.pool, stored.id).await?;
     let mut mention_notify = Vec::new();
     let mut quote_notify = None;
-    if delivery_effects && stored.visibility == "direct" {
-        {
+    if delivery_effects {
+        if stored.visibility == "direct" {
             let mut conn = state
                 .pool
                 .acquire()
