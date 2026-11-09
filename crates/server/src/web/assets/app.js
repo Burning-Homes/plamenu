@@ -4829,7 +4829,9 @@
         };
         let expected = expectedHash();
         for (let attempt = 0; live && typeof expected !== "string" && attempt < 6; attempt++) {
-          await new Promise((resolve) => setTimeout(resolve, 500));
+          // The previous manifest normally predates the newest live segment.
+          // Wait only if a fresh manifest still lacks the requested hash.
+          if (attempt > 0) await new Promise((resolve) => setTimeout(resolve, 500));
           if (!refreshPending) {
             refreshPending = peerHashes(checksumUrl, true).finally(() => { refreshPending = null; });
           }
@@ -5158,20 +5160,6 @@
     return data?.frag?.type === 'subtitle' || data?.context?.type === 'subtitleTrack'
       || data?.details?.startsWith('subtitleTrack') || data?.details?.startsWith('subtitleFrag');
   }
-  function catchUpBufferedLive(video, hls, rewound) {
-    if (rewound || video.paused || video.readyState < 2) return false;
-    const target = hls.liveSyncPosition;
-    const edge = hls.latestLevelDetails?.edge;
-    if (!Number.isFinite(target) || !Number.isFinite(edge) ||
-        target - video.currentTime <= .25) return false;
-    for (let n = 0; n < video.buffered.length; n++) {
-      if (video.buffered.start(n) <= target && target + .1 < video.buffered.end(n)) {
-        video.currentTime = target;
-        return true;
-      }
-    }
-    return false;
-  }
   function initHlsVideo(video) {
     const hlsUrl = video.getAttribute("data-hls");
     if (!hlsUrl) return;
@@ -5247,7 +5235,7 @@
       const sync = hlsPlayer.liveSyncPosition;
       if (Number.isFinite(sync) && video.currentTime >= sync - 1) rewoundLive = false;
       else if (video.currentTime < previousTime - .5) rewoundLive = true;
-      hlsPlayer.config.liveMaxLatencyDuration = rewoundLive ? Infinity : 5;
+      hlsPlayer.config.liveMaxLatencyDuration = rewoundLive ? Infinity : hlsPlayer.userConfig.liveMaxLatencyDuration;
     });
     let vodPending = false;
     let vodTimer = null;
@@ -5409,7 +5397,7 @@
       };
       goLive.addEventListener("click", () => {
         rewoundLive = false;
-        if (hlsPlayer) hlsPlayer.config.liveMaxLatencyDuration = 5;
+        if (hlsPlayer) hlsPlayer.config.liveMaxLatencyDuration = hlsPlayer.userConfig.liveMaxLatencyDuration;
         const edge = liveEdge();
         if (edge !== null) {
           lastLiveTime = edge;
@@ -5486,14 +5474,14 @@
                   // bytes reach MSE. Keep catch-up inside the decoded buffer;
                   // seeking to its empty end repeatedly stops healthy live.
                   liveSyncMode: 'buffered',
-                  // Use seconds, not segment counts: compatible origins may
-                  // publish four-second segments instead of our two seconds.
-                  liveSyncDuration: 4,
-                  liveMaxLatencyDuration: 5,
-                  // A recovered stall must not permanently add another
-                  // segment to the live-edge target. Explicit DVR rewinds
-                  // use the separate unbounded-latency intent above.
-                  liveSyncOnStallIncrease: 0,
+                  // Leave room for a playlist reload, segment transfer and
+                  // checksum verification. Scale the reserve to the encoder's
+                  // actual segment duration, including passthrough GOPs.
+                  // Imported broadcasts retain their bounded seconds-based
+                  // target even when the upstream uses longer segments.
+                  ...(video.hasAttribute('data-remote-live')
+                    ? { liveSyncDuration: 4, liveMaxLatencyDuration: 5, liveSyncOnStallIncrease: 0 }
+                    : { liveSyncDurationCount: 3, liveMaxLatencyDurationCount: 6 }),
                   // The origin deletes segments as the window slides; a
                   // player that keeps retrying a gone segment never
                   // recovers, so let it jump the gap instead.
@@ -5552,13 +5540,6 @@
               });
             }
             if (live) {
-              // hls.js checks live sync when the playlist arrives. A safe
-              // buffered target may become available only after that check;
-              // converge to that selected target after the real bytes append
-              // rather than retaining the extra maximum-latency slack.
-              hls.on(Hls.Events.FRAG_BUFFERED, () => {
-                catchUpBufferedLive(video, hls, rewoundLive);
-              });
               hls.on(Hls.Events.LEVEL_UPDATED, (_event, data) => {
                 hls.p2pEngine?.applyDynamicConfig({ core: {
                   httpNotReceivingBytesTimeoutMs: liveSegmentTimeout(Number(data?.details?.targetduration)),

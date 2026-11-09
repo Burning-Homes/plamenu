@@ -51,6 +51,17 @@ test('cold live sharing retries an unpublished checksum manifest, but never retr
   assert.equal(await options({}, undefined, false, async () => { attempts++; return null; }), null);
   assert.equal(attempts, 1);
 });
+test('concurrent live validators immediately share a refresh for a newly published segment', async () => {
+  let requests = 0;
+  const config = await options({}, undefined, true, async () => ++requests === 1 ? {} : { 'next.ts': hash });
+  const validate = config.core.validateHTTPSegment;
+  const good = validate('https://video.test/next.ts', undefined, data);
+  const bad = validate('https://video.test/next.ts', undefined, data.subarray(1));
+  assert.equal(requests, 2);
+  assert.deepEqual(await Promise.all([good, bad]), [true, false]);
+  assert.equal(requests, 2);
+});
+
 test('native encoded proxy ranges are verified without treating mixed HTTP completion as trusted', async () => {
   const config = await options({ 'movie.mp4': { '10-13': hash } });
   const encoded = Buffer.from('https://origin.test/movie.mp4').toString('base64url');

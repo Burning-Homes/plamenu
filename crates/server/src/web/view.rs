@@ -2999,6 +2999,7 @@ fn media_markup(media: &[Value], ctx: &Ctx, language: Option<&str>, owner: Optio
                                         data-p2p-sha256=[p2p.and_then(|p| p.get("sha256_url")).and_then(Value::as_str)]
                                         data-p2p-swarm=[p2p.and_then(|p| p.get("swarm_id")).and_then(Value::as_str)]
                                         data-live=[live_state]
+                                        data-remote-live[live_state == Some("live") && item.get("remote_url").and_then(Value::as_str).is_some()]
                                         data-live-dvr=[item.get("live").and_then(|l| l.get("dvr_window_seconds")).and_then(Value::as_i64)]
                                         data-live-playback-error=[(live_state == Some("live")).then(|| ctx.locale.text("status-live-playback-error"))]
                                         data-live-basic=[(live_state == Some("live")).then(|| ctx.locale.text("status-live-basic-stream"))]
