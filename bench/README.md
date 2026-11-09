@@ -80,7 +80,7 @@ pass that directory explicitly to `bench-check --criterion-dir` when overriding 
 The synthetic dataset contains about 61,000 remote accounts across 4,500
 domains and 450,000 statuses, plus 300 local accounts. It includes replies,
 groups, polls, events, articles, media, tags, moderation state, and interactions.
-Its four main accounts exercise different workloads:
+The five fixture accounts exercise different workloads.
 
 | Account | Workload |
 | --- | --- |
@@ -88,6 +88,7 @@ Its four main accounts exercise different workloads:
 | `bench_dense` | About 1,500 follows, lists, filters, blocks, mutes, and notifications |
 | `bench_popular` | About 12,000 followers and 2,000 posts |
 | `bench_writer` | Posting to 5,000 followers across shared inboxes |
+| `bench_moderator` | Staff report notifications and private music playlists |
 
 These disposable accounts use `bench-password`. Query `SELECT key, value FROM
 bench_seed` for fixture IDs; IDs change on reseeding.
@@ -118,9 +119,9 @@ PLAMENU_BENCH_RESEED=1 ./dev bench
 
 | Group | Main cases |
 | --- | --- |
-| `api` | Timelines, threads, notifications and request previews, filters, Lemmy community posts, profiles, relationships, search, and trends |
+| `api` | Timelines, threads, notifications and request previews, filters, Lemmy posts, comments, community and private-message lists, staff reports, Subsonic playlists, profiles, relationships, search, and trends |
 | `write` | Posting, replies, edits, deletions, interactions, and signed inbox ingestion |
-| `web` | Home, profile, thread, notifications, lists, explore, and the discovery server directory |
+| `web` | Home, profile, thread, notifications, lists, explore, and the discovery server and people directories |
 | `ap` | Actor, followers, outbox, Note, and replies documents |
 | `stream` | Routing a status to one or fifty subscribers |
 | `db`, `db_jobs` | Account posts, account purge, trends refresh, delivery, link crawling, and post cleanup |
@@ -164,6 +165,14 @@ navigation bell with at least 1,000 notifications already read. They force the
 respective PostgreSQL plan on one connection and move the marker only inside
 a transaction that is rolled back. The router benchmarks keep the server's
 ordinary plan selection.
+
+The sparse people directory crosses 64 ineligible journey entries before it
+can render 20 cards. The Lemmy cases assert 20 comments, communities and
+private messages each. The report inbox requires 20 moderator action links.
+The playlist index counts accessible songs and their whole-second durations,
+including repeated entries. The signed gallery Create sends 20 distinct
+remote images plus a duplicate. After timing, the harness checks that each
+distinct image produced one attachment and one download job.
 
 The router runs without a listening socket, HTTP parsing, or TLS. The dev
 PostgreSQL configuration disables fsync, outbound delivery is stubbed, and

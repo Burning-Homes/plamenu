@@ -219,3 +219,59 @@ An isolated repeat of `write/post_favourite` passed strict filtered grading:
 diagnostic as a separate measurement; it does not convert the full run into a
 pass. Clippy passed the touched targets in the audit checkout and the complete
 workspace on local `main` with its existing uncommitted work.
+
+## Follow-up sweep
+
+The November 10 read-only staging sample found 8,565 retained discovery entries.
+Of these, 6,293 were profiles or communities. Only 179 entries referred to a
+stored account, across 50 accounts. The largest direct-message inbox contained
+178 message references, and the largest remote attachment set contained 28
+items. The median, 95th and 99th percentiles among statuses with remote media
+were one, two and four. Of 20,706 remote media rows, 4,706 had no stored
+original, thumbnail or caption. Staging held one moderation report and zero
+music playlists at inspection time.
+
+The new cases request entire client responses. The Lemmy fixtures check 20
+nested comments, 20 communities and 20 direct messages from a 60-message inbox.
+The discovery journey must advance past 64 newly ineligible candidates before
+it can display all 20 cards. The gallery sends a signed ActivityPub Create with
+20 distinct images and a repeated URL. Its postcondition counts both the
+attachments and their processing jobs. Two further cases use an isolated
+moderator with 20 reports and a music client with 20 private playlists. Each
+playlist repeats an accessible track and references a second owner's private
+track. The index must report exactly two songs and 24 whole seconds per list.
+
+Lemmy now walks comment ancestry once per page, limits the rows carried back
+from broad threads, and loads root posts, community policy, authors and viewer
+interactions together. Person pages apply their offset in SQL. Search and
+reply/mention inboxes use the same discussion data. The direct-message index
+selects its page inside the viewer's existing conversation scope, avoiding a
+query per historical message and a copy of an entire conversation for each row.
+
+Profile and community browsing rereads current policy in slices of 64 stable
+journey IDs. Source state, owner moderation, federation and viewer exclusions
+are still checked, including when a cursor outlives a policy change. Only
+visited entries can trigger global invalidation. Keyword filters need no status
+lookup, and filters that pin specific statuses share a lookup for each slice.
+Post and video cards have additional source and audience rules that still run
+per candidate.
+
+Notification senders and status authors share a viewer-specific account render.
+Staff report embeds check current case authority together, retain anonymous
+target-account rendering, and check the moderator's access to cited statuses.
+The Subsonic index applies the existing track access rules before aggregating
+native songs. Each playlist occurrence contributes its own integer duration.
+Federated songs retain their normal source checks in bounded batches.
+
+Declared and inline attachments use set inserts. Only newly inserted media can
+enqueue work or receive a rendition ladder. Storage accounting skips events for
+rows with no file, preview or caption on either side of the change. Remote
+object invalidation still locks discovery settings and fences pending video
+work, including when the signed Delete arrives before a catalogue entry exists.
+
+Account erasure previously scanned discovery entries, emoji usage and reactions
+to enforce foreign keys even when the owner had no rows. On temporary tables
+with the sampled row counts and an absent owner, PostgreSQL touched 390, 13 and
+10 local buffers respectively. The account indexes reduced those counts to
+one, two and two. The discovery index covers only linked entries. The probes
+used generic plans and included both local hits and reads.
