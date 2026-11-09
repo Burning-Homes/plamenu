@@ -801,6 +801,7 @@ pub fn note_in_batch(
             batch.video_distribution.get(&media.id).copied().unwrap_or(
                 plamenu_db::video_distribution::Policy::default_for(media.id),
             ),
+            &item.visibility,
         );
         if let Some(board) = batch.video_storyboards.get(&media.id) {
             note["preview"] = json!([{"type":"Image","rel":["storyboard"],"url":[{

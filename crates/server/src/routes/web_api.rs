@@ -163,24 +163,21 @@ pub async fn embed(
     let author = account::find_by_id(&state.pool, item.account_id)
         .await?
         .ok_or(ApiError::NotFound)?;
-    Ok(Json(oembed_entity(
-        &state.config.domain,
-        &item,
-        &author,
-        400,
-        None,
-    )))
+    Ok(Json(
+        oembed_entity(&state, &item, &author, 400, None).await?,
+    ))
 }
 
 /// The oEmbed document for a local status — Mastodon's `OEmbedSerializer`,
 /// shared by `/api/web/embeds/{id}` and `GET /api/oembed`.
-pub fn oembed_entity(
-    domain: &str,
+pub(super) async fn oembed_entity(
+    state: &AppState,
     item: &status::Status,
     author: &account::Account,
     width: i64,
     height: Option<i64>,
-) -> Value {
+) -> Result<Value, ApiError> {
+    let domain = &state.config.domain;
     let status_url = status_web_url(domain, item, &author.username);
     let author_url = crate::entities::account_web_url(domain, author);
     let author_name = if author.display_name.trim().is_empty() {
@@ -192,6 +189,37 @@ pub fn oembed_entity(
     let escaped_author = plamenu_ap::text::escape_html(&author.username);
     let public_embed = matches!(item.visibility.as_str(), "public" | "unlisted");
     let embed_width = width.clamp(1, 800);
+    if public_embed && item.object_type.as_deref() == Some("Video") {
+        let player = plamenu_db::video_distribution::public_player(&state.pool, item.id)
+            .await?
+            .ok_or(ApiError::NotFound)?;
+        let (w, h) = player
+            .width
+            .zip(player.height)
+            .filter(|(w, h)| *w > 0 && *h > 0)
+            .map_or((16, 9), |(w, h)| (i64::from(w), i64::from(h)));
+        let max_height = height.unwrap_or(1000).clamp(1, 1000);
+        let width = embed_width.min(max_height * w / h).max(1);
+        let height = (width * h / w).clamp(1, max_height);
+        let title = item.title.as_deref().unwrap_or(&author_name);
+        let html = maud::html! {
+            iframe src=(format!("https://{domain}/web/statuses/{}/embed?player=1&p2p=0",item.id))
+                title=(title) width=(width) height=(height) allow="autoplay; fullscreen; picture-in-picture"
+                allowfullscreen referrerpolicy="no-referrer" {}
+        };
+        let mut card = json!({
+            "type":"video", "version":"1.0", "title":title, "author_name":author_name,
+            "author_url":author_url,"provider_name":"Plamenu","provider_url":format!("https://{domain}"),
+            "width":width,"height":height,"html":html.into_string()
+        });
+        if !item.sensitive && item.spoiler_text.is_empty() {
+            card["thumbnail_url"] = json!(player.poster.map_or_else(
+                || format!("https://{domain}{}", crate::video::LIVE_STANDBY_PATH),
+                |file| format!("https://{domain}/media/{file}")
+            ));
+        }
+        return Ok(card);
+    }
     let embed_height = height.unwrap_or(600).clamp(1, 1000);
     let html = if public_embed {
         let frame_url = plamenu_ap::text::escape_html(&format!(
@@ -206,7 +234,7 @@ pub fn oembed_entity(
             r#"<blockquote class="plamenu-embed"><a href="{escaped_status_url}" target="_blank" rel="noopener noreferrer">Post by @{escaped_author}</a></blockquote>"#
         )
     };
-    json!({
+    Ok(json!({
         "type": "rich",
         "version": "1.0",
         "author_name": author_name,
@@ -217,5 +245,5 @@ pub fn oembed_entity(
         "html": html,
         "width": embed_width,
         "height": public_embed.then_some(embed_height).or(height),
-    })
+    }))
 }

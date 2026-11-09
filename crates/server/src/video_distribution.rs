@@ -130,7 +130,30 @@ pub(crate) async fn save_with_chat(
     }
     Ok(())
 }
-pub fn enrich(object: &mut Value, policy: db::Policy) {
+pub fn enrich(object: &mut Value, policy: db::Policy, visibility: &str) {
+    // Mastodon crawls the first attached Link, but skips its card entirely
+    // when a Document is present. The MP4 and HLS remain in Video.url.
+    if policy.embed_enabled
+        && matches!(visibility, "public" | "unlisted")
+        && let Some(watch) = object["url"]
+            .as_array()
+            .and_then(|links| {
+                links
+                    .iter()
+                    .find(|link| link["mediaType"] == "text/html" && link["href"].is_string())
+            })
+            .cloned()
+    {
+        let mut links = vec![watch];
+        if let Some(attachments) = object["attachment"].as_array_mut() {
+            links.extend(
+                attachments
+                    .drain(..)
+                    .filter(|a| !(a["type"] == "Document" && a["mediaType"] == "video/mp4")),
+            );
+        }
+        object["attachment"] = Value::Array(links);
+    }
     // The choice is retained for recordings, but a waiting/on-air live stream
     // still has no finite downloadable file in PeerTube's Video contract.
     object["downloadEnabled"] = json!(policy.download_enabled && object["isLiveBroadcast"] != true);

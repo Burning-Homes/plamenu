@@ -379,7 +379,7 @@ async fn compatibility_poster_key(
 }
 
 /// The canonical Video shape is used by Create, Update and dereferencing.
-/// Keep an ordinary Document attachment as well for attachment-only clients.
+/// Distribution policy selects the watch card or attachment fallback after enrichment.
 #[allow(
     clippy::too_many_lines,
     reason = "one canonical Video shape for Create, Update and dereferencing"

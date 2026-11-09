@@ -3751,6 +3751,9 @@ pub async fn status_redirect(
 #[derive(Default, Deserialize)]
 pub struct EmbedQuery {
     p2p: Option<u8>,
+    player: Option<u8>,
+    autoplay: Option<String>,
+    auto_play: Option<String>,
 }
 
 /// HTML fallback for the enhanced player's overflow-menu dialog. It applies
@@ -3895,6 +3898,14 @@ async fn status_embed_inner(
     {
         return Err(ApiError::NotFound);
     }
+    let player = query.player == Some(1);
+    if player
+        && plamenu_db::video_distribution::public_player(&state.pool, status_id)
+            .await?
+            .is_none()
+    {
+        return Err(ApiError::NotFound);
+    }
     Box::pin(crate::live_refresh::refresh_statuses(&state, &[status_id])).await;
     let entity = render_status(&state.pool, &state.config.domain, &focus, None).await?;
     let permalink = view::Status(&entity).permalink();
@@ -3908,18 +3919,34 @@ async fn status_embed_inner(
         clock: clock_for(None, request_locale),
         admin: super::session::AdminCapabilities::default(),
     };
-    let body = html! {
-        div.status-embed {
-            (view::status_preview(&view::Status(&entity), &ctx))
-            @if view::has_video_settings(&view::Status(&entity)) {
-                details.status__menu data-status-menu {
-                    summary.action title=(request_locale.text("status-more-options")) { (view::icon("more")) }
-                    div.status__menu-pop { (view::video_settings_link(&view::Status(&entity), request_locale)) }
+    let body = if player {
+        let video = view::Status(&entity);
+        let start = !focus.sensitive
+            && focus.spoiler_text.is_empty()
+            && [query.autoplay.as_deref(), query.auto_play.as_deref()].contains(&Some("1"));
+        html! {
+            div.video-embed data-embed-autoplay[start] {
+                @if focus.spoiler_text.is_empty() {
+                    (view::media_section(&video, &ctx, &[]))
+                } @else {
+                    details { summary { (focus.spoiler_text) } (view::media_section(&video, &ctx, &[])) }
                 }
             }
-            p.embed__original { a href=(permalink) target="_blank" rel="noopener noreferrer" {
-                (request_locale.text("status-embed-open-original"))
-            } }
+        }
+    } else {
+        html! {
+            div.status-embed {
+                (view::status_preview(&view::Status(&entity), &ctx))
+                @if view::has_video_settings(&view::Status(&entity)) {
+                    details.status__menu data-status-menu {
+                        summary.action title=(request_locale.text("status-more-options")) { (view::icon("more")) }
+                        div.status__menu-pop { (view::video_settings_link(&view::Status(&entity), request_locale)) }
+                    }
+                }
+                p.embed__original { a href=(permalink) target="_blank" rel="noopener noreferrer" {
+                    (request_locale.text("status-embed-open-original"))
+                } }
+            }
         }
     };
     let p2p = if query.p2p == Some(0) {
@@ -4401,13 +4428,28 @@ pub(crate) async fn thread_view(
         .and_then(Value::as_bool)
         .unwrap_or(false);
     let focus_view = view::Status(&focus_entity);
-    let meta = super::meta::status_page(
+    let mut meta = super::meta::status_page(
         super::meta::site_name(state).await?,
         &state.config.account_domain,
         &focus_view,
         noindex,
         locale,
     );
+    if focus.uri.is_none()
+        && focus.object_type.as_deref() == Some("Video")
+        && plamenu_db::video_distribution::public_player(&state.pool, focus.id)
+            .await?
+            .is_some()
+        && let Some(url) = &meta.canonical
+    {
+        let query = url::form_urlencoded::Serializer::new(String::new())
+            .append_pair("url", url)
+            .finish();
+        meta.oembed = Some(format!(
+            "https://{}/api/oembed?{query}",
+            state.config.domain
+        ));
+    }
     let mut response = layout::shell_visitor_subject_localized(
         &super::meta::status_page_title(&focus_view, locale),
         session.as_ref(),

@@ -375,6 +375,7 @@ async fn download_embed_flags_preserve_playback_and_use_current_private_authorit
         .await
         .unwrap();
     assert_eq!(object["downloadEnabled"], false);
+    assert_eq!(object["attachment"][0]["mediaType"], "video/mp4");
     service::save(&f.state, f.owner, Policy::default_for(f.media), true)
         .await
         .unwrap();
@@ -394,6 +395,89 @@ async fn download_embed_flags_preserve_playback_and_use_current_private_authorit
             .await
             .status(),
         StatusCode::NOT_FOUND
+    );
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn video_oembed_follows_watch_link_and_current_embed_policy(pool: PgPool) {
+    let f = fixture(pool, false).await;
+    let posted = publish(&f).await;
+    let path = format!("/@alice/{}", posted.id);
+    let endpoint = format!(
+        "/api/oembed?url=https://{}{path}&maxwidth=480&maxheight=180",
+        f.state.config.domain
+    );
+    async fn text(response: axum::response::Response) -> String {
+        String::from_utf8(
+            response
+                .into_body()
+                .collect()
+                .await
+                .unwrap()
+                .to_bytes()
+                .to_vec(),
+        )
+        .unwrap()
+    }
+    assert!(
+        text(get(&f, path.clone()).await)
+            .await
+            .contains("application/json+oembed")
+    );
+    let card: serde_json::Value =
+        serde_json::from_str(&text(get(&f, endpoint.clone()).await).await).unwrap();
+    assert_eq!(card["type"], "video");
+    assert_eq!(card["title"], "Distribution film");
+    assert_eq!(
+        (card["width"].as_i64(), card["height"].as_i64()),
+        (Some(240), Some(180))
+    );
+    assert!(card["thumbnail_url"].as_str().unwrap().ends_with(".jpg"));
+    let frame = format!(
+        "/web/statuses/{}/embed?player=1&p2p=0&autoplay=1",
+        posted.id
+    );
+    assert!(
+        card["html"]
+            .as_str()
+            .unwrap()
+            .contains("?player=1&amp;p2p=0")
+    );
+    let html = text(get(&f, frame.clone()).await).await;
+    assert!(html.contains("data-embed-autoplay") && html.contains("<video"));
+    assert!(!html.contains("class=\"status-embed\""));
+    sqlx::query("UPDATE statuses SET sensitive=true WHERE id=$1")
+        .bind(posted.id)
+        .execute(&f.state.pool)
+        .await
+        .unwrap();
+    assert!(
+        !text(get(&f, frame.clone()).await)
+            .await
+            .contains("data-embed-autoplay")
+    );
+    assert!(
+        !text(get(&f, endpoint.clone()).await)
+            .await
+            .contains("thumbnail_url")
+    );
+    service::save(
+        &f.state,
+        f.owner,
+        Policy {
+            embed_enabled: false,
+            ..Policy::default_for(f.media)
+        },
+        true,
+    )
+    .await
+    .unwrap();
+    assert_eq!(get(&f, endpoint).await.status(), StatusCode::NOT_FOUND);
+    assert_eq!(get(&f, frame).await.status(), StatusCode::NOT_FOUND);
+    assert!(
+        !text(get(&f, path).await)
+            .await
+            .contains("application/json+oembed")
     );
 }
 
@@ -928,12 +1012,20 @@ async fn progressive_serving_validators_authority_and_original_identity(pool: Pg
     let note = plamenu::note::note_for_status(&f.state, &posted, &owner)
         .await
         .unwrap();
+    assert_eq!(
+        note["attachment"][0], note["url"][0],
+        "the watch page is the preview"
+    );
     assert!(
-        note["attachment"][0]["url"]
-            .as_str()
+        note["url"]
+            .as_array()
             .unwrap()
-            .ends_with(&format!("{}.mp4", f.media)),
-        "Document identity remains original"
+            .iter()
+            .any(|link| link["mediaType"] == "video/mp4"
+                && link["href"]
+                    .as_str()
+                    .is_some_and(|url| url.ends_with(&format!("{}.mp4", f.media)))),
+        "original MP4 remains available"
     );
     assert!(
         note["url"]

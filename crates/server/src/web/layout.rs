@@ -69,6 +69,8 @@ pub struct PageMeta {
     /// fetchers can hop from the HTML page to the object (Mastodon does the
     /// same on profile and status pages).
     pub alternate: Option<String>,
+    /// JSON oEmbed discovery for public native video posts.
+    pub oembed: Option<String>,
     /// `rel=alternate application/atom+xml` — a local account's Atom feed,
     /// so RSS/Atom readers autodiscover it from the profile page (Mastodon does
     /// the same with its per-account RSS feed).
@@ -98,6 +100,9 @@ impl PageMeta {
             }
             @if let Some(alternate) = &self.alternate {
                 link rel="alternate" type="application/activity+json" href=(alternate);
+            }
+            @if let Some(endpoint) = &self.oembed {
+                link rel="alternate" type="application/json+oembed" href=(endpoint);
             }
             @if let Some(feed) = &self.feed_url {
                 link rel="alternate" type="application/atom+xml" title="Atom feed" href=(feed);

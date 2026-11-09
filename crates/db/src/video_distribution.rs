@@ -42,6 +42,35 @@ pub async fn upsert<'e, E: PgExecutor<'e>>(executor: E, policy: Policy) -> Resul
         .bind(policy.media_id).bind(policy.download_enabled).bind(policy.embed_enabled).bind(policy.mirror_allowed).execute(executor).await?;
     Ok(())
 }
+/// Metadata a third party may use to embed an announced, public native video.
+/// The public view also checks the author, uploader, channel and channel owner.
+/// Link-only broadcasts may have a watch page but not an embeddable status.
+#[derive(sqlx::FromRow)]
+pub struct Player {
+    pub width: Option<i32>,
+    pub height: Option<i32>,
+    pub poster: Option<String>,
+}
+
+pub async fn public_player<'e, E: PgExecutor<'e>>(
+    executor: E,
+    status: i64,
+) -> Result<Option<Player>, DbError> {
+    Ok(sqlx::query_as::<_, Player>(
+        "SELECT m.width, m.height, COALESCE(p.file_name, m.small_file_name) AS poster
+         FROM public_native_videos pub
+         JOIN media_attachments m ON m.id=pub.media_id
+         JOIN statuses s ON s.id=pub.status_id
+         LEFT JOIN video_compatibility_posters p ON p.media_id=pub.media_id
+         LEFT JOIN video_distribution d ON d.media_id=pub.media_id
+         WHERE pub.status_id=$1 AND s.visibility IN ('public','unlisted')
+           AND COALESCE(d.embed_enabled,true)",
+    )
+    .bind(status)
+    .fetch_optional(executor)
+    .await?)
+}
+
 pub async fn embed_allowed<'e, E: PgExecutor<'e>>(
     executor: E,
     status: i64,

@@ -2698,7 +2698,15 @@ async fn create_serve_edit_delete_agree_and_reach_channel_followers(pool: PgPool
     );
     assert_eq!(served["url"][1]["mediaType"], "video/mp4");
     assert_eq!(served["icon"][0]["mediaType"], "image/jpeg");
-    assert_eq!(served["attachment"][0]["mediaType"], "video/mp4");
+    assert_eq!(served["attachment"][0], served["url"][0]);
+    assert_eq!(served["attachment"][0]["mediaType"], "text/html");
+    assert!(
+        !served["attachment"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["type"] == "Document")
+    );
     plamenu::delivery::run_due(&state).await;
     let deliveries = stub.deliveries();
     let create = deliveries
@@ -2713,6 +2721,7 @@ async fn create_serve_edit_delete_agree_and_reach_channel_followers(pool: PgPool
         "url",
         "icon",
         "duration",
+        "attachment",
         "attributedTo",
         "content",
         "@context",

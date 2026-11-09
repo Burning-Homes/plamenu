@@ -5690,8 +5690,9 @@
           if (response.ok && ['live', 'video'].includes(await response.json())) {
             const page = await fetch(location.href, {cache: 'no-store'});
             if (!page.ok) throw new Error();
+            const scope = poster.closest('.video-embed') ? '.video-embed' : '.thread__focus';
             const next = new DOMParser().parseFromString(await page.text(), 'text/html')
-              .querySelector('.thread__focus figure.media--video:has(video)');
+              .querySelector(scope + ' figure.media--video:has(video)');
             if (next && poster.isConnected) {
               const parent = poster.parentElement;
               poster.replaceWith(document.importNode(next, true));
@@ -8058,6 +8059,18 @@
     bindWaitingStream(root);
     bindHlsVideos(root);
     bindVodControls(root);
+    // The embedding client requested playback after its viewer pressed Play.
+    // Run after HLS and controls bind, and only once per frame. Cross-origin
+    // autoplay may allow muted playback only; controls always remain usable.
+    for (const video of root.querySelectorAll('.video-embed[data-embed-autoplay] video')) {
+      video.closest('.video-embed').removeAttribute('data-embed-autoplay');
+      video.play().catch(error => {
+        if (error.name === 'NotAllowedError') {
+          video.muted = true;
+          video.play().catch(() => {});
+        }
+      });
+    }
     for (const chat of root.querySelectorAll('[data-stream-chat]')) {
       if (chat.dataset.bound) continue;
       chat.dataset.bound = '1';

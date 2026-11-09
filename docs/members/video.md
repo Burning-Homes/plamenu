@@ -93,5 +93,11 @@ copy embed code in **Video settings**, or download an eligible MP4. These are
 not DRM controls: disabling an offer cannot prevent saving publicly played
 bytes. Active live broadcasts have no completed MP4 download yet.
 
+With embeds enabled, Mastodon can show a play button on a federated recording
+or announced livestream. Selecting it opens the Plamenu player in the feed.
+These preview players stream directly from the server; they do not share
+media with peers. Disabling embeds also stops previously shared players from
+loading, although a remote site may retain its cached preview.
+
 See [live broadcasting](live.md) for camera/encoder workflows and
 [client APIs](../api/video.md) for programmatic editing and history.

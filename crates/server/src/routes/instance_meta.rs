@@ -182,24 +182,25 @@ pub async fn oembed(
         .split('#')
         .next()
         .unwrap_or_default();
-    if let Some(music) = crate::web::music_embeds::oembed(
-        &state,
-        url,
-        query
-            .maxwidth
-            .as_deref()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(400),
-        query
-            .maxheight
-            .as_deref()
-            .and_then(|value| value.parse().ok()),
-    )
-    .await?
-    {
+    let width = query
+        .maxwidth
+        .as_deref()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(400);
+    let height = query.maxheight.as_deref().and_then(|v| v.parse().ok());
+    if let Some(music) = crate::web::music_embeds::oembed(&state, url, width, height).await? {
         return Ok(Json(music));
     }
-    let status_id = parse_status_url(&state.config.domain, url).ok_or(ApiError::NotFound)?;
+    let status_id =
+        if let Some(uuid) = url.strip_prefix(&format!("https://{}/watch/", state.config.domain)) {
+            sqlx::query_scalar::<_, i64>("SELECT status_id FROM public_native_videos WHERE uuid=$1")
+                .bind(uuid)
+                .fetch_optional(&state.pool)
+                .await?
+        } else {
+            parse_status_url(&state.config.domain, url)
+        }
+        .ok_or(ApiError::NotFound)?;
     let item = status::find_by_id(&state.pool, status_id)
         .await?
         .ok_or(ApiError::NotFound)?;
@@ -209,22 +210,9 @@ pub async fn oembed(
     let author = account::find_by_id(&state.pool, item.account_id)
         .await?
         .ok_or(ApiError::NotFound)?;
-    let width = query
-        .maxwidth
-        .as_deref()
-        .and_then(|value| value.parse().ok())
-        .unwrap_or(400);
-    let height = query
-        .maxheight
-        .as_deref()
-        .and_then(|value| value.parse().ok());
-    Ok(Json(super::web_api::oembed_entity(
-        &state.config.domain,
-        &item,
-        &author,
-        width,
-        height,
-    )))
+    Ok(Json(
+        super::web_api::oembed_entity(&state, &item, &author, width, height).await?,
+    ))
 }
 
 /// The status id from a local status URL, in either the human web form
@@ -237,6 +225,9 @@ fn parse_status_url(domain: &str, url: &str) -> Option<i64> {
         return Some(id);
     }
     let path = url.strip_prefix("https://")?.strip_prefix(domain)?;
+    if let Some(id) = path.strip_prefix("/web/statuses/") {
+        return id.parse().ok();
+    }
     let rest = path.strip_prefix("/@")?;
     let (username, id_part) = rest.split_once('/')?;
     if username.is_empty() || id_part.contains(['/', '?', '#']) {

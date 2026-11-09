@@ -10223,3 +10223,21 @@ audio[data-audio-controls][hidden] { display: none !important; }
 .thread__focus .media:has([data-basic-theater]:checked) > video {
   width: 100%; height: auto; max-height: 78svh; background: black; object-fit: contain;
 }
+
+/* The third-party video card supplies its own title and attribution.
+   Fit the picture and controls inside the iframe, including portrait video. */
+.focused-main:has(> .video-embed) { max-width: none; padding: 0; }
+.video-embed .status__media { margin: 0; border: 0; border-radius: 0; }
+.video-embed .media--video { margin: 0; border: 0; border-radius: 0; }
+.video-embed .media--video > video,
+.video-embed .media--video .vod-player:not(:fullscreen) {
+  inline-size: 100%; block-size: 100dvh; max-block-size: none; background: black;
+}
+.video-embed .media--video .vod-player:not(:fullscreen) {
+  display: flex; flex-direction: column;
+}
+.video-embed .status__media .media .vod-player:not(:fullscreen) > video {
+  flex: 1; min-block-size: 0; block-size: 0; max-block-size: none; object-fit: contain;
+}
+.video-embed .vod-controls { flex: none; }
+.video-embed .vod-controls__theater, .video-embed .media__basic-theater { display: none; }

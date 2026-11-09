@@ -2215,7 +2215,7 @@ async fn post_status_transaction(
             .unwrap_or(plamenu_db::video_distribution::Policy::default_for(
                 publication.media_id,
             ));
-        crate::video_distribution::enrich(&mut create["object"], policy);
+        crate::video_distribution::enrich(&mut create["object"], policy, &stored.visibility);
         publication_streams
             .push(crate::video::announce(conn, &publication, &create["object"]).await?);
     }

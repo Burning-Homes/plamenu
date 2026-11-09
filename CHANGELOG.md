@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Play embeddable Plamenu videos and announced livestreams directly in the
+  Mastodon web feed, even when the video also has a chat room.
+
 - Sign in to the web interface without typing a username or password using a
   compatible hardware security key enrolled for passwordless sign-in in Security settings.
 
