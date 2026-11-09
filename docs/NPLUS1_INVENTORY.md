@@ -17,6 +17,8 @@ dataset changes can lower counts without improving code.
 | `ingest-thread-ancestor-backfill` | low | 5 ancestors | Each missing ancestor requires guarded network fetch and full ingest. |
 | `discovery-journey-eligibility` | high | up to 2,000 journey IDs to fill 20 slots | Post and video journeys still check each object's current author, channel, stored status and access. Profile and community journeys evaluate these checks in batches of 64. |
 | `discovery-card-policy` | medium | per rendered post/video | Card display can require stricter consent than indexing or search; post cards recheck the author and video cards recheck channel eligibility. |
+| `admin-reports-index` | medium | up to 200 reports | Each full staff report reads up to four privileged account views, cited statuses and rules. The staff notification embed has a separate serializer. |
+| `admin-accounts-index` | medium | up to 200 accounts | The index fetches the admin views together and then enriches each through the single-account serializer. |
 | `music-download-selections` | medium | up to 51 downloads × 500 selected items | Rechecks container and playable access for the owner; do not reuse a stale authorization result. |
 
 See the [November pass](PERFORMANCE-2026-11.md) for workload sizes, measured
