@@ -1421,6 +1421,13 @@ async fn inbox_read_overrides_and_private_messages_are_durable(pool: PgPool) {
     )
     .await
     .unwrap();
+    // Two inbox items can project the same comment. Its stored path contains
+    // each ancestor once, regardless of how many times the page requested it.
+    let paths =
+        plamenu_db::lemmy_post::comment_paths(&pool, &[reply.id, reply.id], &[root.id, root.id])
+            .await
+            .unwrap();
+    assert_eq!(paths[&reply.id].ids, [root.id, reply.id]);
     plamenu_db::notification::create(&pool, alice.id, bob.id, "mention", Some(reply.id))
         .await
         .unwrap();

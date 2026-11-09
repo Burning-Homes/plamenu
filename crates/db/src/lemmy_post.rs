@@ -97,7 +97,7 @@ pub async fn comment_paths(
     }
     let rows = sqlx::query_as::<_, CommentPath>(
         "WITH RECURSIVE path(leaf,id,parent,depth) AS (
-            SELECT leaf,leaf,parent,0 FROM unnest($1::bigint[], $2::bigint[]) input(leaf,parent)
+            SELECT DISTINCT leaf,leaf,parent,0 FROM unnest($1::bigint[], $2::bigint[]) input(leaf,parent)
             UNION ALL
             SELECT path.leaf,s.id,s.in_reply_to_id,depth+1
             FROM path JOIN statuses s ON s.id=path.parent WHERE depth<40
