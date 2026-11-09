@@ -3699,8 +3699,9 @@
   }
 
   function friendlyError(root, err) {
+    // Browsers also use NotAllowedError when no matching credential is available.
     if (err && (err.name === "NotAllowedError" || err.name === "AbortError")) {
-      return webauthnText(root, "webauthnDismissed");
+      return webauthnText(root, "webauthnIncomplete");
     }
     return (err && err.message) || webauthnText(root, "webauthnFailed");
   }

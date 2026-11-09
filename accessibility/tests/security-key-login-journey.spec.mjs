@@ -64,6 +64,18 @@ test('Existing security-key sign-in recovers focus after refusal and still authe
   await expect(page.locator('[name=identifier]')).toHaveValue('');
   await expect(page.locator('[name=password]')).toHaveValue('');
   const keyOnly = page.getByRole('button',{name:'Sign in with a security key',exact:true});
+  // A browser can report NotAllowedError when the key only has a second-factor credential.
+  await page.evaluate(() => {
+    Object.defineProperty(navigator.credentials, 'get', {
+      configurable: true,
+      value() {
+        delete navigator.credentials.get;
+        return Promise.reject(new DOMException('No matching credential', 'NotAllowedError'));
+      },
+    });
+  });
+  await keyOnly.press('Enter');
+  await expect(page.locator('[data-webauthn-login] [role=status]')).toContainText('check that this key has passwordless sign-in enabled');
   async function expectKeyRefusal() {
     const rejected = page.waitForResponse(res=>new URL(res.url()).pathname==='/login/security-key');
     await keyOnly.press('Enter');

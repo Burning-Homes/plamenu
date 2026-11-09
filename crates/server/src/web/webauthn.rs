@@ -160,7 +160,7 @@ pub(crate) fn keys_section(user: &WebUser, creds: &[WebauthnCredential]) -> Mark
             div.webauthn-register hidden data-webauthn-register-form
                 data-webauthn-name-first=(locale.plain("webauthn-name-first"))
                 data-webauthn-prompt=(locale.plain("webauthn-prompt"))
-                data-webauthn-dismissed=(locale.plain("webauthn-dismissed"))
+                data-webauthn-incomplete=(locale.plain("webauthn-registration-incomplete"))
                 data-webauthn-failed=(locale.plain("webauthn-failed")) {
                 label.settings-field {
                     span.settings-field__label { (locale.text("security-keys-name")) }
@@ -230,7 +230,11 @@ pub(crate) fn login_prompt(
             data-webauthn-options-url=[options_url]
             data-webauthn-finish-url=[finish_url]
             data-webauthn-prompt=(locale.plain("webauthn-prompt"))
-            data-webauthn-dismissed=(locale.plain("webauthn-dismissed"))
+            data-webauthn-incomplete=(locale.plain(if challenge_token.is_some() {
+                "webauthn-second-factor-incomplete"
+            } else {
+                "webauthn-passwordless-incomplete"
+            }))
             data-webauthn-failed=(locale.plain("webauthn-failed"))
             data-webauthn-oob=(oob_code_template(locale)) {
             button.auth-webauthn__button type="button"

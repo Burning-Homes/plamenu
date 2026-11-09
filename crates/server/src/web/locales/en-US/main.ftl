@@ -1647,7 +1647,9 @@ security-keys-register-failed = Could not register that security key.
 
 webauthn-prompt = Follow your browser's prompt…
 webauthn-name-first = Give the security key a name first.
-webauthn-dismissed = The security key prompt was dismissed.
+webauthn-passwordless-incomplete = Couldn’t sign in with this key. Try again, or sign in with your password and check that this key has passwordless sign-in enabled in Settings → Security.
+webauthn-second-factor-incomplete = Couldn’t verify the key. Try again with a key registered to this account, or enter an authenticator or recovery code.
+webauthn-registration-incomplete = Couldn’t finish adding the key. Try again and follow your browser’s prompts.
 webauthn-failed = Something went wrong.
 webauthn-oob-code = Authorization code: { $code }
 webauthn-expired = Your login attempt expired. Please start again.
