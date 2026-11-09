@@ -23,7 +23,7 @@ pub struct NewReport<'a> {
 }
 
 /// A stored report, the source for the REST `Report` entity.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, sqlx::FromRow)]
 pub struct Report {
     pub id: i64,
     pub account_id: i64,
@@ -44,6 +44,33 @@ pub struct Report {
     pub group_account_id: Option<i64>,
     pub created_at: OffsetDateTime,
     pub updated_at: OffsetDateTime,
+}
+
+#[derive(sqlx::FromRow)]
+pub struct NotificationReport {
+    #[sqlx(flatten)]
+    pub report: Report,
+    pub group_moderator: bool,
+}
+
+/// Recheck live report authority even for previously delivered notifications.
+pub async fn for_notifications(
+    pool: &PgPool,
+    ids: &[i64],
+    viewer: i64,
+) -> Result<Vec<NotificationReport>, DbError> {
+    Ok(sqlx::query_as(
+        "SELECT r.*, EXISTS(
+            SELECT 1 FROM group_affiliations a WHERE a.group_account_id=r.group_account_id
+            AND a.account_id=$2 AND a.affiliation IN ('owner','moderator')
+            AND (a.expires_at IS NULL OR a.expires_at>now())
+         ) AS group_moderator
+         FROM reports r WHERE r.id=ANY($1) AND notification_report_visible($2,r.id)",
+    )
+    .bind(ids)
+    .bind(viewer)
+    .fetch_all(pool)
+    .await?)
 }
 
 /// Files a report, returning the stored row.

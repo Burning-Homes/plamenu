@@ -476,6 +476,10 @@ pub async fn report_json(pool: &PgPool, domain: &str, report: &Report) -> Result
     let target = account::find_by_id(pool, report.target_account_id)
         .await?
         .ok_or(ApiError::NotFound)?;
+    report_fields(report, &account_json(pool, domain, &target, None).await?)
+}
+
+fn report_fields(report: &Report, target: &Value) -> Result<Value, ApiError> {
     let action_taken_at = match report.action_taken_at {
         Some(at) => Value::String(rfc3339(at)?),
         None => Value::Null,
@@ -496,7 +500,7 @@ pub async fn report_json(pool: &PgPool, domain: &str, report: &Report) -> Result
         "status_ids": status_ids,
         "rule_ids": rule_ids,
         "collection_ids": [],
-        "target_account": account_json(pool, domain, &target, None).await?,
+        "target_account": target,
     }))
 }
 
@@ -721,11 +725,12 @@ pub(crate) async fn announcement_json_for_viewer_set(
     } else {
         let mut cited = status::find_by_ids(&state.pool, &all_status_ids).await?;
         cited.retain(|s| matches!(s.visibility.as_str(), "public" | "unlisted"));
-        render_statuses_for_viewer_set(&state.pool, domain, &cited, &set, 0)
+        render_pages(&state.pool, domain, &cited, &set, 0, &[])
             .await?
             .into_iter()
             .map(|(viewer, values)| {
                 let by_id = values
+                    .statuses
                     .into_iter()
                     .filter_map(|value| {
                         value["id"]
@@ -775,7 +780,7 @@ pub(crate) async fn announcement_json_for_viewer_set(
     }
 
     let empty = HashMap::new();
-    let mut out: HashMap<Option<i64>, Vec<Value>> = HashMap::with_capacity(set.len());
+    let mut out = HashMap::with_capacity(set.len());
     for viewer in &set {
         let status_by_id = status_by_id_of.get(viewer).unwrap_or(&empty);
         let mut rendered = Vec::with_capacity(announcements.len());
@@ -1387,52 +1392,72 @@ pub async fn admin_report_json(
 
 /// Community moderation grants access to its case, not the instance's private
 /// account records. Recheck current authority even for an old notification.
-pub(crate) async fn notification_report_json(
+pub(crate) async fn notification_reports(
     pool: &PgPool,
     domain: &str,
-    report: &Report,
+    page: &[Notification],
     viewer: i64,
-) -> Result<Option<Value>, ApiError> {
-    if !plamenu_db::report::visible_to(pool, report.id, viewer).await? {
-        return Ok(None);
+) -> Result<HashMap<i64, Value>, ApiError> {
+    let report_ids: Vec<_> = page
+        .iter()
+        .filter(|n| n.kind == "admin.report")
+        .filter_map(|n| n.report_id)
+        .collect();
+    if report_ids.is_empty() {
+        return Ok(HashMap::new());
     }
-    let staff = plamenu_db::role::for_account(pool, viewer)
-        .await?
-        .is_some_and(|role| role.can(plamenu_db::role::permission::MANAGE_REPORTS));
-    let group_moderator = if let Some(group_id) = report.group_account_id {
-        matches!(
-            plamenu_db::group::affiliation_of(pool, group_id, viewer).await?,
-            Some(plamenu_db::group::Affiliation::Owner | plamenu_db::group::Affiliation::Moderator)
-        )
-    } else {
-        false
-    };
-    if !staff && !group_moderator {
-        return Ok(None);
-    }
-    // Mastodon notifications embed REST::ReportSerializer, not the separate
-    // Admin::Report serializer. Even staff notifications use public Accounts;
-    // administrative email/IP/assignment data belongs on the gated review page.
-    let mut entity = report_json(pool, domain, report).await?;
-    if let Some(group_id) = report.group_account_id {
-        entity["group"] = render_accounts_by_ids(pool, domain, &[group_id], Some(viewer))
-            .await?
-            .into_iter()
-            .next()
-            .unwrap_or(Value::Null);
-    }
-    let statuses = status::find_by_ids(pool, &report.status_ids).await?;
+    let reports = plamenu_db::report::for_notifications(pool, &report_ids, viewer).await?;
+    let mut target_ids: Vec<_> = reports.iter().map(|r| r.report.target_account_id).collect();
+    target_ids.sort_unstable();
+    target_ids.dedup();
+    // The report's public target is always serialized anonymously. The group
+    // and cited statuses reflect this particular moderator's access.
+    let targets = render_accounts_by_ids(pool, domain, &target_ids, None).await?;
+    let targets: HashMap<i64, _> = targets
+        .into_iter()
+        .filter_map(|v| Some((v["id"].as_str()?.parse().ok()?, v)))
+        .collect();
+    let group_ids: Vec<_> = reports
+        .iter()
+        .filter_map(|r| r.report.group_account_id)
+        .collect();
+    let status_ids: Vec<_> = reports
+        .iter()
+        .flat_map(|r| r.report.status_ids.iter().copied())
+        .collect();
+    let statuses = status::find_by_ids(pool, &status_ids).await?;
     let statuses = filter_viewable(pool, &statuses, Some(viewer)).await?;
-    entity["statuses"] = json!(render_statuses(pool, domain, &statuses, Some(viewer)).await?);
-    entity["action_url"] = json!(if group_moderator {
-        format!(
-            "https://{domain}/groups/{}/reports",
-            report.group_account_id.unwrap_or_default()
-        )
-    } else {
-        format!("https://{domain}/admin/reports/{}", report.id)
-    });
-    Ok(Some(entity))
+    let page = render_statuses_and_accounts(pool, domain, &statuses, viewer, &group_ids).await?;
+    let by_status: HashMap<_, _> = statuses.iter().map(|s| s.id).zip(page.statuses).collect();
+    let mut entities = HashMap::new();
+    for authorized in reports {
+        let report = authorized.report;
+        let target = targets
+            .get(&report.target_account_id)
+            .ok_or(ApiError::NotFound)?;
+        let mut entity = report_fields(&report, target)?;
+        if let Some(group) = report.group_account_id {
+            entity["group"] = page.accounts.get(&group).cloned().unwrap_or(Value::Null);
+        }
+        let mut seen = HashSet::new();
+        entity["statuses"] = json!(
+            report
+                .status_ids
+                .iter()
+                .filter(|id| seen.insert(**id))
+                .filter_map(|id| by_status.get(id))
+                .collect::<Vec<_>>()
+        );
+        entity["action_url"] = json!(match report
+            .group_account_id
+            .filter(|_| authorized.group_moderator)
+        {
+            Some(group) => format!("https://{domain}/groups/{group}/reports"),
+            None => format!("https://{domain}/admin/reports/{}", report.id),
+        });
+        entities.insert(report.id, entity);
+    }
+    Ok(entities)
 }
 
 /// The Mastodon `Admin::DomainBlock` entity.
@@ -4160,14 +4185,13 @@ type AuthorPassMaps = (
 async fn author_pass_for_viewer_set(
     pool: &PgPool,
     domain: &str,
-    items: &[Status],
-    targets: &HashMap<i64, Status>,
-    group_attributions: &HashMap<i64, Vec<i64>>,
+    authors: &[i64],
+    additional_accounts: &[i64],
     set: &[Option<i64>],
     allow_direct_of: &HashMap<Option<i64>, bool>,
 ) -> Result<AuthorPassMaps, ApiError> {
     let (author_rows, movers, moved_rows, union_ids) =
-        author_batch_rows(pool, items, targets, group_attributions).await?;
+        author_batch_rows(pool, authors, additional_accounts).await?;
     let signed_in: Vec<i64> = set.iter().copied().flatten().collect();
     let (author_counts, overlays, silenced_domains, edges_out, edges_in) = tokio::try_join!(
         account_counts_batch(pool, &union_ids),
@@ -4278,20 +4302,11 @@ type AuthorBatchRows = (
 
 async fn author_batch_rows(
     pool: &PgPool,
-    items: &[Status],
-    targets: &HashMap<i64, Status>,
-    group_attributions: &HashMap<i64, Vec<i64>>,
+    authors: &[i64],
+    additional_accounts: &[i64],
 ) -> Result<AuthorBatchRows, ApiError> {
-    let mut author_ids: Vec<i64> = items
-        .iter()
-        .map(|s| s.account_id)
-        .chain(targets.values().map(|s| s.account_id))
-        .chain(
-            group_attributions
-                .values()
-                .flat_map(|group_ids| group_ids.iter().copied()),
-        )
-        .collect();
+    let mut author_ids = authors.to_vec();
+    author_ids.extend_from_slice(additional_accounts);
     author_ids.sort_unstable();
     author_ids.dedup();
     let author_rows: HashMap<i64, Account> = account::find_by_ids(pool, &author_ids)
@@ -4301,7 +4316,9 @@ async fn author_batch_rows(
         .collect();
     // Every author referenced by a status must exist (FK); a gap is a data
     // integrity error, matching the old per-row `ok_or(NotFound)`.
-    if author_rows.len() != author_ids.len() {
+    if author_rows.len() != author_ids.len()
+        && authors.iter().any(|id| !author_rows.contains_key(id))
+    {
         return Err(ApiError::NotFound);
     }
     let movers = movers_of(author_rows.values());
@@ -4408,10 +4425,50 @@ async fn render_statuses_inner(
 ) -> Result<Vec<Value>, ApiError> {
     // The singular render *is* a one-viewer set — there is no second
     // implementation to drift from the batched one (N+1 decisions).
-    let mut per_viewer =
-        render_statuses_for_viewer_set(pool, domain, items, std::slice::from_ref(&viewer), depth)
-            .await?;
-    per_viewer.remove(&viewer).ok_or(ApiError::NotFound)
+    let mut per_viewer = render_pages(
+        pool,
+        domain,
+        items,
+        std::slice::from_ref(&viewer),
+        depth,
+        &[],
+    )
+    .await?;
+    per_viewer
+        .remove(&viewer)
+        .map(|page| page.statuses)
+        .ok_or(ApiError::NotFound)
+}
+
+pub(crate) struct RenderedPage {
+    pub statuses: Vec<Value>,
+    pub accounts: HashMap<i64, Value>,
+}
+
+/// Resolve sibling accounts (e.g. notification senders) alongside status
+/// authors. Both use the same viewer-specific Account serializer.
+pub(crate) async fn render_statuses_and_accounts(
+    pool: &PgPool,
+    domain: &str,
+    items: &[Status],
+    viewer: i64,
+    accounts: &[i64],
+) -> Result<RenderedPage, ApiError> {
+    if items.is_empty() {
+        let values = render_accounts_by_ids(pool, domain, accounts, Some(viewer)).await?;
+        let accounts = values
+            .into_iter()
+            .filter_map(|v| Some((v["id"].as_str()?.parse().ok()?, v)))
+            .collect();
+        return Ok(RenderedPage {
+            statuses: Vec::new(),
+            accounts,
+        });
+    }
+    render_pages(pool, domain, items, &[Some(viewer)], 0, accounts)
+        .await?
+        .remove(&Some(viewer))
+        .ok_or(ApiError::NotFound)
 }
 
 /// The two-layer batched renderer (N+1 decisions): the viewer-independent
@@ -4422,13 +4479,14 @@ async fn render_statuses_inner(
 /// byte-identical to a singular [`render_statuses`] call for that viewer
 /// (the singular path is a one-viewer set of this same function).
 #[allow(clippy::too_many_lines)] // one batched pass building every status map
-async fn render_statuses_for_viewer_set(
+async fn render_pages(
     pool: &PgPool,
     domain: &str,
     items: &[Status],
     set: &[Option<i64>],
     depth: u8,
-) -> Result<HashMap<Option<i64>, Vec<Value>>, ApiError> {
+    additional_accounts: &[i64],
+) -> Result<HashMap<Option<i64>, RenderedPage>, ApiError> {
     let mut set: Vec<Option<i64>> = set.to_vec();
     set.sort_unstable();
     set.dedup();
@@ -4547,12 +4605,21 @@ async fn render_statuses_for_viewer_set(
     // rendered entities and accepted-follow edges batched across the set (see
     // [`author_pass_for_viewer_set`]) — no per-author and no per-viewer round
     // trips.
+    let authors: Vec<i64> = items
+        .iter()
+        .map(|s| s.account_id)
+        .chain(targets.values().map(|s| s.account_id))
+        .chain(
+            context_accounts
+                .values()
+                .flat_map(|group_ids| group_ids.iter().copied()),
+        )
+        .collect();
     let (author_rows, mut author_views, show_application) = author_pass_for_viewer_set(
         pool,
         domain,
-        items,
-        &targets,
-        &context_accounts,
+        &authors,
+        additional_accounts,
         &set,
         &allow_direct_of,
     )
@@ -4671,12 +4738,13 @@ async fn render_statuses_for_viewer_set(
         },
         async {
             if depth == 0 && !quote_shared.quoted_batch.is_empty() {
-                Box::pin(render_statuses_for_viewer_set(
+                Box::pin(render_pages(
                     pool,
                     domain,
                     &quote_shared.quoted_batch,
                     &set,
                     depth + 1,
+                    &[],
                 ))
                 .await
             } else {
@@ -4803,7 +4871,7 @@ async fn render_statuses_for_viewer_set(
 
     // Per-viewer assembly: pure in-memory work from here on — every map is a
     // lookup into the prefetched shared, variant and per-viewer data.
-    let mut out: HashMap<Option<i64>, Vec<Value>> = HashMap::with_capacity(set.len());
+    let mut out = HashMap::with_capacity(set.len());
     for viewer in &set {
         let allow_direct = allow_direct_of.get(viewer).copied().unwrap_or(false);
         let variant = variants.get(&allow_direct).ok_or(ApiError::NotFound)?;
@@ -4811,7 +4879,10 @@ async fn render_statuses_for_viewer_set(
         let flags = viewer
             .and_then(|id| flags_by_viewer.remove(&id))
             .unwrap_or_default();
-        let quote_values = quoted_by_viewer.remove(viewer).unwrap_or_default();
+        let quote_values = quoted_by_viewer
+            .remove(viewer)
+            .map(|p| p.statuses)
+            .unwrap_or_default();
         let own_votes = viewer
             .and_then(|id| votes_by_viewer.remove(&id))
             .unwrap_or_default();
@@ -4836,7 +4907,7 @@ async fn render_statuses_for_viewer_set(
             Some((ctx, states)) => assemble_event_map(ctx, *viewer, states)?,
             None => HashMap::new(),
         };
-        let viewer_maps = ViewerMaps {
+        let mut viewer_maps = ViewerMaps {
             viewer: *viewer,
             author_entities: view.entities,
             favourited: flags.favourited,
@@ -4878,7 +4949,22 @@ async fn render_statuses_for_viewer_set(
             .iter()
             .map(|item| render_one(domain, item, &maps))
             .collect::<Result<Vec<Value>, ApiError>>()?;
-        out.insert(*viewer, rendered);
+        let accounts = additional_accounts
+            .iter()
+            .filter_map(|id| {
+                viewer_maps
+                    .author_entities
+                    .remove(id)
+                    .map(|entity| (*id, entity))
+            })
+            .collect();
+        out.insert(
+            *viewer,
+            RenderedPage {
+                statuses: rendered,
+                accounts,
+            },
+        );
     }
     Ok(out)
 }
@@ -5896,11 +5982,10 @@ pub async fn render_status_for_viewers(
     viewers: &[i64],
 ) -> Result<HashMap<i64, Value>, ApiError> {
     let set: Vec<Option<i64>> = viewers.iter().copied().map(Some).collect();
-    let per_viewer =
-        render_statuses_for_viewer_set(pool, domain, std::slice::from_ref(item), &set, 0).await?;
+    let per_viewer = render_pages(pool, domain, std::slice::from_ref(item), &set, 0, &[]).await?;
     let mut out = HashMap::with_capacity(per_viewer.len());
     for (viewer, mut values) in per_viewer {
-        if let (Some(viewer), Some(value)) = (viewer, values.pop()) {
+        if let (Some(viewer), Some(value)) = (viewer, values.statuses.pop()) {
             out.insert(viewer, value);
         }
     }
@@ -6003,15 +6088,6 @@ pub async fn render_notifications(
         ids.dedup();
         ids
     };
-    let rendered_accounts = render_accounts_by_ids(pool, domain, &from_ids, Some(viewer)).await?;
-    let accounts_by_id: HashMap<i64, Value> = rendered_accounts
-        .into_iter()
-        .filter_map(|value| {
-            let id = value.get("id")?.as_str()?.parse::<i64>().ok()?;
-            Some((id, value))
-        })
-        .collect();
-
     let status_ids: Vec<i64> = {
         let mut ids: Vec<i64> = items.iter().filter_map(|i| i.status_id).collect();
         ids.sort_unstable();
@@ -6020,7 +6096,10 @@ pub async fn render_notifications(
     };
     let statuses = status::find_by_ids(pool, &status_ids).await?;
     let statuses = filter_viewable(pool, &statuses, Some(viewer)).await?;
-    let mut rendered_statuses = render_statuses(pool, domain, &statuses, Some(viewer)).await?;
+    let RenderedPage {
+        statuses: mut rendered_statuses,
+        accounts: accounts_by_id,
+    } = render_statuses_and_accounts(pool, domain, &statuses, viewer, &from_ids).await?;
     for status in &mut rendered_statuses {
         notification_reaction_emojis(status, domain);
     }
@@ -6066,27 +6145,7 @@ pub async fn render_notifications(
     let warnings_by_id =
         account_warnings_json_map(pool, domain, &warning_ids, Some(viewer)).await?;
 
-    // `admin.report` embeds its report (Mastodon's `REST::ReportSerializer`
-    // via the notification's `report`) — staff-only and rare, so a
-    // per-distinct loop like strikes above.
-    let report_ids: Vec<i64> = {
-        let mut ids: Vec<i64> = items
-            .iter()
-            .filter(|i| i.kind == "admin.report")
-            .filter_map(|i| i.report_id)
-            .collect();
-        ids.sort_unstable();
-        ids.dedup();
-        ids
-    };
-    let mut reports_by_id: HashMap<i64, Value> = HashMap::new();
-    for report_id in report_ids {
-        if let Some(report) = plamenu_db::report::find_by_id(pool, report_id).await?
-            && let Some(entity) = notification_report_json(pool, domain, &report, viewer).await?
-        {
-            reports_by_id.insert(report_id, entity);
-        }
-    }
+    let reports_by_id = notification_reports(pool, domain, items, viewer).await?;
 
     let music_ids = items
         .iter()

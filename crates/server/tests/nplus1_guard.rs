@@ -2541,17 +2541,15 @@ async fn search_visibility_batch_matches_live_policy_without_per_account_queries
 /// Seeds `n` notifications for `viewer`, each from a *distinct* sender and
 /// (for the status-bearing kinds) pointing at that sender's own status — the
 /// worst case for a per-sender/per-status fan-out inside the renderer. Every
-/// fifth row carries a *distinct* collection and every fifth a *distinct*
-/// moderation strike (with an appeal), so the composite `collection` /
-/// `moderation_warning` embeds are live code under the flatness assertion —
-/// they used to run 3-12 queries per distinct referenced entity.
+/// page includes distinct collections, appealed strikes and staff reports with
+/// cited statuses, so all three nested serializers are exercised as it grows.
 async fn seed_notification_page(pool: &PgPool, viewer: i64, n: usize) {
     for i in 0..n {
         let sender = create_local_account(pool, &format!("nt{n}_{i}"), "Sender").await;
         let st = status::create_local(pool, NewLocalStatus::new(sender.id, "ping", "public", None))
             .await
             .unwrap();
-        match i % 5 {
+        match i % 6 {
             0 => notification::create(pool, viewer, sender.id, "mention", Some(st.id))
                 .await
                 .unwrap(),
@@ -2607,7 +2605,7 @@ async fn seed_notification_page(pool: &PgPool, viewer: i64, n: usize) {
                 .await
                 .unwrap();
             }
-            _ => {
+            4 => {
                 // A distinct strike against the viewer, with an appeal filed.
                 let warning = plamenu_db::account_warning::create(
                     pool,
@@ -2626,6 +2624,26 @@ async fn seed_notification_page(pool: &PgPool, viewer: i64, n: usize) {
                     .await
                     .unwrap();
                 notification::create_moderation_warning(pool, viewer, warning.id)
+                    .await
+                    .unwrap();
+            }
+            _ => {
+                let report = plamenu_db::report::create(
+                    pool,
+                    plamenu_db::report::NewReport {
+                        account_id: viewer,
+                        target_account_id: sender.id,
+                        status_ids: &[st.id],
+                        category: "other",
+                        comment: "review",
+                        forwarded: Some(false),
+                        rule_ids: None,
+                        uri: None,
+                    },
+                )
+                .await
+                .unwrap();
+                notification::create_admin_report(pool, viewer, sender.id, report.id)
                     .await
                     .unwrap();
             }
@@ -2648,6 +2666,17 @@ async fn render_notifications_query_count_is_flat(pool: PgPool) {
 
     let viewer = create_local_account(&pool, "viewer", "Viewer").await;
 
+    plamenu_db::user::create(&pool, viewer.id, Some("mod@example.test"), "test")
+        .await
+        .unwrap();
+    let admin = plamenu_db::role::find_by_name(&pool, "Admin")
+        .await
+        .unwrap()
+        .unwrap();
+    plamenu_db::role::assign_to_account(&pool, viewer.id, Some(admin.id))
+        .await
+        .unwrap();
+
     let measure = |limit: i64| {
         let pool = pool.clone();
         let counter = counter.clone();
@@ -2656,20 +2685,27 @@ async fn render_notifications_query_count_is_flat(pool: PgPool) {
                 .await
                 .unwrap();
             counter.store(0, Ordering::Relaxed);
-            entities::render_notifications(&pool, "plamenu.test", &rows, viewer.id)
+            let values = entities::render_notifications(&pool, "plamenu.test", &rows, viewer.id)
                 .await
                 .unwrap();
+            assert_eq!(values.len(), rows.len());
+            assert!(values.iter().any(|v| {
+                v["type"] == "admin.report"
+                    && v["report"]["statuses"]
+                        .as_array()
+                        .is_some_and(|s| s.len() == 1)
+            }));
             (rows.len(), counter.load(Ordering::Relaxed))
         }
     };
 
-    // Five rows carry one of each kind (the rotation is `i % 5`), so the
+    // Six rows carry one of each kind, so the
     // small and big pages exercise the same set of embed branches — the
     // fixed cost of a live branch must not read as growth.
-    seed_notification_page(&pool, viewer.id, 5).await;
-    let (n_small, small_queries) = measure(5).await;
-    seed_notification_page(&pool, viewer.id, 15).await; // 20 total
-    let (n_big, big_queries) = measure(20).await;
+    seed_notification_page(&pool, viewer.id, 6).await;
+    let (n_small, small_queries) = measure(6).await;
+    seed_notification_page(&pool, viewer.id, 18).await; // 24 total
+    let (n_big, big_queries) = measure(24).await;
 
     println!(
         "render_notifications: {n_small} rows -> {small_queries} queries, \
