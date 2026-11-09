@@ -832,11 +832,11 @@ pub(crate) async fn capture_boosts_from_groups(
     groups: &[Account],
 ) -> Result<Vec<CapturedBoost>, ApiError> {
     let uri = crate::entities::status_uri_for_account(&state.config.domain, stored, author);
-    capture_boosts_for_uri(state, stored.id, &uri, groups).await
+    capture_boosts_for_uri(&state.pool, stored.id, &uri, groups).await
 }
 
-pub(crate) async fn capture_boosts_for_uri(
-    state: &AppState,
+pub(crate) async fn capture_boosts_for_uri<'e, E: sqlx::PgExecutor<'e>>(
+    executor: E,
     status_id: i64,
     uri: &str,
     groups: &[Account],
@@ -845,7 +845,7 @@ pub(crate) async fn capture_boosts_for_uri(
         return Ok(Vec::new());
     }
     let ids: Vec<_> = groups.iter().map(|g| g.id).collect();
-    let boosts = status::reblog_times_by(&state.pool, status_id, &ids).await?;
+    let boosts = status::reblog_times_by(executor, status_id, &ids).await?;
     let mut captured = Vec::with_capacity(boosts.len());
     for group_account in groups {
         if let Some(&(boost_id, at)) = boosts.get(&group_account.id) {

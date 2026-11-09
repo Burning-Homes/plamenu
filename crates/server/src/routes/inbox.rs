@@ -3598,50 +3598,41 @@ async fn handle_delete(
     } else {
         // The streaming event's routing data, and a DM's conversation, must
         // be captured before the delete cascades those rows away.
-        let context = status::remote_delete_context(&state.pool, object_uri, sender.id).await?;
-        let mut group_accounts = Vec::new();
-        let mut group_boosts = Vec::new();
-        let mut conversation_id = None;
-        let mut delete_event = None;
-        if let Some(context) = context {
-            let id = context.audience.status_id;
-            conversation_id = context
-                .conversation_id
-                .map(|conversation| (conversation, id));
-            group_accounts = account::find_by_ids(&state.pool, &context.groups).await?;
-            group_accounts.sort_unstable_by_key(|group| group.id);
-            group_boosts =
-                crate::groups::capture_boosts_for_uri(state, id, object_uri, &group_accounts)
-                    .await?;
-            delete_event = Some(crate::streaming::delete_event(
-                state,
-                sender,
-                context.audience,
-            ));
+        let mut tx = state
+            .pool
+            .begin()
+            .await
+            .map_err(plamenu_db::DbError::from)?;
+        let Some(context) = status::remote_delete_context(&mut tx, object_uri, sender.id).await?
+        else {
+            tx.commit().await.map_err(plamenu_db::DbError::from)?;
+            // A bare-id Delete can also revoke a quote authorization.
+            return process_quote_revocation(state, sender, object_uri).await;
+        };
+        let id = context.audience.status_id;
+        let mut group_accounts = account::find_by_ids(&mut *tx, &context.groups).await?;
+        group_accounts.sort_unstable_by_key(|group| group.id);
+        let group_boosts =
+            crate::groups::capture_boosts_for_uri(&mut *tx, id, object_uri, &group_accounts)
+                .await?;
+        let event = crate::streaming::delete_event(state, sender, context.audience);
+
+        // The verified status row stays locked through the cascade. A reply
+        // that committed while we waited is visible to the fresh reply check.
+        status::stub_resolved_conn(&mut tx, id).await?;
+        if let Some(conversation) = context.conversation_id {
+            plamenu_db::conversation::remove_status_conn(&mut tx, conversation, id).await?;
         }
-        let deleted = status::stub_by_uri(&state.pool, object_uri, sender.id).await?;
-        if deleted {
-            // The author's Delete travels onward wrapped in the group's
-            // Announce (FEP-1b12 consumers), and the compat bare Announce is
-            // undone (plain-Announce consumers drop the boost).
-            for group_account in &group_accounts {
-                crate::groups::announce_wrapped(state, group_account, raw).await?;
-            }
-            for captured in &group_boosts {
-                crate::groups::retract_boost(state, captured).await?;
-            }
+        tx.commit().await.map_err(plamenu_db::DbError::from)?;
+
+        // Only public submissions have captured retraction destinations.
+        for group_account in &group_accounts {
+            crate::groups::announce_wrapped(state, group_account, raw).await?;
         }
-        if let Some((conversation, status_id)) = conversation_id {
-            plamenu_db::conversation::remove_status(&state.pool, conversation, status_id).await?;
+        for captured in &group_boosts {
+            crate::groups::retract_boost(state, captured).await?;
         }
-        if deleted && let Some(event) = &delete_event {
-            crate::streaming::publish(state, event).await;
-        }
-        // A bare-id Delete that named no status may still be a quote-stamp
-        // revocation — Mastodon's `delete_status || revoke_quote` fallback.
-        if !deleted {
-            process_quote_revocation(state, sender, object_uri).await?;
-        }
+        crate::streaming::publish(state, &event).await;
     }
     Ok(())
 }

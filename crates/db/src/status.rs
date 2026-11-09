@@ -1408,11 +1408,20 @@ async fn stub_resolved(
     mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
     status_id: Option<i64>,
 ) -> Result<bool, DbError> {
-    let Some(status_id) = status_id else {
-        tx.commit().await?;
-        return Ok(false);
-    };
-    if has_live_reply(&mut tx, status_id).await? {
+    if let Some(id) = status_id {
+        stub_resolved_conn(&mut tx, id).await?;
+    }
+    tx.commit().await?;
+    Ok(status_id.is_some())
+}
+
+/// Apply the thread-preserving deletion on the transaction that identified the
+/// target. The caller checks the author's authority before supplying this id.
+pub async fn stub_resolved_conn(
+    conn: &mut sqlx::PgConnection,
+    status_id: i64,
+) -> Result<(), DbError> {
+    if has_live_reply(&mut *conn, status_id).await? {
         sqlx::query!(
             r#"UPDATE statuses SET content = '', spoiler_text = '', text = '', title = NULL,
                                    sensitive = false, language = NULL,
@@ -1420,19 +1429,18 @@ async fn stub_resolved(
                WHERE id = $1"#,
             status_id,
         )
-        .execute(&mut *tx)
+        .execute(&mut *conn)
         .await?;
-        let keys = strip_stub_children(&mut tx, status_id).await?;
-        crate::media_cleanup::enqueue_many(&mut *tx, &keys).await?;
+        let keys = strip_stub_children(&mut *conn, status_id).await?;
+        crate::media_cleanup::enqueue_many(&mut *conn, &keys).await?;
     } else {
-        let keys = crate::media_cleanup::collect_status_keys(&mut tx, status_id).await?;
+        let keys = crate::media_cleanup::collect_status_keys(&mut *conn, status_id).await?;
         sqlx::query!("DELETE FROM statuses WHERE id = $1", status_id)
-            .execute(&mut *tx)
+            .execute(&mut *conn)
             .await?;
-        crate::media_cleanup::enqueue_many(&mut *tx, &keys).await?;
+        crate::media_cleanup::enqueue_many(&mut *conn, &keys).await?;
     }
-    tx.commit().await?;
-    Ok(true)
+    Ok(())
 }
 
 /// The subset of `status_ids` that are soft-deleted stubs — a batched lookup so
@@ -1707,7 +1715,7 @@ pub struct RemoteDeleteContext {
 /// Capture the stream, conversation and retraction destinations in one snapshot
 /// before the status's foreign-key cascades remove them.
 pub async fn remote_delete_context(
-    pool: &PgPool,
+    conn: &mut sqlx::PgConnection,
     uri: &str,
     author: i64,
 ) -> Result<Option<RemoteDeleteContext>, DbError> {
@@ -1723,11 +1731,11 @@ pub async fn remote_delete_context(
             ARRAY(SELECT g.account_id FROM status_mentions sm JOIN groups g ON g.account_id=sm.account_id
                   WHERE s.visibility='public' AND sm.status_id=s.id ORDER BY g.account_id) AS groups
          FROM statuses s -- STUBKEEP: redelivered Deletes can name a retained thread node
-         WHERE s.uri=$1 AND s.account_id=$2",
+         WHERE s.uri=$1 AND s.account_id=$2 FOR UPDATE OF s",
     )
     .bind(uri)
     .bind(author)
-    .fetch_optional(pool)
+    .fetch_optional(conn)
     .await?)
 }
 
@@ -1938,8 +1946,8 @@ pub async fn find_reblog_by<'e, E: sqlx::PgExecutor<'e>>(
 }
 
 /// Routing information for retracting the original Announce from each local group.
-pub async fn reblog_times_by(
-    pool: &PgPool,
+pub async fn reblog_times_by<'e, E: PgExecutor<'e>>(
+    pool: E,
     target: i64,
     accounts: &[i64],
 ) -> Result<HashMap<i64, (i64, OffsetDateTime)>, DbError> {
