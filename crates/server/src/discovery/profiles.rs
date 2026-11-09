@@ -302,20 +302,30 @@ pub async fn eligible(state: &AppState, uri: &str) -> Result<Option<Entry>, plam
         return Ok(None);
     };
     let access = access(state, uri).await?;
+    let settings = db::settings(&state.pool).await?;
+    listable(state, entry, &source, &settings, access).await
+}
+
+pub(super) async fn listable(
+    state: &AppState,
+    entry: Entry,
+    source: &db::Source,
+    settings: &db::Settings,
+    access: Access,
+) -> Result<Option<Entry>, plamenu_db::DbError> {
     if access != Access::Allowed && entry.state == "active" {
         db::invalidate_entry(
             &state.pool,
-            uri,
+            &entry.canonical_uri,
             db::Invalidation::Denied,
             "local_moderation",
         )
         .await?;
         return Ok(None);
     }
-    let settings = db::settings(&state.pool).await?;
     let decision = store::evaluate_entry(
-        &settings,
-        &source,
+        settings,
+        source,
         &entry,
         Use::ListProfile,
         access,

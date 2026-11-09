@@ -1,4 +1,7 @@
 //! Member-facing catalogue reads. No resolution or acquisition occurs here.
+mod profiles;
+use profiles::{Candidates, ViewerPolicy};
+
 use std::collections::{HashMap, HashSet};
 
 use plamenu_db::{DbError, account_domain_block, discovery_store as db};
@@ -159,30 +162,29 @@ pub async fn search_page_kind(
     )
     .await?;
     let full_batch = candidates.len() == 200;
-    let domains = account_domain_block::all_domains(&state.pool, viewer).await?;
+    let policy = ViewerPolicy::load(state, viewer).await?;
     let mut origins = HashMap::<String, usize>::new();
     let mut entries = Vec::new();
-    for candidate in candidates {
-        // Stop before a capped candidate, preserving it for the next page.
-        // With one source a page is four cards; extra sources fill up to 20.
-        if entries.len() == 20 || origins.get(&candidate.origin).copied().unwrap_or(0) == 4 {
-            return Ok(Page {
-                entries,
-                next: Some(position),
-            });
-        }
-        position.creator_ordinal = candidate.creator_ordinal;
-        position.ordinal = candidate.ordinal;
-        position.source_order = candidate.source_order;
-        position.after = candidate.id;
-        if crate::instance_policy::domain_from_url(&candidate.canonical_uri)
-            .is_some_and(|domain| domains.contains(&domain))
-        {
-            continue;
-        }
-        if let Some(entry) = super::profiles::eligible(state, &candidate.canonical_uri).await? {
-            *origins.entry(candidate.origin).or_default() += 1;
-            entries.push(entry);
+    for chunk in candidates.chunks(64) {
+        let ids: Vec<_> = chunk.iter().map(|c| c.id).collect();
+        let mut batch = Candidates::load(state, viewer, &ids, &policy, &[]).await?;
+        for candidate in chunk {
+            // Stop before a capped candidate, preserving it for the next page.
+            // With one source a page is four cards; extra sources fill up to 20.
+            if entries.len() == 20 || origins.get(&candidate.origin).copied().unwrap_or(0) == 4 {
+                return Ok(Page {
+                    entries,
+                    next: Some(position),
+                });
+            }
+            position.creator_ordinal = candidate.creator_ordinal;
+            position.ordinal = candidate.ordinal;
+            position.source_order = candidate.source_order;
+            position.after = candidate.id;
+            if let Some(entry) = batch.take(state, &policy, candidate.id).await? {
+                *origins.entry(candidate.origin.clone()).or_default() += 1;
+                entries.push(entry);
+            }
         }
     }
     Ok(Page {
@@ -268,11 +270,25 @@ pub async fn recovery_page(
     let filters = crate::filters::compiled_filters(&state.pool, viewer).await?;
     let mut entries = Vec::new();
     let start = usize::try_from(position.ordinal).unwrap_or(0);
-    for id in ids.iter().skip(start) {
-        position.ordinal += 1;
-        position.after = *id;
-        let candidate = match options.kind {
-            "post" => {
+    let profile_policy = if matches!(options.kind, "post" | "video") {
+        None
+    } else {
+        Some(ViewerPolicy::load(state, viewer).await?)
+    };
+    'scan: for chunk in ids.get(start..).unwrap_or_default().chunks(64) {
+        let mut profiles = match &profile_policy {
+            Some(policy) => Some((
+                Candidates::load(state, viewer, chunk, policy, &filters).await?,
+                policy,
+            )),
+            None => None,
+        };
+        for id in chunk {
+            position.ordinal += 1;
+            position.after = *id;
+            let candidate = if let Some((batch, policy)) = &mut profiles {
+                batch.take(state, policy, *id).await?
+            } else if options.kind == "post" {
                 super::posts::eligible(
                     state,
                     viewer,
@@ -284,8 +300,7 @@ pub async fn recovery_page(
                     },
                 )
                 .await?
-            }
-            "video" => {
+            } else {
                 super::videos::eligible(
                     state,
                     viewer,
@@ -297,16 +312,21 @@ pub async fn recovery_page(
                     },
                 )
                 .await?
+            };
+            if let Some(mut entry) = candidate {
+                let visible = if let Some((batch, _)) = &profiles {
+                    let id = batch.status_id(&entry.canonical_uri);
+                    super::posts::apply_loaded_filters(&filters, &mut entry, "public", id)?
+                } else {
+                    super::posts::apply_filters(state, &filters, &mut entry).await?
+                };
+                if visible {
+                    entries.push(entry);
+                }
             }
-            _ => eligible(state, viewer, *id).await?,
-        };
-        if let Some(mut entry) = candidate
-            && super::posts::apply_filters(state, &filters, &mut entry).await?
-        {
-            entries.push(entry);
-        }
-        if entries.len() == 20 {
-            break;
+            if entries.len() == 20 {
+                break 'scan;
+            }
         }
     }
     let next =

@@ -20,7 +20,7 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 mod browse;
 pub use browse::page;
-pub(crate) use browse::{apply_filters, apply_filters_in_context};
+pub(crate) use browse::{apply_filters, apply_filters_in_context, apply_loaded_filters};
 
 const PUBLIC: &str = "https://www.w3.org/ns/activitystreams#Public";
 fn db_error(error: &plamenu_db::DbError) -> FederationError {

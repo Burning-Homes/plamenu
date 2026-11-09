@@ -28,6 +28,11 @@ pub struct CompiledFilter {
     status_ids: Vec<i64>,
 }
 
+/// Keyword-only filters do not need the local id of a catalogue object.
+pub(crate) fn matches_status_ids(filters: &[CompiledFilter]) -> bool {
+    filters.iter().any(|filter| !filter.status_ids.is_empty())
+}
+
 /// How long a viewer's compiled filters are reused before recompiling from the
 /// database. Signed-in status rendering matches every page
 /// against these, and previously reloaded every filter row and rebuilt every

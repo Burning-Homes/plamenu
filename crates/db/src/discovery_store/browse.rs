@@ -207,3 +207,59 @@ pub async fn listable_source_domains(
     .await?;
     Ok(rows.into_iter().collect())
 }
+
+/// Reread current entries and viewer exclusions for one slice of a saved journey.
+pub async fn browse_profile_candidates(
+    pool: &PgPool,
+    viewer: i64,
+    ids: &[i64],
+) -> Result<Vec<Entry>, DbError> {
+    Ok(sqlx::query_as::<_,Entry>(
+        "SELECT e.* FROM discovery_entries e
+         WHERE e.id=ANY($2) AND e.kind IN ('profile','community')
+           AND NOT EXISTS (SELECT 1 FROM discovery_dismissals d WHERE d.account_id=$1 AND d.entry_id=e.id)
+           AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.uri=e.actor_uri
+                 AND (a.id=$1 OR account_hidden($1,a.id) OR EXISTS
+                      (SELECT 1 FROM follow_recommendation_mutes m WHERE m.account_id=$1 AND m.target_account_id=a.id)))"
+    ).bind(viewer).bind(ids).fetch_all(pool).await?)
+}
+
+pub async fn sources_by_ids(pool: &PgPool, ids: &[i64]) -> Result<Vec<super::Source>, DbError> {
+    Ok(
+        sqlx::query_as("SELECT * FROM discovery_sources WHERE id=ANY($1)")
+            .bind(ids)
+            .fetch_all(pool)
+            .await?,
+    )
+}
+
+#[derive(sqlx::FromRow)]
+pub struct ProfileOwner {
+    pub uri: String,
+    pub domain: Option<String>,
+    pub moderated: bool,
+}
+
+pub async fn profile_owners(pool: &PgPool, uris: &[String]) -> Result<Vec<ProfileOwner>, DbError> {
+    Ok(sqlx::query_as(
+        "SELECT uri,domain,suspended_at IS NOT NULL OR account_silenced(id) AS moderated
+                        FROM accounts WHERE uri=ANY($1)",
+    )
+    .bind(uris)
+    .fetch_all(pool)
+    .await?)
+}
+
+pub async fn catalogue_status_ids(
+    pool: &PgPool,
+    uris: &[String],
+) -> Result<std::collections::HashMap<String, i64>, DbError> {
+    Ok(
+        sqlx::query_as::<_, (String, i64)>("SELECT uri,id FROM statuses WHERE uri=ANY($1)")
+            .bind(uris)
+            .fetch_all(pool)
+            .await?
+            .into_iter()
+            .collect(),
+    )
+}

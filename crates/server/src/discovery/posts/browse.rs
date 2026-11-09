@@ -104,14 +104,34 @@ pub(crate) async fn apply_filters_in_context(
     entry: &mut Entry,
     context: &str,
 ) -> Result<bool, ApiError> {
-    let known = status::find_by_uri(&state.pool, &entry.canonical_uri).await?;
-    let ids: Vec<_> = known.iter().map(|s| s.id).collect();
+    if filters.is_empty() {
+        return Ok(true);
+    }
+    let known_id = if crate::filters::matches_status_ids(filters) {
+        status::find_by_uri(&state.pool, &entry.canonical_uri)
+            .await?
+            .map(|s| s.id)
+    } else {
+        None
+    };
+    apply_loaded_filters(filters, entry, context, known_id)
+}
+
+pub(crate) fn apply_loaded_filters(
+    filters: &[crate::filters::CompiledFilter],
+    entry: &mut Entry,
+    context: &str,
+    known_id: Option<i64>,
+) -> Result<bool, ApiError> {
+    if filters.is_empty() {
+        return Ok(true);
+    }
     let text = format!(
         "{}\n{}",
         entry.title.as_deref().unwrap_or_default(),
         entry.summary.as_deref().unwrap_or_default()
     );
-    let matched = crate::filters::filtered_value(filters, &text, &ids)?;
+    let matched = crate::filters::filtered_value(filters, &text, known_id.as_slice())?;
     for matched in matched.as_array().into_iter().flatten() {
         let filter = &matched["filter"];
         if !filter["context"]

@@ -157,10 +157,14 @@ impl Account {
     /// account participates, not who owns/signs its `ActivityPub` identity.
     #[must_use]
     pub fn is_portable_on(&self, domain: &str) -> bool {
-        let prefix = format!("https://{domain}/.well-known/apgateway/did:key:");
         self.uri
             .as_deref()
-            .is_some_and(|uri| uri.starts_with(&prefix))
+            .is_some_and(|uri| Self::portable_uri_on(uri, domain))
+    }
+
+    #[must_use]
+    pub fn portable_uri_on(uri: &str, domain: &str) -> bool {
+        uri.starts_with(&format!("https://{domain}/.well-known/apgateway/did:key:"))
     }
 
     /// A handle-space account on this instance: an identity Plamenu owns or a
@@ -1501,6 +1505,9 @@ pub async fn find_local_accounts_by_usernames(
 /// many reported-object URIs from one inbound `Flag` in a single query (QC
 /// audit #28). Rows are returned in arbitrary order; callers match by `uri`.
 pub async fn find_by_uris(pool: &PgPool, uris: &[&str]) -> Result<Vec<Account>, DbError> {
+    if uris.is_empty() {
+        return Ok(Vec::new());
+    }
     let owned: Vec<String> = uris.iter().map(|u| (*u).to_owned()).collect();
     let accounts = sqlx::query_as!(
         Account,
