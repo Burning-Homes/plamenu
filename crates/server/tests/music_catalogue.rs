@@ -257,7 +257,8 @@ async fn native_music_landing_album_and_play_flow_needs_no_subscription(pool: Pg
     )
     .unwrap();
     assert!(html.contains("Unpublished public song"));
-    assert!(html.contains("<audio controls"));
+    assert!(html.contains(r#"action="/web/music/play""#));
+    assert!(html.contains(r#"name="remote_id""#));
     assert!(html.contains("Play these tracks"));
     let csrf = plamenu::auth::hash_secret(&format!(
         "plamenu-csrf:{}",

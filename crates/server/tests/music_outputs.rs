@@ -687,7 +687,9 @@ async fn native_stream_forms_use_one_music_workspace_csrf_and_current_owner_sess
     let directory = text(web(&app, &cookie, "GET", "/music/streams?mine=true", &[]).await).await;
     assert!(directory.contains("Native listening room"));
     assert!(directory.contains("/music/streams"));
-    assert!(directory.contains("/music/radios"));
+    assert!(directory.contains(r#"href="/music/tools""#));
+    let tools = text(web(&app, &cookie, "GET", "/music/tools", &[]).await).await;
+    assert!(tools.contains(r#"href="/music/radios""#));
     assert!(directory.contains("/music/podcasts"));
     music_outputs::command(
         &state,

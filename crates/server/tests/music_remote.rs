@@ -726,7 +726,9 @@ async fn native_remote_lookup_is_csrf_protected_and_saved_music_stays_in_single_
         response_text(web_request(&app, &cookie, "GET", "/music/mine?kind=libraries", &[]).await)
             .await;
     assert!(mine.contains("Origin library"));
-    assert!(mine.contains("Find remote music"));
+    assert!(mine.contains(r#"href="/music/tools""#));
+    let tools = response_text(web_request(&app, &cookie, "GET", "/music/tools", &[]).await).await;
+    assert!(tools.contains(r#"action="/music/open""#));
     assert!(!mine.contains("href=\"/music/remote\" class=\"nav-link\""));
     let removed = web_request(
         &app,
@@ -2019,7 +2021,8 @@ async fn native_remote_player_and_favourite_forms_use_exact_csrf_and_existing_wo
     assert_eq!(saved.status(), StatusCode::SEE_OTHER);
     let favourites =
         response_text(web_request(&app, &cookie, "GET", "/music/favourites", &[]).await).await;
-    assert!(favourites.contains(&format!("/music/player?remote_id={track}")));
+    assert!(favourites.contains(r#"action="/web/music/play""#));
+    assert!(favourites.contains(&format!(r#"name="remote_id" value="{track}""#)));
     assert!(favourites.contains("Origin track"));
     let preview = response_text(
         web_request(

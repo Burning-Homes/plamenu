@@ -671,7 +671,8 @@ async fn download_api_and_native_forms_keep_scopes_csrf_and_one_music_workspace(
     assert!(
         html.contains("Download ZIP")
             && html.contains("/music/podcasts")
-            && html.contains("/music/radios")
+            && html.contains(r#"href="/music/streams""#)
+            && html.contains(r#"href="/music/tools""#)
     );
     let form = serde_urlencoded::to_string([
         ("csrf", csrf.as_str()),
