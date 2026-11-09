@@ -37,13 +37,23 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for GroupMembershipRea
         _context: tracing_subscriber::layer::Context<'_, S>,
     ) {
         #[derive(Default)]
-        struct Statement(bool);
+        struct Statement {
+            separate_group_read: bool,
+            delete_context: bool,
+            rows: u64,
+        }
         impl tracing::field::Visit for Statement {
+            fn record_u64(&mut self, field: &tracing::field::Field, value: u64) {
+                if field.name() == "rows_returned" {
+                    self.rows = value;
+                }
+            }
             fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
-                if matches!(field.name(), "summary" | "db.statement")
-                    && format!("{value:?}").contains("FROM groups g")
-                {
-                    self.0 = true;
+                if field.name() == "db.statement" {
+                    let sql = format!("{value:?}");
+                    self.separate_group_read = sql.contains("FROM groups g");
+                    self.delete_context =
+                        sql.contains("JOIN groups g") && sql.contains("AS direct_recipients");
                 }
             }
         }
@@ -52,7 +62,9 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for GroupMembershipRea
         }
         let mut statement = Statement::default();
         event.record(&mut statement);
-        if statement.0 {
+        // A foreign URI/author pair returns no row, so its correlated
+        // group subquery never runs. A separate lookup would still count.
+        if statement.separate_group_read || (statement.delete_context && statement.rows > 0) {
             self.0.fetch_add(1, Ordering::Relaxed);
         }
     }
