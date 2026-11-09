@@ -671,3 +671,61 @@ async fn first_fetch_tombstone_guard_requires_a_known_canonical_recheck(pool: Pg
     assert!(profiles::eligible(&f.state, &uri).await.unwrap().is_some());
     assert_eq!(db::diagnostics(&pool).await.unwrap().withdrawal_guards, 0);
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn saved_directory_journey_rechecks_personal_and_instance_policy(pool: PgPool) {
+    use plamenu::discovery::browse::{Cursor, recovery_page};
+    let f = fixture(pool.clone()).await;
+    let viewer = common::create_local_account(&pool, "directory_viewer", "Reader").await;
+    f.page(0, json!([hint("alice")]));
+    f.set("/users/alice", actor("alice"));
+    f.drain(3).await;
+    let uri = format!("{ORIGIN}/users/alice");
+    let entry = profiles::eligible(&f.state, &uri).await.unwrap().unwrap();
+    let options = db::DiscoveryOptions {
+        kind: "profile",
+        sort: "discovered",
+        ..Default::default()
+    };
+    let (journey, ids) = db::discovery_journey(&pool, viewer.id, None, 42, &options)
+        .await
+        .unwrap();
+    assert!(ids.contains(&entry.id));
+    let cursor = Some(Cursor {
+        journey: Some(journey),
+        rotation: 42,
+        ..Default::default()
+    });
+    let page = || recovery_page(&f.state, viewer.id, cursor, &options);
+    assert_eq!(page().await.unwrap().entries[0].id, entry.id);
+    plamenu_db::account_domain_block::create(&pool, viewer.id, "directory-test.onion")
+        .await
+        .unwrap();
+    assert!(page().await.unwrap().entries.is_empty());
+    assert_eq!(
+        db::entry(&pool, &uri).await.unwrap().unwrap().state,
+        "active"
+    );
+    plamenu_db::account_domain_block::delete(&pool, viewer.id, "directory-test.onion")
+        .await
+        .unwrap();
+    assert_eq!(page().await.unwrap().entries[0].id, entry.id);
+    plamenu_db::instance_policy::create_domain_block(
+        &pool,
+        plamenu_db::instance_policy::NewDomainBlock {
+            domain: "directory-test.onion",
+            severity: "silence",
+            reject_media: false,
+            reject_reports: false,
+            private_comment: None,
+            public_comment: None,
+            obfuscate: false,
+        },
+    )
+    .await
+    .unwrap();
+    assert!(page().await.unwrap().entries.is_empty());
+    let refused = db::entry(&pool, &uri).await.unwrap().unwrap();
+    assert_eq!(refused.state, "denied");
+    assert!(refused.title.is_none());
+}
