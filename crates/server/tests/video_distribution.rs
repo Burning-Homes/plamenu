@@ -446,6 +446,25 @@ async fn video_oembed_follows_watch_link_and_current_embed_policy(pool: PgPool) 
     let html = text(get(&f, frame.clone()).await).await;
     assert!(html.contains("data-embed-autoplay") && html.contains("<video"));
     assert!(!html.contains("class=\"status-embed\""));
+    assert!(!html.contains("data-stream-chat"));
+    sqlx::query("INSERT INTO video_chat_rooms(media_id) VALUES($1)")
+        .bind(f.media)
+        .execute(&f.state.pool)
+        .await
+        .unwrap();
+    let response = get(&f, frame.clone()).await;
+    let csp = response.headers()["content-security-policy"]
+        .to_str()
+        .unwrap();
+    assert!(
+        csp.split(';')
+            .any(|rule| rule.trim().starts_with("frame-src ")
+                && rule.split_whitespace().any(|source| source == "'self'"))
+    );
+    let enabled = text(response).await;
+    assert!(enabled.contains("data-stream-chat") && enabled.contains("/chat/"));
+    assert!(!enabled.contains("media__metadata") && !enabled.contains("media__basic-theater"));
+
     sqlx::query("UPDATE statuses SET sensitive=true WHERE id=$1")
         .bind(posted.id)
         .execute(&f.state.pool)

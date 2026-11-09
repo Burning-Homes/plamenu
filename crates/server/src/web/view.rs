@@ -687,6 +687,7 @@ impl<'a> Status<'a> {
                     ctx,
                     self.rendered_language(),
                     Some(self.id()),
+                    MediaLayout::Post,
                 )
                 .into_string(),
             )
@@ -2785,7 +2786,43 @@ pub(super) fn media_section(status: &Status, ctx: &Ctx, blur: &[String]) -> Mark
     if !blur.is_empty() {
         return blur_gated_gallery(status, ctx, blur);
     }
-    let gallery = media_gallery(status, ctx);
+    gate_sensitive_media(status, ctx, media_gallery(status, ctx))
+}
+
+pub(super) fn embedded_video(
+    status: &Status,
+    ctx: &Ctx,
+    autoplay: bool,
+    room: Option<&str>,
+) -> Markup {
+    let player = media_markup(
+        status.media(),
+        ctx,
+        status.rendered_language(),
+        Some(status.id()),
+        MediaLayout::Player,
+    );
+    let gallery = gate_sensitive_media(status, ctx, player);
+    let warning = status.spoiler_text();
+    let start = autoplay && !status.sensitive() && warning.is_empty();
+    html! {
+        div.video-embed data-embed-autoplay[start] {
+            @if warning.is_empty() {
+                (gallery)
+            } @else {
+                details { summary { (warning) } (gallery) }
+            }
+            @if let Some(room) = room {
+                (super::chat::panel(room, ctx.locale))
+                a.video-embed__open-chat href=(room) target="_blank" rel="noopener noreferrer" {
+                    (ctx.locale.text("studio-open-chat"))
+                }
+            }
+        }
+    }
+}
+
+fn gate_sensitive_media(status: &Status, ctx: &Ctx, gallery: Markup) -> Markup {
     let gated = match ctx.prefs.expand_media {
         MediaDisplay::ShowAll => false,
         MediaDisplay::HideAll => true,
@@ -2829,6 +2866,7 @@ fn media_gallery(status: &Status, ctx: &Ctx) -> Markup {
         ctx,
         status.rendered_language(),
         Some(status.id()),
+        MediaLayout::Post,
     )
 }
 
@@ -2863,11 +2901,24 @@ fn gallery_media(status: &Status) -> Vec<Value> {
 /// the account-level player of an already-running stream discovered by its
 /// homepage; all player/HLS/live rendering stays identical to timeline media.
 pub(crate) fn standalone_media(media: &[Value], ctx: &Ctx) -> Markup {
-    media_markup(media, ctx, None, None)
+    media_markup(media, ctx, None, None, MediaLayout::Post)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MediaLayout {
+    Post,
+    Player,
 }
 
 #[allow(clippy::too_many_lines)] // one exhaustive media-kind renderer keeps shared semantics aligned
-fn media_markup(media: &[Value], ctx: &Ctx, language: Option<&str>, owner: Option<&str>) -> Markup {
+fn media_markup(
+    media: &[Value],
+    ctx: &Ctx,
+    language: Option<&str>,
+    owner: Option<&str>,
+    layout: MediaLayout,
+) -> Markup {
+    let in_post = layout == MediaLayout::Post;
     if media.is_empty() {
         return html! {};
     }
@@ -2984,7 +3035,7 @@ fn media_markup(media: &[Value], ctx: &Ctx, language: Option<&str>, owner: Optio
                             .and_then(Value::as_str);
                         @match live_state {
                             Some("waiting" | "interrupted" | "ended") => (offline_live(
-                                item, preview, alt, width, height, language, ctx)),
+                                item, preview, alt, language, ctx, layout)),
                             _ => figure.media.media--video data-p2p=[p2p.map(|_| "true")]
                                 data-chapters=[has_chapters.then_some("true")] {
                                 @if let Some(master) = hls_master {
@@ -3024,7 +3075,7 @@ fn media_markup(media: &[Value], ctx: &Ctx, language: Option<&str>, owner: Optio
                                                 label=(ctx.locale.text("status-captions")) default;
                                         }
                                     }
-                                    @if original.is_some() {
+                                    @if in_post && original.is_some() {
                                         p { a href=(url) { (ctx.locale.text("status-vod-basic")) " (MP4, "
                                             (item["progressive"]["height"].as_i64().unwrap_or(0)) "p)" } }
                                     }
@@ -3064,13 +3115,13 @@ fn media_markup(media: &[Value], ctx: &Ctx, language: Option<&str>, owner: Optio
                                 }
                                 (video_distribution_controls(item,ctx.locale,true))
                                 }
-                                (media_chapters(item, url, ctx.locale))
+                                @if in_post { (media_chapters(item, url, ctx.locale)) }
                                 @if live_state == Some("live") {
                                     button.media__go-live type="button" hidden
                                         aria-label=(ctx.locale.text("status-go-live")) {
                                         (ctx.locale.text("status-go-live"))
                                     }
-                                    @if item.get("live").and_then(|l| l.get("dvr_window_seconds")).and_then(Value::as_i64).unwrap_or(0) > 0 {
+                                    @if in_post && item.get("live").and_then(|l| l.get("dvr_window_seconds")).and_then(Value::as_i64).unwrap_or(0) > 0 {
                                         details.media__transcript {summary {(ctx.locale.text("videos-live-playback-settings"))}
                                         @if let Some(rewind) = item.get("live").and_then(|l| l.get("rewind_url")).and_then(Value::as_str) {
                                             a.media__live-playlist href=(rewind) {
@@ -3105,14 +3156,16 @@ fn media_markup(media: &[Value], ctx: &Ctx, language: Option<&str>, owner: Optio
                                 } @else {
                                     (media_badges(alt, &video_badges, ctx.locale))
                                 }
-                                @if let Some(poster_alt) = item.get("poster_description").and_then(Value::as_str).filter(|text| !text.is_empty()) {
-                                    details.media__transcript {
-                                        summary { (ctx.locale.text("status-poster-description")) }
-                                        p lang=[language] { (poster_alt) }
+                                @if in_post {
+                                    @if let Some(poster_alt) = item.get("poster_description").and_then(Value::as_str).filter(|text| !text.is_empty()) {
+                                        details.media__transcript {
+                                            summary { (ctx.locale.text("status-poster-description")) }
+                                            p lang=[language] { (poster_alt) }
+                                        }
                                     }
+                                    (media_transcript(item, language, ctx.locale))
+                                    (media_caption_transcripts(item, ctx.locale))
                                 }
-                                (media_transcript(item, language, ctx.locale))
-                                (media_caption_transcripts(item, ctx.locale))
                                 @if let (Some(path),Some(csrf))=(item["clip_path"].as_str(),ctx.csrf) {
                                     form data-player-clip method="post" action=(path) {
                                         input type="hidden" name="csrf" value=(csrf);
@@ -3126,13 +3179,15 @@ fn media_markup(media: &[Value], ctx: &Ctx, language: Option<&str>, owner: Optio
                                         span data-audience-count { (count.as_i64().map_or_else(||"—".to_owned(),|v|v.to_string())) }
                                     }
                                 }
-                                label.media__basic-theater {
-                                    input type="checkbox" data-basic-theater;
-                                    (ctx.locale.text("video-player-theater"))
+                                (media_seek_previews(item, in_post.then_some(url), ctx.locale))
+                                @if in_post {
+                                    label.media__basic-theater {
+                                        input type="checkbox" data-basic-theater;
+                                        (ctx.locale.text("video-player-theater"))
+                                    }
+                                    (media_history(item, url, ctx))
+                                    (video_metadata_details(item, ctx.locale))
                                 }
-                                (media_seek_previews(item, url, ctx.locale))
-                                (media_history(item, url, ctx))
-                                (video_metadata_details(item, ctx.locale))
                             },
                         }
                     },
@@ -3195,11 +3250,11 @@ fn offline_live(
     item: &Value,
     preview: &str,
     alt: &str,
-    width: Option<i64>,
-    height: Option<i64>,
     language: Option<&str>,
     ctx: &Ctx,
+    layout: MediaLayout,
 ) -> Markup {
+    let (width, height) = preview_dimensions(item);
     let live = item.get("live");
     let state = live
         .and_then(|l| l.get("state"))
@@ -3236,7 +3291,7 @@ fn offline_live(
         _ => "status-live-waiting",
     };
     html! {
-        figure.media.media--video.media--live-offline data-stream-state=[(state != "ended" || permanent).then(|| item["playback_path"].as_str()).flatten()] data-has-schedules=(!future_dates.is_empty()) {
+        figure.media.media--video.media--live-offline data-stream-state=[(state != "ended" || permanent).then(|| item["playback_path"].as_str()).flatten()] data-has-schedules=(layout == MediaLayout::Post && !future_dates.is_empty()) {
             @if !preview.is_empty() {
                 img src=(preview) alt=(alt) lang=[language]
                     loading="lazy" width=[width] height=[height];
@@ -3248,7 +3303,7 @@ fn offline_live(
                     (ctx.locale.text("status-live-planned-start")) " " (ctx.clock.element_absolute_iso(at))
                 }
             }
-            @if future_dates.len() > 1 {
+            @if layout == MediaLayout::Post && future_dates.len() > 1 {
                 details.media__transcript {
                     summary { (ctx.locale.text("status-live-future-schedules")) }
                     ol {
@@ -3258,7 +3313,7 @@ fn offline_live(
                     }
                 }
             }
-            @if !future_dates.is_empty() {
+            @if layout == MediaLayout::Post && !future_dates.is_empty() {
                 nav.media__live-calendars aria-label=(ctx.locale.text("status-live-calendar-navigation")) {
                     @if let Some(url) = calendar_url {
                         a href=(url) { (ctx.locale.text("status-live-calendar-add")) }
@@ -3543,7 +3598,7 @@ fn media_history(item: &Value, url: &str, ctx: &Ctx) -> Markup {
     }
 }
 
-fn media_seek_previews(item: &Value, video_url: &str, locale: Locale) -> Markup {
+fn media_seek_previews(item: &Value, video_url: Option<&str>, locale: Locale) -> Markup {
     // Playback chrome is independent of optional local thumbnail generation.
     // Remote media may only reveal its duration after the first Play.
     let duration = item["meta"]["original"]["duration"]
@@ -3587,6 +3642,9 @@ fn media_seek_previews(item: &Value, video_url: &str, locale: Locale) -> Markup 
     config["count"] = count.into();
     config["interval"] = interval.into();
     let controls = controls(&config);
+    let Some(video_url) = video_url else {
+        return html! { span hidden data-vod-controls=[controls] {} };
+    };
     html! {
         details.media__transcript.media__chapters.media__seek-previews data-vod-controls=[controls] {
             summary { (locale.text("videos-seek-previews")) }
@@ -6737,20 +6795,20 @@ mod tests {
     fn native_seek_previews_have_bounded_native_links_and_decorative_tiles() {
         let mut value = json!({"storyboard": {"url":"/media/7.draft.storyboard.jpg",
             "columns":10,"rows":2,"tile_count":12,"interval_seconds":5}});
-        let markup =
-            media_seek_previews(&value, "/media/7.draft.mp4", Locale::default()).into_string();
+        let markup = media_seek_previews(&value, Some("/media/7.draft.mp4"), Locale::default())
+            .into_string();
         assert!(
             markup.contains("data-vod-controls="),
             "Unknown duration still offers controls; seeking waits for metadata"
         );
         value["meta"]["original"]["duration"] = json!(60.5);
-        let enhanced =
-            media_seek_previews(&value, "/media/7.draft.mp4", Locale::default()).into_string();
+        let enhanced = media_seek_previews(&value, Some("/media/7.draft.mp4"), Locale::default())
+            .into_string();
         assert!(enhanced.contains("data-vod-controls="));
         for duration in [0.0, -1.0, 604_801.0] {
             value["meta"]["original"]["duration"] = json!(duration);
             assert!(
-                media_seek_previews(&value, "/media/7.draft.mp4", Locale::default())
+                media_seek_previews(&value, Some("/media/7.draft.mp4"), Locale::default())
                     .into_string()
                     .contains("data-vod-controls=")
             );
@@ -6758,7 +6816,7 @@ mod tests {
         value["meta"]["original"]["duration"] = json!(60.5);
         value["live"] = json!({"state":"live"});
         assert!(
-            media_seek_previews(&value, "/media/7.draft.mp4", Locale::default())
+            media_seek_previews(&value, Some("/media/7.draft.mp4"), Locale::default())
                 .into_string()
                 .contains("data-vod-controls=")
         );
@@ -6777,7 +6835,7 @@ mod tests {
             let previous = value["storyboard"][field].take();
             value["storyboard"][field] = json!(invalid);
             assert!(
-                media_seek_previews(&value, "/media/7.draft.mp4", Locale::default())
+                media_seek_previews(&value, Some("/media/7.draft.mp4"), Locale::default())
                     .into_string()
                     .contains("data-vod-controls=")
             );

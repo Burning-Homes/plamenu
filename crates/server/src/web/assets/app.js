@@ -5678,7 +5678,7 @@
   // Replace only the waiting poster when the origin reports a playable stream.
   // Keep any open chat and the rest of the conversation in place.
   function bindWaitingStream(root) {
-    const poster = root.querySelector('.thread__focus [data-stream-state]');
+    const poster = root.querySelector(':is(.thread__focus, .video-embed) [data-stream-state]');
     if (!poster || poster.dataset.waitingBound) return;
     poster.dataset.waitingBound = '1';
     async function check() {
@@ -6177,20 +6177,21 @@
       // Bind every handler before removing the working native controls.
       video.before(wrapper); wrapper.append(video, controls);
       video.tabIndex = 0; syncCaptions(); sync(); gallery.hidden = true; video.controls = false;
-      const focus = figure.closest('.thread__focus');
+      const focus = figure.closest('.thread__focus, .video-embed');
       const chat = focus?.querySelector(':scope > [data-stream-chat]');
       if (chat && focus.querySelector('video') === video) {
         chatSlot = document.createComment('chat');
         chat.before(chatSlot);
         const chatButton = button(chat.querySelector('summary').textContent.trim(), 'chat');
         chatButton.className = 'vod-controls__chat';
-        chatButton.setAttribute('aria-pressed', 'true');
+        const startOpen = chat.open || !focus.classList.contains('video-embed');
+        chatButton.setAttribute('aria-pressed', String(startOpen));
         row.insertBefore(chatButton, fullscreen);
         listen(chatButton, 'click', () => { chat.open = !chat.open; });
         listen(chat, 'toggle', () => { chatButton.setAttribute('aria-pressed', String(chat.open)); });
         if (wrapper.moveBefore && chat.isConnected) wrapper.moveBefore(chat, null);
         else wrapper.append(chat);
-        chat.open = true;
+        chat.open = startOpen;
       }
       vodControllers.set(video, dispose);
     });

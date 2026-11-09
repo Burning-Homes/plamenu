@@ -209,12 +209,14 @@ mod tests {
         super::enrich(
             &mut live,
             plamenu_db::video_distribution::Policy::default_for(1),
+            "public",
         );
         assert_eq!(live["downloadEnabled"], false);
         live["isLiveBroadcast"] = serde_json::json!(false);
         super::enrich(
             &mut live,
             plamenu_db::video_distribution::Policy::default_for(1),
+            "public",
         );
         assert_eq!(live["downloadEnabled"], true);
     }
@@ -224,13 +226,13 @@ mod tests {
         let permission = format!("{}mirrorAllowed", plamenu_ap::PLAMENU_NS);
         let mut video = serde_json::json!({"isLiveBroadcast":false});
         let mut policy = plamenu_db::video_distribution::Policy::default_for(1);
-        super::enrich(&mut video, policy);
+        super::enrich(&mut video, policy, "public");
         assert_eq!(video[&permission], false);
         policy.mirror_allowed = true;
-        super::enrich(&mut video, policy);
+        super::enrich(&mut video, policy, "public");
         assert_eq!(video[&permission], true);
         video["isLiveBroadcast"] = serde_json::json!(true);
-        super::enrich(&mut video, policy);
+        super::enrich(&mut video, policy, "public");
         assert_eq!(video[&permission], false);
     }
 }

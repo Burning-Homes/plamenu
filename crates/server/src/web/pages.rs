@@ -3919,20 +3919,18 @@ async fn status_embed_inner(
         clock: clock_for(None, request_locale),
         admin: super::session::AdminCapabilities::default(),
     };
+    let video = view::Status(&entity);
+    // Player embeds are only issued for local publications. Only their own
+    // room is eligible to be framed under the embed's CSP.
+    let room = video
+        .media()
+        .iter()
+        .filter_map(|item| item["discussion_url"].as_str())
+        .find(|url| url.starts_with(&format!("https://{}/chat/", state.config.domain)))
+        .filter(|_| player);
     let body = if player {
-        let video = view::Status(&entity);
-        let start = !focus.sensitive
-            && focus.spoiler_text.is_empty()
-            && [query.autoplay.as_deref(), query.auto_play.as_deref()].contains(&Some("1"));
-        html! {
-            div.video-embed data-embed-autoplay[start] {
-                @if focus.spoiler_text.is_empty() {
-                    (view::media_section(&video, &ctx, &[]))
-                } @else {
-                    details { summary { (focus.spoiler_text) } (view::media_section(&video, &ctx, &[])) }
-                }
-            }
-        }
+        let autoplay = [query.autoplay.as_deref(), query.auto_play.as_deref()].contains(&Some("1"));
+        view::embedded_video(&video, &ctx, autoplay, room)
     } else {
         html! {
             div.status-embed {
@@ -3954,17 +3952,21 @@ async fn status_embed_inner(
     } else {
         session.as_ref().map(|u| u.p2p_enabled)
     };
-    Ok(super::video_history::private(
-        layout::focused_shell_p2p(
-            &request_locale.text("status-embed-title"),
-            &body,
-            request_locale,
-            p2p,
-            session.as_ref().map(|u| u.p2p_configured),
-            query.p2p == Some(0),
-        )
-        .into_response(),
-    ))
+    let mut response = layout::focused_shell_p2p(
+        &request_locale.text("status-embed-title"),
+        &body,
+        request_locale,
+        p2p,
+        session.as_ref().map(|u| u.p2p_configured),
+        query.p2p == Some(0),
+    )
+    .into_response();
+    if room.is_some() {
+        response
+            .extensions_mut()
+            .insert(super::chat::ChatFrame("'self'".into()));
+    }
+    Ok(super::video_history::private(response))
 }
 
 /// Renders a resolved (and already viewer-authorized) status in thread context.
