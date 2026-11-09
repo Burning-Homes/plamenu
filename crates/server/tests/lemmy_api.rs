@@ -1539,8 +1539,36 @@ async fn inbox_read_overrides_and_private_messages_are_durable(pool: PgPool) {
         listed.json["private_messages"][0]["private_message"]["id"],
         message_id
     );
+    let alice_id = lemmy_id(&pool, Kind::Account, alice.id).await;
+    let reply = request_json(
+        app.clone(),
+        "POST",
+        "/api/v3/private_message",
+        Some(&bob_token),
+        Some(json!({ "recipient_id": alice_id, "content": "reply" })),
+    )
+    .await;
+    assert_eq!(reply.status, StatusCode::OK, "{:?}", reply.json);
+    for (query, expected) in [
+        ("limit=1&page=2".to_owned(), "secret hello"),
+        (format!("creator_id={bob_id}&limit=1"), "reply"),
+        (format!("creator_id={alice_id}&limit=1"), "secret hello"),
+    ] {
+        let page = request_json(
+            app.clone(),
+            "GET",
+            &format!("/api/v3/private_message/list?{query}"),
+            Some(&bob_token),
+            None,
+        )
+        .await;
+        assert_eq!(page.status, StatusCode::OK, "{:?}", page.json);
+        let messages = page.json["private_messages"].as_array().unwrap();
+        assert_eq!(messages.len(), 1);
+        assert_eq!(messages[0]["private_message"]["content"], expected);
+    }
     let read = request_json(
-        app,
+        app.clone(),
         "POST",
         "/api/v3/private_message/mark_as_read",
         Some(&bob_token),
@@ -1552,6 +1580,16 @@ async fn inbox_read_overrides_and_private_messages_are_durable(pool: PgPool) {
         read.json["private_message_view"]["private_message"]["read"],
         true
     );
+    let unread = request_json(
+        app,
+        "GET",
+        "/api/v3/private_message/list?unread_only=true",
+        Some(&bob_token),
+        None,
+    )
+    .await;
+    assert_eq!(unread.status, StatusCode::OK);
+    assert_eq!(unread.json["private_messages"], json!([]));
 }
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
