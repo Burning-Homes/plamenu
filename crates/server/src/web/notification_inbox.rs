@@ -73,7 +73,7 @@ pub async fn page(
         viewer_id: Some(&viewer),
         return_to: &back,
         filter_context: Some(view::FilterContext::Notifications),
-        prefs: pages::view_prefs(&state, Some(&user)).await?,
+        prefs: pages::view_prefs(&state, Some(&user), &items).await?,
         locale: user.locale,
         clock: user.clock.clone(),
         admin: user.admin_capabilities(),

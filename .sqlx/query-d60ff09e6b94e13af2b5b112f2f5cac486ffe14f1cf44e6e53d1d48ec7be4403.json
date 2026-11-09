@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM bookmark_folder_memberships WHERE account_id = $1 AND status_id = $2\n         AND NOT (folder_id = ANY($3))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d60ff09e6b94e13af2b5b112f2f5cac486ffe14f1cf44e6e53d1d48ec7be4403"
+}

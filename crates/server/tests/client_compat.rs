@@ -265,6 +265,7 @@ async fn stored_preferences_feed_api_and_compose_defaults(pool: PgPool) {
             reading_autoplay_gifs: true,
             reading_allow_direct_remote_media: false,
             reading_collapse_boosts: true,
+            bookmark_folders_enabled: false,
             reading_translate_language: None,
             timeline_order: user::TimelineOrder::Received,
             thread_order: user::ThreadOrder::Flat,

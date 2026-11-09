@@ -48,7 +48,7 @@ pub async fn show(
         viewer_id: viewer.as_deref(),
         return_to: &back,
         filter_context: None,
-        prefs: pages::view_prefs(&state, user.as_ref()).await?,
+        prefs: pages::view_prefs(&state, user.as_ref(), &page.items).await?,
         locale: l,
         clock: pages::clock_for(user.as_ref(), l),
         admin: user.as_ref().map_or_default(WebUser::admin_capabilities),

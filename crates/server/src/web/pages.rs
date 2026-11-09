@@ -73,11 +73,30 @@ pub(super) async fn settings_for(
 
 /// The reading preferences of stored settings as the [`view::ViewPrefs`] the
 /// renderers consume.
-pub(super) fn prefs_of(
-    settings: &UserSettings,
-    translate_languages: Option<std::sync::Arc<std::collections::BTreeMap<String, Vec<String>>>>,
-) -> view::ViewPrefs {
-    view::ViewPrefs {
+pub(super) async fn prefs_of<'a>(
+    state: &AppState,
+    viewer: Option<(&WebUser, &UserSettings)>,
+    statuses: impl IntoIterator<Item = &'a Value>,
+) -> Result<view::ViewPrefs, ApiError> {
+    let Some((user, settings)) = viewer else {
+        return Ok(view::ViewPrefs::default());
+    };
+    let bookmark_memberships = if settings.bookmark_folders_enabled {
+        let folders = super::bookmark_folders::directory(state, user).await?;
+        let mut ids = Vec::new();
+        if !folders.is_empty() {
+            for status in statuses {
+                collect_bookmarked(status, &mut ids);
+            }
+        }
+        Some(std::sync::Arc::new(
+            bookmark::folders::memberships(&state.pool, user.current.account.id, &ids).await?,
+        ))
+    } else {
+        None
+    };
+    let translate_languages = crate::translation::web_language_map(state).await;
+    Ok(view::ViewPrefs {
         translate_to: translate_languages
             .is_some()
             .then(|| settings.translate_language().to_owned()),
@@ -87,26 +106,48 @@ pub(super) fn prefs_of(
             ReadingExpandMedia::ShowAll => view::MediaDisplay::ShowAll,
             ReadingExpandMedia::HideAll => view::MediaDisplay::HideAll,
         },
+        bookmark_memberships,
         expand_spoilers: settings.reading_expand_spoilers,
         autoplay_gifs: settings.reading_autoplay_gifs,
+    })
+}
+
+/// Only saved posts on this page can have selected folders. Boosts, quotes,
+/// conversations and notifications carry the actual post inside a wrapper.
+fn collect_bookmarked(entity: &Value, ids: &mut Vec<i64>) {
+    let status = view::Status(entity);
+    if status.bookmarked()
+        && let Ok(id) = status.id().parse()
+    {
+        ids.push(id);
+    }
+    for inner in [
+        entity.get("reblog"),
+        entity.pointer("/quote/quoted_status"),
+        entity.get("last_status"),
+        entity.get("status"),
+    ]
+    .into_iter()
+    .flatten()
+    .filter(|v| v.is_object())
+    {
+        collect_bookmarked(inner, ids);
     }
 }
 
 /// The viewer's reading preferences as the [`view::ViewPrefs`] the renderers
 /// consume. A logged-out viewer gets the defaults (gate sensitive media, keep
 /// content warnings collapsed).
-pub(super) async fn view_prefs(
+pub(super) async fn view_prefs<'a>(
     state: &AppState,
     user: Option<&WebUser>,
+    statuses: impl IntoIterator<Item = &'a Value>,
 ) -> Result<view::ViewPrefs, ApiError> {
     let Some(user) = user else {
         return Ok(view::ViewPrefs::default());
     };
     let settings = settings_for(user, state).await?;
-    Ok(prefs_of(
-        &settings,
-        crate::translation::web_language_map(state).await,
-    ))
+    prefs_of(state, Some((user, &settings)), statuses).await
 }
 
 /// How a possibly-anonymous visitor reads a timestamp. A signed-in viewer's
@@ -325,21 +366,18 @@ pub async fn home(
     // `statuses`, so the pager below is unaffected.
     let mut entities = entities;
     super::thread::annotate_reply_peeks(&state, viewer_id, &mut entities).await?;
-    let cards = super::thread::group(entities);
     let viewer = viewer_id.to_string();
     let ctx = view::Ctx {
         csrf: Some(&user.csrf),
         viewer_id: Some(&viewer),
         return_to: "/",
         filter_context: Some(view::FilterContext::Home),
-        prefs: prefs_of(
-            &settings,
-            crate::translation::web_language_map(&state).await,
-        ),
+        prefs: prefs_of(&state, Some((&user, &settings)), &entities).await?,
         locale: user.locale,
         clock: user.clock.clone(),
         admin: user.admin_capabilities(),
     };
+    let cards = super::thread::group(entities);
     // Unread server announcements lead the timeline; once every one is
     // read this collapses to a one-line link (or nothing at all).
     let announcements = super::announcements::home_banner(&state, &user).await?;
@@ -376,18 +414,60 @@ fn older_link_rows(
     html! { nav.pager { a.pager__more href=(href) { (locale.text("pager-older-posts")) } } }
 }
 
+#[derive(Deserialize)]
+pub struct BookmarkPage {
+    max_id: Option<i64>,
+    folder: Option<i64>,
+}
+
 /// `GET /bookmarks` — the viewer's bookmarked posts, newest bookmark first.
 pub async fn bookmarks(
     State(state): State<AppState>,
     user: WebUser,
-    Query(page): Query<Page>,
+    Query(page): Query<BookmarkPage>,
 ) -> Result<Markup, ApiError> {
     let viewer_id = user.current.account.id;
     let settings = settings_for(&user, &state).await?;
-    let entries = bookmark::list(&state.pool, viewer_id, page.max_id, None, None, LIMIT).await?;
+    let folders = if settings.bookmark_folders_enabled {
+        super::bookmark_folders::directory(&state, &user).await?
+    } else {
+        &[]
+    };
+    let (entries, base, title) = if let Some(folder_id) = page.folder {
+        let folder = folders
+            .iter()
+            .find(|f| f.id == folder_id)
+            .ok_or(ApiError::NotFound)?;
+        (
+            bookmark::folders::entries(&state.pool, viewer_id, folder.id, page.max_id, LIMIT)
+                .await?,
+            format!("/bookmarks?folder={folder_id}"),
+            folder.name.clone(),
+        )
+    } else {
+        (
+            bookmark::list(&state.pool, viewer_id, page.max_id, None, None, LIMIT).await?,
+            "/bookmarks".to_owned(),
+            user.locale.text(if settings.bookmark_folders_enabled {
+                "bookmark-folders-all"
+            } else {
+                "page-bookmarks"
+            }),
+        )
+    };
+    let return_to = page.max_id.map_or_else(
+        || base.clone(),
+        |id| {
+            format!(
+                "{base}{}max_id={id}",
+                if page.folder.is_some() { '&' } else { '?' }
+            )
+        },
+    );
     // A bookmark of a since-hidden post is skipped, never an error.
     let ids: Vec<i64> = entries.iter().map(|e| e.status_id).collect();
-    let mut statuses = status::find_by_ids(&state.pool, &ids).await?;
+    let fetched = status::find_by_ids(&state.pool, &ids).await?;
+    let mut statuses = filter_viewable(&state.pool, &fetched, Some(viewer_id)).await?;
     statuses.sort_by_key(|s| ids.iter().position(|id| *id == s.id));
     let entities = render_statuses(
         &state.pool,
@@ -400,32 +480,28 @@ pub async fn bookmarks(
     let ctx = view::Ctx {
         csrf: Some(&user.csrf),
         viewer_id: Some(&viewer),
-        return_to: "/bookmarks",
+        return_to: &return_to,
         filter_context: None,
-        prefs: prefs_of(
-            &settings,
-            crate::translation::web_language_map(&state).await,
-        ),
+        prefs: prefs_of(&state, Some((&user, &settings)), &entities).await?,
         locale: user.locale,
         clock: user.clock.clone(),
         admin: user.admin_capabilities(),
     };
     let body = html! {
         section.column {
-            h1 { (user.locale.text("page-bookmarks")) }
+            h1 { (&title) }
+            @if settings.bookmark_folders_enabled {
+                (super::bookmark_folders::navigation(folders, page.folder, user.locale))
+            }
             @if entities.is_empty() {
-                p.empty { (user.locale.text("page-bookmarks-empty")) }
+                p.empty { (user.locale.text(if page.folder.is_some() { "bookmark-folders-empty" } else { "page-bookmarks-empty" })) }
             } @else {
                 (view::feed(&entities, &ctx))
             }
-            (older_link_rows("/bookmarks", entries.last().map(|e| e.row_id), entries.len(), LIMIT, user.locale))
+            (older_link_rows(&base, entries.last().map(|e| e.row_id), entries.len(), LIMIT, user.locale))
         }
     };
-    Ok(layout::shell(
-        &user.locale.text("page-bookmarks"),
-        Some(&user),
-        &body,
-    ))
+    Ok(layout::shell(&title, Some(&user), &body))
 }
 
 /// `GET /favourites` — the viewer's favourited posts, newest favourite first.
@@ -454,10 +530,7 @@ pub async fn favourites(
         viewer_id: Some(&viewer),
         return_to: "/favourites",
         filter_context: None,
-        prefs: prefs_of(
-            &settings,
-            crate::translation::web_language_map(&state).await,
-        ),
+        prefs: prefs_of(&state, Some((&user, &settings)), &entities).await?,
         locale: user.locale,
         clock: user.clock.clone(),
         admin: user.admin_capabilities(),
@@ -535,12 +608,7 @@ pub async fn public(
         viewer_id: viewer.as_deref(),
         return_to: base,
         filter_context: Some(view::FilterContext::Public),
-        prefs: match settings.as_ref() {
-            Some(settings) => {
-                prefs_of(settings, crate::translation::web_language_map(&state).await)
-            }
-            None => view::ViewPrefs::default(),
-        },
+        prefs: prefs_of(&state, session.as_ref().zip(settings.as_ref()), &entities).await?,
         locale,
         clock: clock_for(session.as_ref(), locale),
         admin: session
@@ -1016,7 +1084,12 @@ async fn profile_tab_view_sorted(
         viewer_id: viewer.as_deref(),
         return_to: &base,
         filter_context: Some(view::FilterContext::Account),
-        prefs: view_prefs(state, session.as_ref()).await?,
+        prefs: view_prefs(
+            state,
+            session.as_ref(),
+            feed.entities.iter().chain(&feed.pinned_entities),
+        )
+        .await?,
         locale,
         clock: clock_for(session.as_ref(), locale),
         admin: session
@@ -2857,7 +2930,7 @@ async fn status_region_fragment(
         viewer_id: Some(&viewer),
         return_to: &return_to,
         filter_context: None,
-        prefs: view_prefs(state, Some(user)).await?,
+        prefs: view_prefs(state, Some(user), [&entity]).await?,
         locale: user.locale,
         clock: user.clock.clone(),
         admin: user.admin_capabilities(),
@@ -3089,7 +3162,7 @@ pub async fn engagement(
                 viewer_id: viewer.as_deref(),
                 return_to: &base,
                 filter_context: Some(view::FilterContext::Public),
-                prefs: view_prefs(&state, session.as_ref()).await?,
+                prefs: view_prefs(&state, session.as_ref(), &quoting).await?,
                 locale,
                 clock: clock_for(session.as_ref(), locale),
                 admin: session
@@ -4160,10 +4233,15 @@ pub(crate) async fn thread_view(
         viewer_id: viewer.as_deref(),
         return_to: &permalink,
         filter_context: Some(view::FilterContext::Thread),
-        prefs: match settings.as_ref() {
-            Some(settings) => prefs_of(settings, crate::translation::web_language_map(state).await),
-            None => view::ViewPrefs::default(),
-        },
+        prefs: prefs_of(
+            state,
+            session.as_ref().zip(settings.as_ref()),
+            ancestor_entities
+                .iter()
+                .chain([&focus_entity])
+                .chain(&descendant_entities),
+        )
+        .await?,
         locale,
         clock: clock_for(session.as_ref(), locale),
         admin: session
@@ -4408,7 +4486,7 @@ pub async fn conversations(
         viewer_id: Some(&viewer),
         return_to: "/conversations",
         filter_context: None,
-        prefs: view_prefs(&state, Some(&user)).await?,
+        prefs: view_prefs(&state, Some(&user), &entities).await?,
         locale: user.locale,
         clock: user.clock.clone(),
         admin: user.admin_capabilities(),
@@ -4596,7 +4674,7 @@ pub async fn search(
         viewer_id: viewer.as_deref(),
         return_to: "/search",
         filter_context: Some(view::FilterContext::Search),
-        prefs: view_prefs(&state, session.as_ref()).await?,
+        prefs: view_prefs(&state, session.as_ref(), &statuses).await?,
         locale,
         clock: clock_for(session.as_ref(), locale),
         admin: session
@@ -4815,12 +4893,7 @@ pub async fn tag(
         viewer_id: viewer.as_deref(),
         return_to: &base,
         filter_context: Some(view::FilterContext::Public),
-        prefs: match settings.as_ref() {
-            Some(settings) => {
-                prefs_of(settings, crate::translation::web_language_map(&state).await)
-            }
-            None => view::ViewPrefs::default(),
-        },
+        prefs: prefs_of(&state, session.as_ref().zip(settings.as_ref()), &entities).await?,
         locale,
         clock: clock_for(session.as_ref(), locale),
         admin: session
@@ -5058,7 +5131,7 @@ pub async fn compose_page(
         return_to: &return_to,
         // The reply/quote target the viewer deliberately picked: no filtering.
         filter_context: None,
-        prefs: view_prefs(&state, Some(&user)).await?,
+        prefs: view_prefs(&state, Some(&user), context.iter()).await?,
         locale: user.locale,
         clock: user.clock.clone(),
         admin: user.admin_capabilities(),
@@ -5176,7 +5249,7 @@ pub(crate) async fn render_preview_card(
         viewer_id: Some(&viewer),
         return_to: "/compose",
         filter_context: None,
-        prefs: view_prefs(state, Some(user)).await?,
+        prefs: view_prefs(state, Some(user), std::iter::empty()).await?,
         locale: user.locale,
         clock: user.clock.clone(),
         admin: user.admin_capabilities(),
@@ -5256,7 +5329,7 @@ pub(crate) async fn render_composer(
         viewer_id: Some(&viewer),
         return_to: &return_to,
         filter_context: None,
-        prefs: view_prefs(state, Some(user)).await?,
+        prefs: view_prefs(state, Some(user), context.iter()).await?,
         locale: user.locale,
         clock: user.clock.clone(),
         admin: user.admin_capabilities(),

@@ -374,6 +374,8 @@ fn csrf_token(raw_token: &str) -> String {
     reason = "independent nav/permission flags"
 )]
 pub struct WebUser {
+    /// Shared between status rendering and the page's single bookmark menu template.
+    pub(super) bookmark_folders: tokio::sync::OnceCell<Vec<plamenu_db::bookmark::folders::Folder>>,
     pub current: CurrentUser,
     pub csrf: String,
     /// The viewer's resolved role. Kept on the session so client renderers can
@@ -522,6 +524,7 @@ async fn resolve(parts: &mut Parts, state: &AppState) -> Option<WebUser> {
             .await
             .unwrap_or_default();
     Some(WebUser {
+        bookmark_folders: tokio::sync::OnceCell::new(),
         current,
         csrf: csrf_token(&raw),
         role,

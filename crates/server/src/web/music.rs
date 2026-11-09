@@ -213,7 +213,7 @@ pub async fn index(
         viewer_id: viewer_id.as_deref(),
         return_to: "/music",
         filter_context: Some(view::FilterContext::Public),
-        prefs: pages::view_prefs(&state, user.as_ref()).await?,
+        prefs: pages::view_prefs(&state, user.as_ref(), &entities).await?,
         locale: l,
         clock: pages::clock_for(user.as_ref(), l),
         admin: user

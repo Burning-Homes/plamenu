@@ -155,12 +155,12 @@ pub async fn posts(
             viewer_id: viewer.as_deref(),
             return_to: "/explore",
             filter_context: Some(view::FilterContext::Public),
-            prefs: match user_settings.as_ref() {
-                Some(settings) => {
-                    prefs_of(settings, crate::translation::web_language_map(&state).await)
-                }
-                None => view::ViewPrefs::default(),
-            },
+            prefs: prefs_of(
+                &state,
+                session.as_ref().zip(user_settings.as_ref()),
+                &entities,
+            )
+            .await?,
             locale,
             clock: clock_for(session.as_ref(), locale),
             admin: session

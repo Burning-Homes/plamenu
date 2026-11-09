@@ -21,7 +21,7 @@ pub async fn page(
         viewer_id: Some(&viewer),
         return_to: "/mentions",
         filter_context: Some(view::FilterContext::Notifications),
-        prefs: pages::view_prefs(&state, Some(&user)).await?,
+        prefs: pages::view_prefs(&state, Some(&user), &page.items).await?,
         locale: l,
         clock: user.clock.clone(),
         admin: user.admin_capabilities(),

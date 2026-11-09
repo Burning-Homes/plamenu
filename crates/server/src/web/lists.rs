@@ -404,7 +404,6 @@ pub async fn timeline(
     if let Err(err) = super::thread::annotate_reply_peeks(&state, viewer_id, &mut entities).await {
         return err.into_response();
     }
-    let cards = super::thread::group(entities);
     let base = format!("/lists/{list_id}");
     let viewer = viewer_id.to_string();
     let ctx = Ctx {
@@ -412,14 +411,15 @@ pub async fn timeline(
         viewer_id: Some(&viewer),
         return_to: &base,
         filter_context: Some(view::FilterContext::Home),
-        prefs: prefs_of(
-            &settings,
-            crate::translation::web_language_map(&state).await,
-        ),
+        prefs: match prefs_of(&state, Some((&user, &settings)), &entities).await {
+            Ok(prefs) => prefs,
+            Err(err) => return err.into_response(),
+        },
         locale: user.locale,
         clock: user.clock.clone(),
         admin: user.admin_capabilities(),
     };
+    let cards = super::thread::group(entities);
     let locale = user.locale;
     let body = html! {
         section.column {

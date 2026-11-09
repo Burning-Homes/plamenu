@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Optionally organize bookmarks into private folders. Choose multiple folders
+  when saving a post, with the same choices available without JavaScript.
+
 - Find and reuse uploads from the composer and inline replies with visual previews,
   search, favorites and recent items. Reused attachments keep their alt text.
 - See storage usage by file type in Settings. Staff can inspect usage across

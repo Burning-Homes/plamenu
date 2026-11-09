@@ -1,6 +1,8 @@
 //! Integration tests for the first-party web UI: the session cookie flow and
 //! the page shell, driven through tower without binding a socket.
 
+#[path = "web/bookmark_folders.rs"]
+mod bookmark_folders;
 mod common;
 
 use axum::Router;

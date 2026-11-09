@@ -946,6 +946,10 @@ pub async fn preferences(
                     &interface_locale.text("settings-preferences-direct-media"),
                     &interface_locale.text("settings-preferences-direct-media-hint"),
                     settings.reading_allow_direct_remote_media))
+                (checkbox("bookmark_folders_enabled",
+                    &interface_locale.text("bookmark-folders-enable"),
+                    &interface_locale.text("bookmark-folders-enable-hint"),
+                    settings.bookmark_folders_enabled))
                 (checkbox("reading_collapse_boosts",
                     &interface_locale.text("settings-preferences-collapse-boosts"),
                     &interface_locale.text("settings-preferences-collapse-boosts-hint"),
@@ -1030,6 +1034,7 @@ pub async fn update_preferences_action(
         reading_expand_spoilers: checked(&pairs, "reading_expand_spoilers"),
         reading_autoplay_gifs: checked(&pairs, "reading_autoplay_gifs"),
         reading_allow_direct_remote_media: checked(&pairs, "reading_allow_direct_remote_media"),
+        bookmark_folders_enabled: checked(&pairs, "bookmark_folders_enabled"),
         reading_collapse_boosts: checked(&pairs, "reading_collapse_boosts"),
         reading_translate_language: stored.reading_translate_language.clone(),
         timeline_order: TimelineOrder::parse(field(&pairs, "timeline_order").unwrap_or_default()),

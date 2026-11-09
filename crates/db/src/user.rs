@@ -290,6 +290,7 @@ pub struct UserSettings {
     /// per-reader setting the operator's master switch can override off. Web
     /// only: the API always serves every boost row.
     pub reading_collapse_boosts: bool,
+    pub bookmark_folders_enabled: bool,
     /// The language on-demand status translation targets; `None` follows
     /// `posting_default_language` (the pre-preference behavior).
     pub reading_translate_language: Option<String>,
@@ -321,6 +322,7 @@ impl Default for UserSettings {
             reading_autoplay_gifs: false,
             reading_allow_direct_remote_media: true,
             reading_collapse_boosts: true,
+            bookmark_folders_enabled: false,
             reading_translate_language: None,
             timeline_order: TimelineOrder::Published,
             thread_order: ThreadOrder::Tree,
@@ -1010,7 +1012,7 @@ pub async fn settings_by_user_id(
                posting_default_language, posting_default_quote_policy,
                posting_default_content_type, reading_expand_media,
                reading_expand_spoilers, reading_autoplay_gifs,
-               reading_allow_direct_remote_media, reading_collapse_boosts,
+               reading_allow_direct_remote_media, reading_collapse_boosts, bookmark_folders_enabled,
                reading_translate_language,
                timeline_order,
                thread_order, noindex, show_application, time_zone
@@ -1036,6 +1038,7 @@ pub async fn settings_by_user_id(
         reading_autoplay_gifs: row.reading_autoplay_gifs,
         reading_allow_direct_remote_media: row.reading_allow_direct_remote_media,
         reading_collapse_boosts: row.reading_collapse_boosts,
+        bookmark_folders_enabled: row.bookmark_folders_enabled,
         reading_translate_language: row.reading_translate_language,
         timeline_order: TimelineOrder::parse(&row.timeline_order),
         thread_order: ThreadOrder::parse(&row.thread_order),
@@ -1055,7 +1058,7 @@ pub async fn settings_by_account_id(
                posting_default_language, posting_default_quote_policy,
                posting_default_content_type, reading_expand_media,
                reading_expand_spoilers, reading_autoplay_gifs,
-               reading_allow_direct_remote_media, reading_collapse_boosts,
+               reading_allow_direct_remote_media, reading_collapse_boosts, bookmark_folders_enabled,
                reading_translate_language,
                timeline_order,
                thread_order, noindex, show_application, time_zone
@@ -1081,6 +1084,7 @@ pub async fn settings_by_account_id(
         reading_autoplay_gifs: row.reading_autoplay_gifs,
         reading_allow_direct_remote_media: row.reading_allow_direct_remote_media,
         reading_collapse_boosts: row.reading_collapse_boosts,
+        bookmark_folders_enabled: row.bookmark_folders_enabled,
         reading_translate_language: row.reading_translate_language,
         timeline_order: TimelineOrder::parse(&row.timeline_order),
         thread_order: ThreadOrder::parse(&row.thread_order),
@@ -1190,13 +1194,14 @@ pub async fn update_settings(
             noindex = $13,
             show_application = $14,
             reading_translate_language = $15,
-            reading_collapse_boosts = $16
+            reading_collapse_boosts = $16,
+            bookmark_folders_enabled = $17
         WHERE id = $1
         RETURNING posting_default_visibility, posting_default_sensitive,
                   posting_default_language, posting_default_quote_policy,
                   posting_default_content_type, reading_expand_media,
                   reading_expand_spoilers, reading_autoplay_gifs,
-                  reading_allow_direct_remote_media, reading_collapse_boosts,
+                  reading_allow_direct_remote_media, reading_collapse_boosts, bookmark_folders_enabled,
                   reading_translate_language,
                   timeline_order,
                   thread_order, noindex, show_application, time_zone
@@ -1217,6 +1222,7 @@ pub async fn update_settings(
         settings.show_application,
         settings.reading_translate_language,
         settings.reading_collapse_boosts,
+        settings.bookmark_folders_enabled,
     )
     .fetch_optional(pool)
     .await?;
@@ -1235,6 +1241,7 @@ pub async fn update_settings(
         reading_autoplay_gifs: row.reading_autoplay_gifs,
         reading_allow_direct_remote_media: row.reading_allow_direct_remote_media,
         reading_collapse_boosts: row.reading_collapse_boosts,
+        bookmark_folders_enabled: row.bookmark_folders_enabled,
         reading_translate_language: row.reading_translate_language,
         timeline_order: TimelineOrder::parse(&row.timeline_order),
         thread_order: ThreadOrder::parse(&row.thread_order),
@@ -2678,6 +2685,7 @@ mod tests {
             reading_autoplay_gifs: true,
             reading_allow_direct_remote_media: false,
             reading_collapse_boosts: false,
+            bookmark_folders_enabled: true,
             reading_translate_language: Some(" de ".to_owned()),
             timeline_order: TimelineOrder::Received,
             thread_order: ThreadOrder::Flat,
@@ -2710,6 +2718,7 @@ mod tests {
         assert!(!stored.reading_allow_direct_remote_media);
         assert!(!stored.show_application);
         assert!(!stored.reading_collapse_boosts);
+        assert!(stored.bookmark_folders_enabled);
 
         let updated = UserSettings {
             posting_default_visibility: PostingDefaultVisibility::Local,

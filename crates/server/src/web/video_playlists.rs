@@ -220,7 +220,7 @@ async fn render(
         viewer_id: viewer_string.as_deref(),
         return_to: &back,
         filter_context: None,
-        prefs: pages::view_prefs(state, user).await?,
+        prefs: pages::view_prefs(state, user, video.iter()).await?,
         locale,
         clock: pages::clock_for(user, locale),
         admin: user.map(WebUser::admin_capabilities).unwrap_or_default(),

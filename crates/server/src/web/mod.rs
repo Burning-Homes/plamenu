@@ -13,6 +13,7 @@ mod admin;
 mod announcements;
 mod applications;
 mod assets;
+mod bookmark_folders;
 mod caption_transcripts;
 mod channel_requests;
 pub(crate) mod chat;
@@ -538,7 +539,7 @@ pub fn router() -> Router<AppState> {
             "/web/conversations/{id}/remove",
             post(actions::conversation_remove),
         )
-        .route("/bookmarks", get(pages::bookmarks))
+        .merge(bookmark_folders::router())
         .route("/favourites", get(pages::favourites))
         .route("/webxdc", get(webxdc::index))
         .route("/webxdc/library", get(webxdc::library))

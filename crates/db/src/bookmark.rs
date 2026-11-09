@@ -1,5 +1,7 @@
 //! Bookmarks — private status markers, never federated.
 
+pub mod folders;
+
 use sqlx::PgPool;
 
 use crate::{DbError, id};
@@ -14,6 +16,14 @@ pub struct BookmarkEntry {
 
 /// Records a bookmark; idempotent per (account, status). Returns its row id.
 pub async fn create(pool: &PgPool, account_id: i64, status_id: i64) -> Result<i64, DbError> {
+    upsert(&mut *pool.acquire().await?, account_id, status_id).await
+}
+
+async fn upsert(
+    conn: &mut sqlx::PgConnection,
+    account_id: i64,
+    status_id: i64,
+) -> Result<i64, DbError> {
     let row_id = sqlx::query_scalar!(
         r#"
         INSERT INTO bookmarks (id, account_id, status_id)
@@ -25,7 +35,7 @@ pub async fn create(pool: &PgPool, account_id: i64, status_id: i64) -> Result<i6
         account_id,
         status_id,
     )
-    .fetch_one(pool)
+    .fetch_one(conn)
     .await?;
     Ok(row_id)
 }

@@ -1120,6 +1120,7 @@ pub enum MediaDisplay {
 #[derive(Clone, Default)]
 pub struct ViewPrefs {
     pub expand_media: MediaDisplay,
+    pub bookmark_memberships: Option<std::sync::Arc<std::collections::HashMap<String, String>>>,
     /// Reveal content-warning text without the extra click.
     pub expand_spoilers: bool,
     /// Auto-play gifv loops in the feed; off renders a still poster instead.
@@ -3741,8 +3742,12 @@ fn action_row(status: &Status, ctx: &Ctx) -> Markup {
                     }
                     (reaction_picker(&format!("/web/statuses/{}", status.id()), token,
                         ctx.return_to, ctx.locale))
-                    (action_form(status, "bookmark", status.bookmarked(),
-                        "bookmark", None, token, ctx.return_to, ctx.locale))
+                    @if let Some(memberships) = &ctx.prefs.bookmark_memberships {
+                        (super::bookmark_folders::trigger(status, token, ctx.return_to, ctx.locale, memberships.get(status.id()).map_or("", String::as_str)))
+                    } @else {
+                        (action_form(status, "bookmark", status.bookmarked(),
+                            "bookmark", None, token, ctx.return_to, ctx.locale))
+                    }
                 }
                 None => {
                     // A logged-out visitor's clicks lead to the

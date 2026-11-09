@@ -432,6 +432,7 @@ async fn security_headers(
     use axum::http::{HeaderValue, header};
 
     let login_locale = browser_login_locale(&request);
+    let has_session = web::session::raw_session_token(request.headers()).is_some();
     let sensitive = is_credential_path(request.uri().path());
     let music_share = is_music_share_path(request.uri().path());
     let embeddable_status = request
@@ -462,6 +463,13 @@ async fn security_headers(
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .is_some_and(|content_type| content_type.starts_with("text/html"));
+    // Signed-in pages can embed private controls, including bookmark folder names.
+    // Keep explicit route policies (e.g. public embeds or credential pages).
+    if is_html && has_session {
+        headers
+            .entry(header::CACHE_CONTROL)
+            .or_insert(HeaderValue::from_static("private, no-store"));
+    }
     let webxdc_runtime = headers.remove("x-plamenu-webxdc-runtime").is_some();
     // Keep paths and query strings — password-reset and confirmation links
     // carry their token there — out of cross-origin referrers. The untrusted

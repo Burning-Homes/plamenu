@@ -336,7 +336,10 @@ fn render_with_locale(
                 (tabbar(user, anon, locale))
                 div.app-shell {
                     (sidebar(user, anon, locale))
-                    main.app-main id="main-content" tabindex="-1" { (content) }
+                    main.app-main id="main-content" tabindex="-1" {
+                        @if let Some(user) = user { (super::bookmark_folders::template(user)) }
+                        (content)
+                    }
                 }
             }
         }

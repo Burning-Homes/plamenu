@@ -89,7 +89,14 @@ fn preview_kind(fields: &ComposeFields) -> plamenu_ap::activity::PostKind {
 /// protocol-relative `//host` — so the forms can't become open redirects.
 pub(super) fn safe_return(return_to: Option<&str>, fallback: &str) -> String {
     match return_to {
-        Some(path) if path.starts_with('/') && !path.starts_with("//") => path.to_owned(),
+        Some(path)
+            if path.starts_with('/')
+                && !path.starts_with("//")
+                && !path.contains('\\')
+                && !path.chars().any(char::is_control) =>
+        {
+            path.to_owned()
+        }
         _ => fallback.to_owned(),
     }
 }
@@ -1526,24 +1533,40 @@ pub async fn bookmark(
     State(state): State<AppState>,
     user: WebUser,
     Path(id): Path<i64>,
+    headers: HeaderMap,
     Form(form): Form<ActionForm>,
 ) -> Response {
-    act_on_status(&state, &user, &form, |state, actor| {
+    let response = act_on_status(&state, &user, &form, |state, actor| {
         actions::bookmark_status(state, actor, id)
     })
-    .await
+    .await;
+    bookmark_response(response, &headers)
 }
 
 pub async fn unbookmark(
     State(state): State<AppState>,
     user: WebUser,
     Path(id): Path<i64>,
+    headers: HeaderMap,
     Form(form): Form<ActionForm>,
 ) -> Response {
-    act_on_status(&state, &user, &form, |state, actor| {
+    let response = act_on_status(&state, &user, &form, |state, actor| {
         actions::unbookmark_status(state, actor, id)
     })
-    .await
+    .await;
+    bookmark_response(response, &headers)
+}
+
+fn bookmark_response(response: Response, headers: &HeaderMap) -> Response {
+    if response.status() == StatusCode::SEE_OTHER
+        && headers
+            .get("x-requested-with")
+            .is_some_and(|v| v == "fetch")
+    {
+        StatusCode::NO_CONTENT.into_response()
+    } else {
+        response
+    }
 }
 
 /// `POST /web/statuses/{id}/translate` — the per-post Translate control.

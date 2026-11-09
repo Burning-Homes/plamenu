@@ -209,6 +209,190 @@
     });
   }
 
+  // Each rendered page carries one private folder list and the selections on
+  // its post buttons. Multiple copies of a post share pending writes, too.
+  const bookmarkPages = new WeakMap();
+
+  function paintBookmark(trigger, state) {
+    trigger.classList.toggle("is-active", state.saved);
+    trigger.title = state.saved ? trigger.dataset.activeTitle : trigger.dataset.inactiveTitle;
+    trigger.setAttribute("aria-label", trigger.title);
+    const pop = trigger.closest("[data-bookmark-control]").querySelector(".bookmark-pop");
+    if (pop.hidden) return;
+    for (const form of pop.querySelectorAll("form")) {
+      const folder = form.elements.folder?.value;
+      const key = folder || (form.hasAttribute("data-bookmark-new") ? "new" : "remove");
+      const button = form.querySelector("button");
+      button.disabled = state.busy.has(key) || state.busy.has("remove");
+      if (folder) {
+        const checked = state.folders.has(folder);
+        form.elements.selected.value = String(!checked);
+        button.setAttribute("aria-pressed", String(checked));
+      }
+    }
+  }
+
+  function refreshBookmark(id, state) {
+    document.querySelectorAll(`[data-bookmark-picker="${id}"]`).forEach(trigger => paintBookmark(trigger, state));
+  }
+
+  async function postBookmark(url, body, fallback) {
+    const res = await fetch(url, {
+      method: "POST", body, redirect: "error", keepalive: true, headers: { "X-Requested-With": "fetch" },
+    });
+    if (!res.ok) throw new Error(res.status === 422 ? await res.text() : fallback);
+    return res;
+  }
+
+  function bookmarkFragment(html, selector) {
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    const content = template.content.querySelector(selector);
+    if (!content) throw new Error("Missing bookmark controls");
+    return content;
+  }
+
+  function bookmarkMenuError(pop, message) {
+    let error = pop.querySelector("[role=alert]");
+    if (!error) {
+      error = document.createElement("p");
+      error.className = "status__action-error";
+      error.setAttribute("role", "alert");
+      pop.append(error);
+    }
+    error.textContent = message;
+  }
+
+  function bindBookmarkPickers(root) {
+    const template = document.querySelector("template[data-bookmark-template]");
+    if (!template) return; // The plain form also works on standalone fragments.
+    if (!bookmarkPages.has(template)) bookmarkPages.set(template, new Map());
+    const posts = bookmarkPages.get(template);
+    root.querySelectorAll("[data-bookmark-control]").forEach(control => {
+      if (control.dataset.bound) return;
+      control.dataset.bound = "1";
+      const form = control.querySelector("form");
+      const trigger = form.querySelector("[data-bookmark-picker]");
+      const id = trigger.dataset.bookmarkPicker;
+      const pop = control.querySelector(".bookmark-pop");
+      const failure = pop.dataset.error;
+      if (!posts.has(id)) {
+        posts.set(id, {
+          saved: trigger.classList.contains("is-active"),
+          folders: new Set(trigger.dataset.folders.split(" ").filter(Boolean)),
+          busy: new Set(), writes: Promise.resolve(),
+        });
+      }
+      const state = posts.get(id);
+      trigger.setAttribute("aria-expanded", "false");
+      paintBookmark(trigger, state);
+
+      function report(message) {
+        if (!pop.hidden) { bookmarkMenuError(pop, message); return; }
+        const row = control.closest(".status__actions");
+        if (!row?.isConnected) return;
+        const previous = row.nextElementSibling;
+        if (previous?.matches(".status__action-error")) previous.remove();
+        const error = document.createElement("p");
+        error.className = "status__action-error";
+        error.setAttribute("role", "alert");
+        error.textContent = message;
+        row.after(error);
+      }
+
+      form.addEventListener("submit", event => {
+        event.preventDefault();
+        if (!pop.hidden) { closeOpenPopup?.(); return; }
+        const priorError = control.closest(".status__actions")?.nextElementSibling;
+        if (priorError?.matches(".status__action-error")) priorError.remove();
+        const needsSave = !state.saved;
+        state.saved = true;
+        openPopup(trigger, pop, () => {
+          pop.replaceChildren(template.content.cloneNode(true));
+          refreshBookmark(id, state);
+        });
+        if (needsSave) {
+          // Folder choices and removal are usable immediately. Their writes
+          // run after this idempotent save, even if the popup has been closed.
+          state.writes = postBookmark(form.action, new URLSearchParams(new FormData(form)), failure).catch(() => {
+            state.saved = false;
+            state.folders.clear();
+            if (!template.isConnected) return;
+            refreshBookmark(id, state);
+            const open = document.querySelector(`[data-bookmark-picker="${id}"][aria-expanded=true]`);
+            if (open) {
+              closeOpenPopup?.();
+              open.focus({ preventScroll: true });
+            }
+            report(failure);
+          });
+        }
+      });
+
+      pop.addEventListener("submit", event => {
+        event.preventDefault();
+        const action = event.target;
+        const button = action.querySelector("button[type=submit]");
+        if (button.disabled || !state.saved) return;
+        const body = new URLSearchParams(new FormData(action));
+        const folder = body.get("folder");
+        const key = folder || (action.hasAttribute("data-bookmark-new") ? "new" : "remove");
+        const checked = body.get("selected") === "true";
+        const focused = document.activeElement === button;
+        const base = `/web/statuses/${id}`;
+        state.busy.add(key);
+        if (folder) {
+          if (checked) state.folders.add(folder);
+          else state.folders.delete(folder);
+        }
+        refreshBookmark(id, state);
+        pop.querySelector("[role=alert]")?.remove();
+
+        state.writes = state.writes.then(async () => {
+          try {
+            if (!state.saved) return; // The initial save failed.
+            const path = key === "remove" ? "/unbookmark" : "/bookmark-folders/change";
+            const res = await postBookmark(base + path, body, failure);
+            if (key === "remove") {
+              state.saved = false;
+              state.folders.clear();
+              const open = document.querySelector(`[data-bookmark-picker="${id}"][aria-expanded=true]`);
+              if (open) { closeOpenPopup?.(); open.focus({ preventScroll: true }); }
+              if (location.pathname === "/bookmarks") location.reload();
+            } else if (key === "new") {
+              const row = bookmarkFragment(await res.text(), "[data-bookmark-choice]");
+              state.folders.add(row.elements.folder.value);
+              template.content.querySelector("[data-bookmark-choices]").append(row);
+              // A different post's menu may have opened while this was saving.
+              const visible = document.querySelector(".bookmark-pop:not([hidden]) [data-bookmark-choices]");
+              if (visible && template.isConnected) {
+                visible.append(row.cloneNode(true));
+                const current = visible.closest("[data-bookmark-control]").querySelector("[data-bookmark-picker]");
+                paintBookmark(current, posts.get(current.dataset.bookmarkPicker));
+              }
+              action.reset();
+            } else if (!checked && location.pathname === "/bookmarks" && new URL(location.href).searchParams.get("folder") === folder) {
+              location.reload();
+            }
+          } catch (error) {
+            if (folder) {
+              if (checked) state.folders.delete(folder);
+              else state.folders.add(folder);
+            }
+            report(error instanceof TypeError ? failure : error.message);
+          } finally {
+            state.busy.delete(key);
+            if (template.isConnected) refreshBookmark(id, state);
+            if (!pop.hidden) {
+              placePopup(trigger, pop);
+              restoreActionFocus(button, focused);
+            }
+          }
+        });
+      });
+    });
+  }
+
   // ---- Poll voting without navigation ---------------------------------
   //
   // Poll choices are a real form and retain their PRG fallback. With JS, post
@@ -1036,6 +1220,7 @@
     pop.classList.remove("is-above", "is-below", "is-end");
     pop.style.removeProperty("--popup-translate-x");
     const rect = trigger.getBoundingClientRect();
+    pop.style.removeProperty("--popup-room");
     const height = pop.offsetHeight;
     const viewportWidth = document.documentElement.clientWidth;
     const tabbar = document.querySelector(".tabbar");
@@ -1047,6 +1232,7 @@
     const spaceAbove = rect.top;
     const below = spaceBelow >= height + 8 || spaceBelow >= spaceAbove;
     pop.classList.add(below ? "is-below" : "is-above");
+    pop.style.setProperty("--popup-room", `${Math.max(0, (below ? spaceBelow : spaceAbove) - 8)}px`);
     if (rect.left + pop.offsetWidth > viewportWidth - 8) {
       pop.classList.add("is-end");
     }
@@ -7855,6 +8041,7 @@
     bindLibraryFilters(root);
     bindWebxdcCreate(root);
     bindActionForms(root);
+    bindBookmarkPickers(root);
     bindPollForms(root);
     bindRsvpForms(root);
     bindTranslateForms(root);

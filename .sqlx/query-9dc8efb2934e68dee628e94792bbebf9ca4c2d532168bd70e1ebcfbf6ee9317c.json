@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO bookmark_folder_memberships (account_id, status_id, folder_id)\n         SELECT $1, $2, unnest($3::bigint[]) ON CONFLICT DO NOTHING",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "9dc8efb2934e68dee628e94792bbebf9ca4c2d532168bd70e1ebcfbf6ee9317c"
+}

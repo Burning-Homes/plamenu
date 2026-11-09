@@ -1,0 +1,36 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT status_id, string_agg(folder_id::text, ' ' ORDER BY folder_id) AS \"folders!\"\n           FROM bookmark_folder_memberships\n           WHERE account_id = $1 AND status_id = ANY($2) GROUP BY status_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "status_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "bookmark_folder_memberships",
+            "name": "status_id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "folders!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      null
+    ]
+  },
+  "hash": "8cbb8156bce87a11750ba969e71c59e6ab42053d283fa847f509aa51dcc95ad9"
+}

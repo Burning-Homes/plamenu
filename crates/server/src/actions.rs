@@ -4190,13 +4190,23 @@ pub async fn bookmark_status(
     actor: &Account,
     status_id: i64,
 ) -> Result<Status, ApiError> {
+    let item = bookmark_target(state, actor, status_id).await?;
+    bookmark::create(&state.pool, actor.id, item.id).await?;
+    Ok(item)
+}
+
+/// Shared authorization for saving a bookmark and opening its folder picker.
+pub(crate) async fn bookmark_target(
+    state: &AppState,
+    actor: &Account,
+    status_id: i64,
+) -> Result<Status, ApiError> {
     let item = status::find_by_id(&state.pool, status_id)
         .await?
         .ok_or(ApiError::NotFound)?;
     if item.reblog_of_id.is_some() || !can_view(&state.pool, &item, Some(actor.id)).await? {
         return Err(ApiError::NotFound);
     }
-    bookmark::create(&state.pool, actor.id, item.id).await?;
     Ok(item)
 }
 

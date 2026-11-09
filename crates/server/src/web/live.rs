@@ -1240,7 +1240,7 @@ pub async fn watch(
         viewer_id: viewer.as_deref(),
         return_to: &path,
         filter_context: None,
-        prefs: super::pages::view_prefs(&state, user.as_ref()).await?,
+        prefs: super::pages::view_prefs(&state, user.as_ref(), [&entity]).await?,
         locale,
         clock: super::pages::clock_for(user.as_ref(), locale),
         admin: super::session::AdminCapabilities::default(),

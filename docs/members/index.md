@@ -26,6 +26,17 @@ mute, block and report actions where permitted. Bookmarks keep posts for you;
 favourites also send a social interaction to the author. Private mentions are
 messages addressed to accounts; they are **not end-to-end encrypted**.
 
+To organize saved posts, turn on **Use bookmark folders** in **Settings →
+Preferences**. **Bookmarks → All Bookmarks** includes everything you saved,
+including older bookmarks. Use **Manage bookmark folders** to create, rename
+or delete a folder. Click the bookmark icon to save a post immediately to
+**All Bookmarks**. A menu beside the icon lets you add or remove folders one
+at a time, create a folder, or remove the bookmark. Clicking outside the menu
+or pressing Escape leaves your changes saved. Without JavaScript, the first
+click saves the post and opens the same choices on a separate page. Deleting a
+folder keeps its bookmarks. Turning folders off keeps your folder choices for
+the next time you enable them.
+
 Many pages work with ordinary links and forms when JavaScript is disabled.
 Enhanced players, browser broadcasting, live updates and interactive Webxdc
 apps need scripts. Keyboard and media alternatives are described in
