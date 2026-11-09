@@ -2122,7 +2122,7 @@ async fn promote_edited_remote_status(
     media::promote_for_status(&state.pool, stored.id).await?;
     let mut mention_notify = Vec::new();
     let mut quote_notify = None;
-    if delivery_effects {
+    if delivery_effects && stored.visibility == "direct" {
         {
             let mut conn = state
                 .pool
@@ -3682,26 +3682,23 @@ async fn resolve_note_mentions(
         }
     }
 
-    // Resolve local tag mentions in one query; remote mentioned actors as needed.
-    let tag_uri_refs: Vec<&str> = local_tag_uris.iter().map(String::as_str).collect();
-    let local_tag_by_uri: HashMap<String, i64> =
-        crate::local_identity::find_actors(&state.pool, &state.config.domain, &tag_uri_refs)
+    // Local mentions and addressed recipients share the same canonical URI and
+    // publication checks. Resolve the union, retaining each original order below.
+    let audience = audience_recipients(object, &state.config.domain);
+    let mut uris: Vec<_> = local_tag_uris
+        .iter()
+        .map(String::as_str)
+        .chain(audience.iter().map(|(uri, _)| uri.as_str()))
+        .collect();
+    uris.sort_unstable();
+    uris.dedup();
+    let local_ids: HashMap<_, _> =
+        crate::local_identity::find_actors(&state.pool, &state.config.domain, &uris)
             .await?
             .into_iter()
             .map(|(uri, account)| (uri, account.id))
             .collect();
     let remote_mention_ids = resolve_remote_mentions(state, remote_mention_hrefs).await?;
-
-    // Resolve the `to`/`cc`/`audience` recipients (already capped/deduped) in
-    // one query.
-    let audience = audience_recipients(object, &state.config.domain);
-    let audience_refs: Vec<&str> = audience.iter().map(|(uri, _)| uri.as_str()).collect();
-    let audience_by_uri: HashMap<String, i64> =
-        crate::local_identity::find_actors(&state.pool, &state.config.domain, &audience_refs)
-            .await?
-            .into_iter()
-            .map(|(uri, account)| (uri, account.id))
-            .collect();
 
     // Build the mention set — first-seen order, deduplicated, a non-silent
     // mention winning over a silent one — and the notify list.
@@ -3712,7 +3709,7 @@ async fn resolve_note_mentions(
 
     // Tag mentions: real (non-silent); local ones notify.
     for uri in &local_tag_uris {
-        if let Some(&id) = local_tag_by_uri.get(uri) {
+        if let Some(&id) = local_ids.get(uri) {
             record_mention(&mut order, &mut silent_by_id, id, false);
             if notify_seen.insert(id) {
                 notify.push(id);
@@ -3726,7 +3723,7 @@ async fn resolve_note_mentions(
     // Ordinary addressing grants silent access. A direct recipient also gets
     // a message notification; policy/mute checks still apply at notification creation.
     for (uri, _) in &audience {
-        if let Some(&id) = audience_by_uri.get(uri) {
+        if let Some(&id) = local_ids.get(uri) {
             record_mention(&mut order, &mut silent_by_id, id, true);
             if direct && notify_seen.insert(id) {
                 notify.push(id);
@@ -4004,67 +4001,7 @@ async fn store_remote_attachments(
     if crate::owncast::maybe_store_live_note(state, stored, object).await? {
         return Ok(());
     }
-    for entry in one_or_many(object.get("attachment"))
-        .iter()
-        .filter(|entry| !is_link_attachment(entry))
-        .take(MAX_REMOTE_ATTACHMENTS)
-    {
-        let Some(url) = attachment_url(entry) else {
-            continue;
-        };
-        if !federation_url(url) {
-            continue;
-        }
-        let content_type = attachment_content_type(entry, url);
-        let description = attachment_description(entry);
-        let blurhash = entry
-            .get("blurhash")
-            .and_then(Value::as_str)
-            .filter(|hash| valid_blurhash(hash));
-        // `icon` is the federated thumbnail: an Image object or a bare URL.
-        let thumbnail_remote_url = entry
-            .get("icon")
-            .and_then(|icon| {
-                if icon.is_object() {
-                    icon.get("url").and_then(Value::as_str)
-                } else {
-                    icon.as_str()
-                }
-            })
-            .filter(|icon_url| federation_url(icon_url));
-        media::create_remote(
-            &state.pool,
-            media::NewRemoteMedia {
-                account_id: stored.account_id,
-                status_id: stored.id,
-                remote_url: url,
-                content_type: &content_type,
-                description: description.as_deref(),
-                blurhash,
-                focus: parse_focal_point(entry),
-                thumbnail_remote_url,
-                width: entry
-                    .get("width")
-                    .and_then(Value::as_i64)
-                    .and_then(|w| i32::try_from(w).ok()),
-                height: entry
-                    .get("height")
-                    .and_then(Value::as_i64)
-                    .and_then(|h| i32::try_from(h).ok()),
-                remote_audio_url: None,
-                duration: None,
-                // History images use the ordinary proxy cache lane on first
-                // view. History A/V remains in the play-triggered lane; the
-                // independent `history_deferred` flag suppresses ingest work
-                // for both and is cleared by a later live delivery.
-                download_on_demand: force_on_demand
-                    && (content_type.starts_with("audio/") || content_type.starts_with("video/")),
-                history_deferred: force_on_demand,
-                ..Default::default()
-            },
-        )
-        .await?;
-    }
+    store_declared_attachments(state, stored, object, force_on_demand).await?;
     // A native-media object (`Video`/`Audio`/`Image`) carries its file in the
     // `url` Link tree, not in `attachment` — store the best candidate as this
     // status' media. `create_remote` is idempotent per (status, url), so an
@@ -4113,6 +4050,78 @@ async fn store_remote_attachments(
     // commonly carry a hero as `attachment` and diagrams inside `content`.
     // `create_remote` deduplicates the same file across both channels.
     store_inline_media_attachments(state, stored, object, force_on_demand).await?;
+    Ok(())
+}
+
+async fn store_declared_attachments(
+    state: &AppState,
+    stored: &status::Status,
+    object: &Value,
+    force_on_demand: bool,
+) -> Result<(), ApiError> {
+    let declared: Vec<_> = one_or_many(object.get("attachment"))
+        .iter()
+        .filter(|entry| !is_link_attachment(entry))
+        .take(MAX_REMOTE_ATTACHMENTS)
+        .filter_map(|entry| {
+            let url = attachment_url(entry).filter(|url| federation_url(url))?;
+            Some((
+                entry,
+                url,
+                attachment_content_type(entry, url),
+                attachment_description(entry),
+            ))
+        })
+        .collect();
+    let attachments: Vec<_> = declared
+        .iter()
+        .map(|(entry, url, content_type, description)| {
+            let blurhash = entry
+                .get("blurhash")
+                .and_then(Value::as_str)
+                .filter(|hash| valid_blurhash(hash));
+            // `icon` is the federated thumbnail: an Image object or a bare URL.
+            let thumbnail_remote_url = entry
+                .get("icon")
+                .and_then(|icon| {
+                    if icon.is_object() {
+                        icon.get("url").and_then(Value::as_str)
+                    } else {
+                        icon.as_str()
+                    }
+                })
+                .filter(|icon_url| federation_url(icon_url));
+            media::NewRemoteMedia {
+                account_id: stored.account_id,
+                status_id: stored.id,
+                remote_url: url,
+                content_type,
+                description: description.as_deref(),
+                blurhash,
+                focus: parse_focal_point(entry),
+                thumbnail_remote_url,
+                width: entry
+                    .get("width")
+                    .and_then(Value::as_i64)
+                    .and_then(|w| i32::try_from(w).ok()),
+                height: entry
+                    .get("height")
+                    .and_then(Value::as_i64)
+                    .and_then(|h| i32::try_from(h).ok()),
+                remote_audio_url: None,
+                duration: None,
+                // History images use the ordinary proxy cache lane on first
+                // view. History A/V remains in the play-triggered lane; the
+                // independent `history_deferred` flag suppresses ingest work
+                // for both and is cleared by a later live delivery.
+                download_on_demand: force_on_demand
+                    && (content_type.starts_with("audio/") || content_type.starts_with("video/")),
+                history_deferred: force_on_demand,
+                ..Default::default()
+            }
+        })
+        .collect();
+    media::create_remote_batch(&state.pool, &attachments).await?;
     Ok(())
 }
 
@@ -4451,42 +4460,40 @@ async fn store_inline_media_attachments(
             .into_iter()
             .collect();
     let mut total = existing.len();
-    for (url, description) in pairs {
-        if urls.contains(&url) {
+    let mut new = Vec::new();
+    for (url, description) in &pairs {
+        if urls.contains(url) {
             if let Some(description) = description.as_deref() {
-                media::fill_remote_description(&state.pool, stored.id, &url, description).await?;
+                media::fill_remote_description(&state.pool, stored.id, url, description).await?;
             }
             continue;
         }
         if total >= MAX_REMOTE_ATTACHMENTS {
             break;
         }
-        let content_type = content_type_from_url(&url)
-            .unwrap_or_else(|| player_types.get(&url).copied().unwrap_or("image/jpeg"));
-        media::create_remote(
-            &state.pool,
-            media::NewRemoteMedia {
-                account_id: stored.account_id,
-                status_id: stored.id,
-                remote_url: &url,
-                content_type,
-                description: description.as_deref(),
-                blurhash: None,
-                focus: None,
-                thumbnail_remote_url: None,
-                width: None,
-                height: None,
-                remote_audio_url: None,
-                duration: None,
-                download_on_demand: false,
-                history_deferred: force_on_demand,
-                ..Default::default()
-            },
-        )
-        .await?;
-        urls.insert(url);
+        let content_type = content_type_from_url(url)
+            .unwrap_or_else(|| player_types.get(url).copied().unwrap_or("image/jpeg"));
+        new.push(media::NewRemoteMedia {
+            account_id: stored.account_id,
+            status_id: stored.id,
+            remote_url: url,
+            content_type,
+            description: description.as_deref(),
+            blurhash: None,
+            focus: None,
+            thumbnail_remote_url: None,
+            width: None,
+            height: None,
+            remote_audio_url: None,
+            duration: None,
+            download_on_demand: false,
+            history_deferred: force_on_demand,
+            ..Default::default()
+        });
+        urls.insert(url.clone());
         total += 1;
     }
+    media::create_remote_batch(&state.pool, &new).await?;
     Ok(())
 }
 

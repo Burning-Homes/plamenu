@@ -183,19 +183,12 @@ pub(super) async fn invalidate_video_actor_locked(
         .execute(&mut **tx)
         .await?;
     sqlx::query!("UPDATE discovery_entries e SET state=CASE WHEN e.state='withdrawn' OR $2 THEN 'withdrawn' ELSE 'denied' END,revision=revision+1,title=NULL,summary=NULL,language=NULL,published_at=NULL,sensitive=false,invalidation_reason=$3,updated_at=clock_timestamp() FROM discovery_video_details v WHERE e.id=v.entry_id AND (v.owner_uri=$1 OR v.channel_uri=$1)",actor,withdrawn,reason).execute(&mut **tx).await?;
-    invalidate_work(tx, actor, None, withdrawn, reason).await
-}
-async fn invalidate_work(
-    tx: &mut Tx<'_>,
-    actor: &str,
-    uri: Option<&str>,
-    withdrawn: bool,
-    reason: &str,
-) -> Result<(), DbError> {
-    if withdrawn {
-        sqlx::query!("UPDATE discovery_jobs j SET withdrawn=true,search_run_id=NULL,lease_token=NULL,lease_owner=NULL,leased_until=NULL,cursor=NULL,last_error=$3 FROM discovery_video_work w WHERE w.job_id=j.id AND j.operation='refresh_entry' AND (w.owner_uri=$1 OR ($2::text IS NULL AND w.channel_uri=$1)) AND ($2::text IS NULL OR j.target_uri=$2)",actor,uri,reason).execute(&mut **tx).await?;
-    }
-    sqlx::query!("DELETE FROM discovery_jobs j USING discovery_video_work w WHERE w.job_id=j.id AND NOT j.withdrawn AND (w.owner_uri=$1 OR ($2::text IS NULL AND w.channel_uri=$1)) AND ($2::text IS NULL OR j.target_uri=$2)",actor,uri).execute(&mut **tx).await?;
+    sqlx::query("SELECT discovery_invalidate_video_work($1,NULL,$2,$3)")
+        .bind(actor)
+        .bind(withdrawn)
+        .bind(reason)
+        .execute(&mut **tx)
+        .await?;
     Ok(())
 }
 
@@ -212,11 +205,13 @@ pub async fn invalidate_owned_video(
     if origin != target_origin || actor == uri {
         return Ok(());
     }
-    let mut tx = pool.begin().await?;
-    lock_settings(&mut tx).await?;
-    sqlx::query!("UPDATE discovery_entries SET state=CASE WHEN state='withdrawn' OR $3 THEN 'withdrawn' ELSE 'denied' END,revision=revision+1,title=NULL,summary=NULL,language=NULL,published_at=NULL,sensitive=false,invalidation_reason=$4,updated_at=clock_timestamp() WHERE kind='video' AND canonical_uri=$1 AND actor_uri=$2",uri,actor,withdrawn,reason).execute(&mut *tx).await?;
-    invalidate_work(&mut tx, &actor, Some(&uri), withdrawn, reason).await?;
-    tx.commit().await?;
+    sqlx::query("SELECT discovery_invalidate_owned_video($1,$2,$3,$4)")
+        .bind(actor)
+        .bind(uri)
+        .bind(withdrawn)
+        .bind(reason)
+        .execute(pool)
+        .await?;
     Ok(())
 }
 

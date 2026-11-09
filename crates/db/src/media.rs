@@ -922,7 +922,7 @@ pub async fn vacuum_orphans(
     Ok(removed)
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug, Default, serde::Serialize)]
 pub struct NewRemoteMedia<'a> {
     pub account_id: i64,
     pub status_id: i64,
@@ -957,6 +957,7 @@ pub struct NewRemoteMedia<'a> {
     /// The full HLS rendition ladder (one per quality, plus the separated
     /// audio-only track as `height=0`/`is_audio`). Persisted only for HLS
     /// videos; empty otherwise. Authoritative for the quality selector.
+    #[serde(skip_serializing)]
     pub renditions: Vec<NewRendition<'a>>,
     /// `PeerTube` live broadcast state (`waiting`/`live`/`ended`); `None` for
     /// everything that is not a live.
@@ -969,7 +970,7 @@ pub struct NewRemoteMedia<'a> {
 }
 
 /// One rendition of an HLS video's ladder, to persist alongside the media row.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, serde::Serialize)]
 pub struct NewRendition<'a> {
     /// Display height in pixels; `0` marks the audio-only track.
     pub height: i32,
@@ -1002,121 +1003,69 @@ pub struct MediaRendition {
 /// When the owner's domain has a `reject_media` block, the reference is still
 /// stored (Mastodon keeps the record too) but never downloaded: the row is
 /// born `complete` with no file, serving only its origin URL.
-#[allow(
-    clippy::too_many_lines,
-    reason = "one transaction keeps the attachment, job, and rendition ladder atomic"
-)]
 pub async fn create_remote<'a>(
     pool: impl sqlx::Acquire<'a, Database = sqlx::Postgres>,
     new: NewRemoteMedia<'_>,
 ) -> Result<(), DbError> {
-    let (focus_x, focus_y) = match new.focus {
-        Some((x, y)) => (Some(x), Some(y)),
-        None => (None, None),
-    };
+    // This public entry point also accepts an enclosing transaction. Keep
+    // the original savepoint semantics if a ladder fails to persist.
     let mut tx = pool.begin().await?;
-    let media_id = id::next();
-    // Read policy at the insertion snapshot and queue only the returned new row.
-    // The surrounding transaction still owns the optional rendition ladder.
-    // A deferred row is born `complete` with no file. Intrinsic/on-history A/V
-    // waits for the play-triggered lane; a history-deferred image waits for the
-    // ordinary proxy cache-miss path. Neither may create ingest-time work.
-    let row = sqlx::query!(
-        r#"
-        WITH policy AS MATERIALIZED (
-            SELECT COALESCE((SELECT instance_domain_rejects_media(domain)
-                             FROM accounts WHERE id = $2), false) AS rejects
-        ), inserted AS (
-            INSERT INTO media_attachments (id, account_id, status_id, remote_url,
-                                           content_type, description, blurhash,
-                                           focus_x, focus_y, width, height,
-                                           thumbnail_remote_url, remote_audio_url,
-                                           duration, download_on_demand,
-                                           history_deferred,
-                                           hls_master_url, live_state,
-                                           live_permanent, preview_card_id,
-                                           remote_live_permanent_declared,
-                                           remote_live_lifecycle_revision, processing)
-            SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-                   $17, $18, $19, $20, $21, $22,
-                   CASE WHEN $18::text IS NOT NULL THEN 1 ELSE 0 END,
-                   CASE WHEN policy.rejects OR $15 OR $17 THEN 'complete' ELSE 'queued' END
-            FROM policy
-            ON CONFLICT (status_id, remote_url) WHERE remote_url IS NOT NULL DO NOTHING
-            RETURNING id
-        ), queued AS (
-            INSERT INTO media_processing_jobs (id, media_id)
-            SELECT $16, inserted.id FROM inserted CROSS JOIN policy
-            WHERE NOT policy.rejects AND NOT $15 AND NOT $17
-            RETURNING id
-        )
-        SELECT policy.rejects AS "rejects!", inserted.id AS "inserted_id?"
-        FROM policy LEFT JOIN inserted ON true
-        "#,
-        media_id,
-        new.account_id,
-        new.status_id,
-        new.remote_url,
-        new.content_type,
-        new.description,
-        new.blurhash,
-        focus_x,
-        focus_y,
-        new.width,
-        new.height,
-        new.thumbnail_remote_url,
-        new.remote_audio_url,
-        new.duration,
-        new.download_on_demand,
-        id::next(),
-        new.history_deferred,
-        new.hls_master_url,
-        new.live_state,
-        new.live_permanent,
-        new.preview_card_id,
-        new.remote_live_permanent_declared,
-    )
-    .fetch_one(&mut *tx)
-    .await?;
-    let rejects_media = row.rejects;
-    let inserted = row.inserted_id;
-    // Persist the HLS rendition ladder (a new video row only; a conflict means
-    // the attachment already existed with its ladder). The proxy range-caches
-    // each rendition's fragmented mp4 independently and the built-in player
-    // offers them as selectable qualities.
-    if inserted.is_some() && !rejects_media && !new.renditions.is_empty() {
-        let ids: Vec<i64> = new.renditions.iter().map(|_| id::next()).collect();
-        let heights: Vec<i32> = new.renditions.iter().map(|r| r.height).collect();
-        let widths: Vec<Option<i32>> = new.renditions.iter().map(|r| r.width).collect();
-        let frame_rates: Vec<Option<i32>> = new.renditions.iter().map(|r| r.frame_rate).collect();
-        let size_bytes: Vec<Option<i64>> = new.renditions.iter().map(|r| r.size_bytes).collect();
-        let origin_urls: Vec<&str> = new.renditions.iter().map(|r| r.origin_url).collect();
-        let is_audio: Vec<bool> = new.renditions.iter().map(|r| r.is_audio).collect();
-        sqlx::query!(
-            r#"
-            INSERT INTO media_renditions
-                (id, media_id, height, width, frame_rate, size_bytes,
-                 origin_url, is_audio)
-            SELECT v.id, $2, v.height, v.width, v.frame_rate, v.size_bytes,
-                   v.origin_url, v.is_audio
-            FROM unnest($1::bigint[], $3::int[], $4::int[], $5::int[],
-                        $6::bigint[], $7::text[], $8::bool[])
-                 AS v(id, height, width, frame_rate, size_bytes, origin_url, is_audio)
-            ON CONFLICT (media_id, origin_url) DO NOTHING
-            "#,
-            &ids,
-            media_id,
-            &heights,
-            &widths as &[Option<i32>],
-            &frame_rates as &[Option<i32>],
-            &size_bytes as &[Option<i64>],
-            &origin_urls as &[&str],
-            &is_audio,
-        )
-        .execute(&mut *tx)
-        .await?;
-    }
+    insert_remote_rows(&mut tx, std::slice::from_ref(&new)).await?;
     tx.commit().await?;
+    Ok(())
+}
+
+/// Insert a delivery's ordered attachments, eligible download jobs and HLS ladders
+/// in one database statement. Only the winning insert may enqueue work on retry.
+pub async fn create_remote_batch(
+    pool: &PgPool,
+    media: &[NewRemoteMedia<'_>],
+) -> Result<(), DbError> {
+    if media.is_empty() {
+        return Ok(());
+    }
+    let mut conn = pool.acquire().await?;
+    insert_remote_rows(&mut conn, media).await
+}
+
+async fn insert_remote_rows(
+    conn: &mut sqlx::PgConnection,
+    media: &[NewRemoteMedia<'_>],
+) -> Result<(), DbError> {
+    #[derive(serde::Serialize)]
+    struct Attachment<'a, 'b> {
+        id: i64,
+        job_id: i64,
+        #[serde(flatten)]
+        media: &'a NewRemoteMedia<'b>,
+    }
+    #[derive(serde::Serialize)]
+    struct Rendition<'a, 'b> {
+        id: i64,
+        media_id: i64,
+        #[serde(flatten)]
+        fields: &'a NewRendition<'b>,
+    }
+    let mut attachments = Vec::with_capacity(media.len());
+    let mut renditions = Vec::new();
+    for item in media {
+        let media_id = id::next();
+        attachments.push(Attachment {
+            id: media_id,
+            job_id: id::next(),
+            media: item,
+        });
+        renditions.extend(item.renditions.iter().map(|rendition| Rendition {
+            id: id::next(),
+            media_id,
+            fields: rendition,
+        }));
+    }
+    sqlx::query(include_str!("media/insert_remote.sql"))
+        .bind(sqlx::types::Json(attachments))
+        .bind(sqlx::types::Json(renditions))
+        .execute(conn)
+        .await?;
     Ok(())
 }
 
@@ -3139,6 +3088,57 @@ mod tests {
         assert!(stored.not_processed());
         assert_eq!(stored.processing, "queued");
         assert_eq!(claim_due_processing(&pool, 10).await.unwrap().len(), 1);
+    }
+
+    #[sqlx::test]
+    async fn concurrent_gallery_retries_keep_first_metadata_and_own_each_job_once(pool: PgPool) {
+        let (account_id, status_id) = fixture(&pool).await;
+        let item = |url, description| NewRemoteMedia {
+            account_id,
+            status_id,
+            remote_url: url,
+            content_type: "image/jpeg",
+            description: Some(description),
+            ..Default::default()
+        };
+        let entries = [
+            item("https://remote.example/1.jpg", "first"),
+            item("https://remote.example/2.jpg", "second"),
+            item("https://remote.example/1.jpg", "duplicate"),
+        ];
+        let (a, b) = tokio::join!(
+            create_remote_batch(&pool, &entries),
+            create_remote_batch(&pool, &entries)
+        );
+        a.unwrap();
+        b.unwrap();
+        let rows = for_statuses_read_only(&pool, &[status_id])
+            .await
+            .unwrap()
+            .remove(&status_id)
+            .unwrap();
+        assert_eq!(rows.len(), 2);
+        assert_eq!(rows[0].description.as_deref(), Some("first"));
+        assert_eq!(rows[1].description.as_deref(), Some("second"));
+        assert_eq!(claim_due_processing(&pool, 10).await.unwrap().len(), 2);
+        // No stored bytes at ingest. A caption alone creates a physical key,
+        // and removing the last key must retire it through the same adapter.
+        let count = || {
+            sqlx::query_scalar::<_,i64>("SELECT count(*) FROM storage_references WHERE source_table='media_attachments' AND source_id=$1").bind(rows[0].id.to_string()).fetch_one(&pool)
+        };
+        assert_eq!(count().await.unwrap(), 0);
+        sqlx::query("UPDATE media_attachments SET caption_vtt='WEBVTT' WHERE id=$1")
+            .bind(rows[0].id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(count().await.unwrap(), 1);
+        sqlx::query("UPDATE media_attachments SET caption_vtt=NULL WHERE id=$1")
+            .bind(rows[0].id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(count().await.unwrap(), 0);
     }
 
     #[sqlx::test]
