@@ -255,7 +255,7 @@ pub async fn catalogue_status_ids(
     uris: &[String],
 ) -> Result<std::collections::HashMap<String, i64>, DbError> {
     Ok(
-        sqlx::query_as::<_, (String, i64)>("SELECT uri,id FROM statuses WHERE uri=ANY($1)")
+        sqlx::query_as::<_, (String, i64)>("SELECT uri,id FROM statuses WHERE uri=ANY($1) -- STUBKEEP: a filter can pin a retained status identity")
             .bind(uris)
             .fetch_all(pool)
             .await?

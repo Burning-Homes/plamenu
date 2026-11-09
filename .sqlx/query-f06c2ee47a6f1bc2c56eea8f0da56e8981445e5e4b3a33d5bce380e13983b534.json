@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT a.plays,p.status_id AS \"status_id!\",s.account_id\n        FROM video_audience a JOIN public_native_videos p USING(media_id) JOIN statuses s ON s.id=p.status_id\n        WHERE a.media_id=$1 AND a.plays<>a.reported_plays AND s.visibility IN ('public','unlisted')\n        FOR UPDATE OF a SKIP LOCKED",
+  "query": "SELECT a.plays,p.status_id AS \"status_id!\",s.account_id\n        FROM video_audience a JOIN public_native_videos p USING(media_id) JOIN statuses s ON s.id=p.status_id\n        WHERE a.media_id=$1 AND a.plays<>a.reported_plays AND s.visibility IN ('public','unlisted')\n        FOR UPDATE OF a SKIP LOCKED\n        -- STUBFILTER: public_native_videos excludes tombstones",
   "describe": {
     "columns": [
       {
@@ -48,5 +48,5 @@
       false
     ]
   },
-  "hash": "a65714f60edd172dc8b8e04627b10c0b9d6a02abf11a304ddc2ab20b0f566cc7"
+  "hash": "f06c2ee47a6f1bc2c56eea8f0da56e8981445e5e4b3a33d5bce380e13983b534"
 }

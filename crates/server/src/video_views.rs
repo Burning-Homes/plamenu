@@ -29,7 +29,8 @@ pub async fn local_playback(
     let mut tx = state.pool.begin().await?;
     let Some(row) = sqlx::query!(r#"SELECT m.live_state,p.status_id AS "status_id!",p.channel_id AS "channel_id!",s.account_id,s.visibility
         FROM public_native_videos p JOIN media_attachments m ON m.id=p.media_id JOIN statuses s ON s.id=p.status_id
-        WHERE p.media_id=$1 AND (m.live_state IS NULL OR m.live_state='live')"#,media_id)
+        WHERE p.media_id=$1 AND (m.live_state IS NULL OR m.live_state='live')
+        -- STUBFILTER: public_native_videos excludes tombstones"#,media_id)
         .fetch_optional(&mut *tx).await? else {return Ok(None)};
     let inserted = plamenu_db::video_audience::touch(&mut tx, media_id, token).await?;
     let total = if row.live_state.is_some() {
@@ -91,7 +92,8 @@ pub async fn remote_playback(
     let row=sqlx::query!("SELECT s.uri, a.inbox_url,m.live_state,r.plays,CASE WHEN r.viewers_until>now() THEN r.viewers END AS viewers
         FROM media_attachments m JOIN statuses s ON s.id=m.status_id JOIN remote_video_presentation r ON r.status_id=s.id JOIN accounts a ON a.id=s.account_id
         WHERE m.id=$1 AND s.uri IS NOT NULL AND s.visibility IN ('public','unlisted') AND s.deleted_at IS NULL
-        AND (m.live_state IS NULL OR m.live_state='live')",media).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
+        AND (m.live_state IS NULL OR m.live_state='live')
+        -- STUBFILTER: filter on the associated live status",media).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
     let uri = row.uri.ok_or(ApiError::NotFound)?;
     // Refreshing a VOD heartbeat keeps its deduplication receipt alive.
     let first = plamenu_db::video_audience::touch(&mut tx, media, token).await?;
@@ -109,7 +111,8 @@ pub async fn emit_summary(state: &AppState, media: i64) -> Result<(), ApiError> 
     let mut tx = state.pool.begin().await?;
     let row=sqlx::query!(r#"SELECT p.status_id AS "status_id!",p.channel_id AS "channel_id!",s.account_id
         FROM public_native_videos p JOIN statuses s ON s.id=p.status_id JOIN native_live_broadcasts b USING(media_id)
-        WHERE p.media_id=$1 AND b.state='live' AND s.visibility IN ('public','unlisted')"#,media)
+        WHERE p.media_id=$1 AND b.state='live' AND s.visibility IN ('public','unlisted')
+        -- STUBFILTER: public_native_videos excludes tombstones"#,media)
         .fetch_optional(&mut *tx).await?;
     let Some(row) = row else { return Ok(()) };
     if sqlx::query!("INSERT INTO video_audience(media_id,last_report) VALUES($1,now()) ON CONFLICT(media_id)
@@ -145,7 +148,8 @@ pub async fn flush_play_totals(state: &AppState) -> Result<(), ApiError> {
         JOIN public_native_videos p USING(media_id) JOIN statuses s ON s.id=p.status_id
         JOIN media_attachments m ON m.id=p.media_id
         WHERE a.plays<>a.reported_plays AND s.visibility IN ('public','unlisted') AND m.live_state IS NULL
-        ORDER BY a.last_report NULLS FIRST,a.media_id LIMIT 32"#).fetch_all(&state.pool).await?;
+        ORDER BY a.last_report NULLS FIRST,a.media_id LIMIT 32
+        -- STUBFILTER: public_native_videos excludes tombstones"#).fetch_all(&state.pool).await?;
     for media in ids {
         if let Err(error) = flush_play_total(state, media).await {
             tracing::warn!(%error,media,"could not publish updated video play count");
@@ -159,7 +163,8 @@ async fn flush_play_total(state: &AppState, media: i64) -> Result<(), ApiError> 
     let Some(row)=sqlx::query!(r#"SELECT a.plays,p.status_id AS "status_id!",s.account_id
         FROM video_audience a JOIN public_native_videos p USING(media_id) JOIN statuses s ON s.id=p.status_id
         WHERE a.media_id=$1 AND a.plays<>a.reported_plays AND s.visibility IN ('public','unlisted')
-        FOR UPDATE OF a SKIP LOCKED"#,media).fetch_optional(&mut *tx).await? else {return Ok(())};
+        FOR UPDATE OF a SKIP LOCKED
+        -- STUBFILTER: public_native_videos excludes tombstones"#,media).fetch_optional(&mut *tx).await? else {return Ok(())};
     let status = plamenu_db::status::find_by_id(&mut *tx, row.status_id)
         .await?
         .ok_or(ApiError::NotFound)?;

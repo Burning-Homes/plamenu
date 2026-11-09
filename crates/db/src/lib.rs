@@ -349,7 +349,17 @@ mod schema_contract_tests {
             // dereference/Undo after recovery, like delivery_jobs.activity.
             // Mirror state, authority, quota and assets are normalized tables.
             ("video_mirrors".to_owned(), "create_activity".to_owned()),
+            // Library-owned WebAuthn state for an expiring discoverable assertion.
+            ("passwordless_challenges".to_owned(), "ceremony".to_owned()),
             ("webauthn_credentials".to_owned(), "credential".to_owned()),
+            // A promoted instance copy retains a snapshot of the source media's
+            // attributes after the uploading account or source row disappears.
+            ("instance_uploads".to_owned(), "attributes".to_owned()),
+            // Computed compatibility projections in migration 0219. The views
+            // expose typed upload metadata and the retained instance snapshot.
+            ("upload_library".to_owned(), "attributes".to_owned()),
+            ("upload_media_items".to_owned(), "attributes".to_owned()),
+            ("upload_sources".to_owned(), "attributes".to_owned()),
             ("webxdc_updates".to_owned(), "raw_create".to_owned()),
             ("webxdc_updates".to_owned(), "webxdc_update".to_owned()),
         ]);

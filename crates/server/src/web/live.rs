@@ -627,7 +627,8 @@ pub async fn playback_state(
         r#"SELECT coalesce(m.live_state,'video') AS "state!"
         FROM media_attachments m JOIN statuses s ON s.id=m.status_id
         WHERE m.id=$1 AND s.deleted_at IS NULL AND (s.visibility IN ('public','unlisted')
-        OR EXISTS(SELECT 1 FROM public_native_videos p WHERE p.media_id=m.id))"#,
+        OR EXISTS(SELECT 1 FROM public_native_videos p WHERE p.media_id=m.id))
+        -- STUBFILTER: filter on the associated live status"#,
         media
     )
     .fetch_optional(&state.pool)

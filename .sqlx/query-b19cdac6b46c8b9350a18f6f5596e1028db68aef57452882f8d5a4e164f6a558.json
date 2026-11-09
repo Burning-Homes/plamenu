@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT p.status_id AS \"status_id!\",p.channel_id AS \"channel_id!\",s.account_id\n        FROM public_native_videos p JOIN statuses s ON s.id=p.status_id JOIN native_live_broadcasts b USING(media_id)\n        WHERE p.media_id=$1 AND b.state='live' AND s.visibility IN ('public','unlisted')",
+  "query": "SELECT p.status_id AS \"status_id!\",p.channel_id AS \"channel_id!\",s.account_id\n        FROM public_native_videos p JOIN statuses s ON s.id=p.status_id JOIN native_live_broadcasts b USING(media_id)\n        WHERE p.media_id=$1 AND b.state='live' AND s.visibility IN ('public','unlisted')\n        -- STUBFILTER: public_native_videos excludes tombstones",
   "describe": {
     "columns": [
       {
@@ -48,5 +48,5 @@
       false
     ]
   },
-  "hash": "cc2aa1ebc444805eade8f9568a8d1acae742ea679eb901fdd71a78347d5d9c72"
+  "hash": "b19cdac6b46c8b9350a18f6f5596e1028db68aef57452882f8d5a4e164f6a558"
 }

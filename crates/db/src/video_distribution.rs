@@ -64,7 +64,7 @@ pub async fn public_player<'e, E: PgExecutor<'e>>(
          LEFT JOIN video_compatibility_posters p ON p.media_id=pub.media_id
          LEFT JOIN video_distribution d ON d.media_id=pub.media_id
          WHERE pub.status_id=$1 AND s.visibility IN ('public','unlisted')
-           AND COALESCE(d.embed_enabled,true)",
+           AND COALESCE(d.embed_enabled,true) -- STUBFILTER: public_native_videos excludes tombstones",
     )
     .bind(status)
     .fetch_optional(executor)
