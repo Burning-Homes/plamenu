@@ -103,8 +103,25 @@ fn playlist(row: &Collection, owner: &str, count: i64, duration: i64) -> Value {
            "created":crate::entities::rfc3339(row.updated_at).ok(),"changed":crate::entities::rfc3339(row.updated_at).ok()})
 }
 
+// Keep every playlist occurrence. Native tracks use the song endpoint's ACL,
+// including direct, album and collection grants.
+const NATIVE_TOTALS: &str = concat!(
+    "WITH entries AS MATERIALIZED (
+        SELECT collection_id, asset_id FROM music_collection_entries
+        WHERE collection_id=ANY($1) AND asset_id IS NOT NULL
+     ), allowed AS MATERIALIZED (
+        SELECT authorized.id, authorized.duration FROM (",
+    crate::music_assets::asset_query!(" WHERE t.id IN (SELECT asset_id FROM entries) ", ""),
+    ") authorized)
+     SELECT e.collection_id, count(*), sum(least(floor(a.duration),2147483647))::bigint
+     FROM entries e JOIN allowed a ON a.id=e.asset_id GROUP BY e.collection_id",
+);
+
 async fn index(state: &AppState, viewer: i64, username: Option<&str>) -> Result<Value, Error> {
     let lists = catalogue::collections(state, viewer, "playlist").await?;
+    if lists.is_empty() {
+        return Ok(json!({"playlists":{"playlist":[]}}));
+    }
     let ids: Vec<_> = lists.iter().map(|c| c.owner_id).collect();
     let owners: HashMap<_, _> =
         sqlx::query_as::<_, (i64, String)>("SELECT id,username FROM accounts WHERE id=ANY($1)")
@@ -122,16 +139,13 @@ async fn index(state: &AppState, viewer: i64, username: Option<&str>) -> Result<
         })
         .collect();
     let ids: Vec<_> = lists.iter().map(|c| c.id).collect();
-    // Keep every playlist occurrence. Native tracks use the same asset ACL as
-    // the song endpoint, including track/album/collection grants and cleanup.
-    let native=sqlx::query_as::<_,(i64,i64,i64)>(concat!(
-        "WITH entries AS MATERIALIZED (SELECT collection_id,asset_id FROM music_collection_entries
-           WHERE collection_id=ANY($1) AND asset_id IS NOT NULL), allowed AS MATERIALIZED (
-           SELECT authorized.id,authorized.duration FROM (",
-        crate::music_assets::asset_query!(" WHERE t.id IN (SELECT asset_id FROM entries) ",""),
-        ") authorized) SELECT e.collection_id,count(*),sum(least(floor(a.duration),2147483647))::bigint
-           FROM entries e JOIN allowed a ON a.id=e.asset_id GROUP BY e.collection_id"
-    )).bind(&ids).bind(viewer).fetch_all(&state.pool).await.map_err(DbError::from).map_err(ApiError::from)?;
+    let native = sqlx::query_as::<_, (i64, i64, i64)>(NATIVE_TOTALS)
+        .bind(&ids)
+        .bind(viewer)
+        .fetch_all(&state.pool)
+        .await
+        .map_err(DbError::from)
+        .map_err(ApiError::from)?;
     let mut totals: HashMap<_, _> = native.into_iter().map(|(id, n, d)| (id, (n, d))).collect();
 
     // The catalogue resolver also handles legacy Audio references whose current
@@ -139,9 +153,18 @@ async fn index(state: &AppState, viewer: i64, username: Option<&str>) -> Result<
     // membership. Use immutable entry ids so a reorder cannot count one twice.
     let mut after: Option<i64> = None;
     loop {
-        let rows:Vec<Entry>=sqlx::query_as("SELECT * FROM music_collection_entries
-            WHERE collection_id=ANY($1) AND (remote_id IS NOT NULL OR status_id IS NOT NULL) AND ($2::bigint IS NULL OR id>$2)
-            ORDER BY id LIMIT 100").bind(&ids).bind(after).fetch_all(&state.pool).await.map_err(DbError::from).map_err(ApiError::from)?;
+        let rows: Vec<Entry> = sqlx::query_as(
+            "SELECT * FROM music_collection_entries
+             WHERE collection_id=ANY($1) AND (remote_id IS NOT NULL OR status_id IS NOT NULL)
+               AND ($2::bigint IS NULL OR id>$2)
+             ORDER BY id LIMIT 100",
+        )
+        .bind(&ids)
+        .bind(after)
+        .fetch_all(&state.pool)
+        .await
+        .map_err(DbError::from)
+        .map_err(ApiError::from)?;
         let Some(last) = rows.last() else { break };
         after = Some(last.id);
         for (entry, song) in songs(state, viewer, &rows).await? {
