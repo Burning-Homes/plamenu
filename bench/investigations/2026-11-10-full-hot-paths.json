@@ -1,0 +1,848 @@
+{
+  "git_sha": "2475e6d9ad6c9aaf660af4b93d076dcaa810b612",
+  "git_dirty": false,
+  "seed_version": "5",
+  "run_id": "run-JRz5yU",
+  "started_at": "2026-11-09T20:43:55.591386079Z",
+  "finished_at": "2026-11-09T20:51:02.436859769Z",
+  "criterion_arguments": [
+    "--noplot",
+    "--bench"
+  ],
+  "focused_read_case": null,
+  "measurement_secs": 2.0,
+  "warm_up_secs": 1.0,
+  "kind": "full hot_paths investigation, not a passing release record",
+  "machine": "Intel Core i7-11700F; PostgreSQL 18.4 on loopback; Cargo iteration profile",
+  "benchmarks": {
+    "ap/actor": {
+      "median_ms": 0.851042,
+      "mad_ms": 0.029941,
+      "median_95pct_ci_ms": [
+        0.844191,
+        0.869879
+      ],
+      "samples": 20,
+      "bytes": 5982,
+      "queries": 3
+    },
+    "ap/followers_collection": {
+      "median_ms": 1.635999,
+      "mad_ms": 0.119456,
+      "median_95pct_ci_ms": [
+        1.534384,
+        1.673821
+      ],
+      "samples": 20,
+      "bytes": 841,
+      "queries": 4
+    },
+    "ap/outbox_page": {
+      "median_ms": 2.533531,
+      "mad_ms": 0.110313,
+      "median_95pct_ci_ms": [
+        2.495153,
+        2.60372
+      ],
+      "samples": 20,
+      "bytes": 51756,
+      "queries": 14
+    },
+    "ap/status_note": {
+      "median_ms": 1.925598,
+      "mad_ms": 0.116908,
+      "median_95pct_ci_ms": [
+        1.848434,
+        1.994178
+      ],
+      "samples": 20,
+      "bytes": 3769,
+      "queries": 17
+    },
+    "ap/status_replies": {
+      "median_ms": 2.850202,
+      "mad_ms": 0.077545,
+      "median_95pct_ci_ms": [
+        2.819842,
+        2.956397
+      ],
+      "samples": 20,
+      "bytes": 82607,
+      "queries": 15
+    },
+    "api/account_lookup": {
+      "median_ms": 1.222161,
+      "mad_ms": 0.052805,
+      "median_95pct_ci_ms": [
+        1.195305,
+        1.257777
+      ],
+      "samples": 20,
+      "bytes": 1170,
+      "queries": 9
+    },
+    "api/account_statuses": {
+      "median_ms": 5.417567,
+      "mad_ms": 0.242096,
+      "median_95pct_ci_ms": [
+        5.283106,
+        5.53605
+      ],
+      "samples": 20,
+      "bytes": 56976,
+      "queries": 36
+    },
+    "api/bookmarks_page": {
+      "median_ms": 6.445096,
+      "mad_ms": 0.272573,
+      "median_95pct_ci_ms": [
+        6.282817,
+        6.632293
+      ],
+      "samples": 20,
+      "bytes": 84250,
+      "queries": 33
+    },
+    "api/context_deep": {
+      "median_ms": 12.970425,
+      "mad_ms": 0.309603,
+      "median_95pct_ci_ms": [
+        12.831607,
+        13.296312
+      ],
+      "samples": 20,
+      "bytes": 111204,
+      "queries": 52
+    },
+    "api/conversations": {
+      "median_ms": 7.858897,
+      "mad_ms": 0.410008,
+      "median_95pct_ci_ms": [
+        7.613402,
+        8.102319
+      ],
+      "samples": 20,
+      "bytes": 73747,
+      "queries": 38
+    },
+    "api/favourites_page": {
+      "median_ms": 6.767517,
+      "mad_ms": 0.244036,
+      "median_95pct_ci_ms": [
+        6.642278,
+        6.907494
+      ],
+      "samples": 20,
+      "bytes": 80914,
+      "queries": 33
+    },
+    "api/filters_v2": {
+      "median_ms": 0.79311,
+      "mad_ms": 0.043272,
+      "median_95pct_ci_ms": [
+        0.781919,
+        0.841297
+      ],
+      "samples": 20,
+      "bytes": 7171,
+      "queries": 6
+    },
+    "api/followers_page": {
+      "median_ms": 4.081011,
+      "mad_ms": 0.200322,
+      "median_95pct_ci_ms": [
+        3.984854,
+        4.213485
+      ],
+      "samples": 20,
+      "bytes": 41304,
+      "queries": 13
+    },
+    "api/group_hot": {
+      "median_ms": 17.267844,
+      "mad_ms": 0.344907,
+      "median_95pct_ci_ms": [
+        17.148934,
+        17.527587
+      ],
+      "samples": 20,
+      "bytes": 124827,
+      "queries": 40
+    },
+    "api/group_new": {
+      "median_ms": 10.126003,
+      "mad_ms": 0.473908,
+      "median_95pct_ci_ms": [
+        10.017028,
+        10.668564
+      ],
+      "samples": 20,
+      "bytes": 124846,
+      "queries": 40
+    },
+    "api/group_top": {
+      "median_ms": 15.6838,
+      "mad_ms": 0.247788,
+      "median_95pct_ci_ms": [
+        15.57262,
+        15.893013
+      ],
+      "samples": 20,
+      "bytes": 123948,
+      "queries": 38
+    },
+    "api/home_dense": {
+      "median_ms": 93.696399,
+      "mad_ms": 2.331036,
+      "median_95pct_ci_ms": [
+        92.657978,
+        95.430953
+      ],
+      "samples": 20,
+      "bytes": 92522,
+      "queries": 33
+    },
+    "api/home_sparse": {
+      "median_ms": 10.627131,
+      "mad_ms": 0.201423,
+      "median_95pct_ci_ms": [
+        10.533492,
+        10.746236
+      ],
+      "samples": 20,
+      "bytes": 54384,
+      "queries": 32
+    },
+    "api/instance_v1": {
+      "median_ms": 0.550574,
+      "mad_ms": 0.034923,
+      "median_95pct_ci_ms": [
+        0.544283,
+        0.577751
+      ],
+      "samples": 20,
+      "bytes": 1589,
+      "queries": 5
+    },
+    "api/lemmy_community_posts": {
+      "median_ms": 19.438187,
+      "mad_ms": 0.295591,
+      "median_95pct_ci_ms": [
+        19.286849,
+        19.586771
+      ],
+      "samples": 20,
+      "bytes": 33555,
+      "queries": 10
+    },
+    "api/list_timeline": {
+      "median_ms": 21.95,
+      "mad_ms": 0.622688,
+      "median_95pct_ci_ms": [
+        21.653577,
+        22.566187
+      ],
+      "samples": 20,
+      "bytes": 81540,
+      "queries": 33
+    },
+    "api/notification_requests": {
+      "median_ms": 16.850265,
+      "mad_ms": 0.470794,
+      "median_95pct_ci_ms": [
+        16.775049,
+        17.376021
+      ],
+      "samples": 20,
+      "bytes": 170952,
+      "queries": 67
+    },
+    "api/notifications": {
+      "median_ms": 18.629348,
+      "mad_ms": 0.54857,
+      "median_95pct_ci_ms": [
+        18.23183,
+        18.826604
+      ],
+      "samples": 20,
+      "bytes": 140512,
+      "queries": 41
+    },
+    "api/notifications_grouped": {
+      "median_ms": 31.408762,
+      "mad_ms": 0.648915,
+      "median_95pct_ci_ms": [
+        31.057162,
+        32.03763
+      ],
+      "samples": 20,
+      "bytes": 285091,
+      "queries": 42
+    },
+    "api/public_federated": {
+      "median_ms": 12.512564,
+      "mad_ms": 0.242712,
+      "median_95pct_ci_ms": [
+        12.4384,
+        12.703412
+      ],
+      "samples": 20,
+      "bytes": 62781,
+      "queries": 57
+    },
+    "api/public_federated_anon": {
+      "median_ms": 11.387435,
+      "mad_ms": 0.284669,
+      "median_95pct_ci_ms": [
+        11.223487,
+        11.618336
+      ],
+      "samples": 20,
+      "bytes": 58842,
+      "queries": 45
+    },
+    "api/public_local": {
+      "median_ms": 8.456574,
+      "mad_ms": 0.200966,
+      "median_95pct_ci_ms": [
+        8.354531,
+        8.553557
+      ],
+      "samples": 20,
+      "bytes": 70643,
+      "queries": 31
+    },
+    "api/relationships": {
+      "median_ms": 1.51959,
+      "mad_ms": 0.055388,
+      "median_95pct_ci_ms": [
+        1.483384,
+        1.540384
+      ],
+      "samples": 20,
+      "bytes": 6852,
+      "queries": 12
+    },
+    "api/search": {
+      "median_ms": 8.595604,
+      "mad_ms": 0.269899,
+      "median_95pct_ci_ms": [
+        8.427123,
+        8.739995
+      ],
+      "samples": 20,
+      "bytes": 67962,
+      "queries": 42
+    },
+    "api/search_accounts": {
+      "median_ms": 6.103575,
+      "mad_ms": 0.22231,
+      "median_95pct_ci_ms": [
+        5.998217,
+        6.269074
+      ],
+      "samples": 20,
+      "bytes": 22606,
+      "queries": 13
+    },
+    "api/search_common": {
+      "median_ms": 93.97674,
+      "mad_ms": 2.156479,
+      "median_95pct_ci_ms": [
+        92.6476,
+        95.055462
+      ],
+      "samples": 20,
+      "bytes": 50748,
+      "queries": 30
+    },
+    "api/search_tags": {
+      "median_ms": 3.712369,
+      "mad_ms": 0.155075,
+      "median_95pct_ci_ms": [
+        3.634971,
+        3.82848
+      ],
+      "samples": 20,
+      "bytes": 9466,
+      "queries": 7
+    },
+    "api/status_show": {
+      "median_ms": 3.381233,
+      "mad_ms": 0.137377,
+      "median_95pct_ci_ms": [
+        3.306627,
+        3.446805
+      ],
+      "samples": 20,
+      "bytes": 3721,
+      "queries": 33
+    },
+    "api/tag_timeline": {
+      "median_ms": 7.67943,
+      "mad_ms": 0.441992,
+      "median_95pct_ci_ms": [
+        7.476262,
+        8.381286
+      ],
+      "samples": 20,
+      "bytes": 57512,
+      "queries": 33
+    },
+    "api/trends_tags": {
+      "median_ms": 0.801966,
+      "mad_ms": 0.037651,
+      "median_95pct_ci_ms": [
+        0.781872,
+        0.818118
+      ],
+      "samples": 20,
+      "bytes": 4721,
+      "queries": 4
+    },
+    "api/verify_credentials": {
+      "median_ms": 1.704705,
+      "mad_ms": 0.057942,
+      "median_95pct_ci_ms": [
+        1.679546,
+        1.734896
+      ],
+      "samples": 20,
+      "bytes": 1296,
+      "queries": 11
+    },
+    "db/by_account_published": {
+      "median_ms": 1.082623,
+      "mad_ms": 0.049436,
+      "median_95pct_ci_ms": [
+        1.070081,
+        1.089922
+      ],
+      "samples": 100
+    },
+    "db/by_account_received": {
+      "median_ms": 1.063884,
+      "mad_ms": 0.058679,
+      "median_95pct_ci_ms": [
+        1.049166,
+        1.079965
+      ],
+      "samples": 100
+    },
+    "db/lemmy_aliases_20_warm": {
+      "median_ms": 0.100067,
+      "mad_ms": 0.007903,
+      "median_95pct_ci_ms": [
+        0.099008,
+        0.102184
+      ],
+      "samples": 100
+    },
+    "db/lemmy_inbox_read_states_20": {
+      "median_ms": 0.151211,
+      "mad_ms": 0.010925,
+      "median_95pct_ci_ms": [
+        0.148874,
+        0.153959
+      ],
+      "samples": 100
+    },
+    "db/lemmy_media_list_20": {
+      "median_ms": 0.109847,
+      "mad_ms": 0.009905,
+      "median_95pct_ci_ms": [
+        0.10808,
+        0.111697
+      ],
+      "samples": 100
+    },
+    "db/lemmy_unread_counts": {
+      "median_ms": 0.270428,
+      "mad_ms": 0.019459,
+      "median_95pct_ci_ms": [
+        0.266415,
+        0.272409
+      ],
+      "samples": 100
+    },
+    "db/post_reads_20_warm": {
+      "median_ms": 0.096681,
+      "mad_ms": 0.006328,
+      "median_95pct_ci_ms": [
+        0.095538,
+        0.097635
+      ],
+      "samples": 100
+    },
+    "db/seen_bell_custom": {
+      "median_ms": 0.892779,
+      "mad_ms": 0.048189,
+      "median_95pct_ci_ms": [
+        0.884301,
+        0.901425
+      ],
+      "samples": 100
+    },
+    "db/seen_bell_generic": {
+      "median_ms": 0.08228,
+      "mad_ms": 0.005471,
+      "median_95pct_ci_ms": [
+        0.081102,
+        0.083575
+      ],
+      "samples": 100
+    },
+    "db_jobs/delivery_drain": {
+      "median_ms": 4.537148,
+      "mad_ms": 0.210678,
+      "median_95pct_ci_ms": [
+        4.370301,
+        4.730566
+      ],
+      "samples": 10
+    },
+    "db_jobs/link_crawl_drain": {
+      "median_ms": 3.441008,
+      "mad_ms": 0.088988,
+      "median_95pct_ci_ms": [
+        3.402331,
+        3.717587
+      ],
+      "samples": 10
+    },
+    "db_jobs/purge_account": {
+      "median_ms": 4.347814,
+      "mad_ms": 0.135284,
+      "median_95pct_ci_ms": [
+        4.248961,
+        4.449759
+      ],
+      "samples": 10
+    },
+    "db_jobs/statuses_cleanup_sweep": {
+      "median_ms": 124.245561,
+      "mad_ms": 5.764223,
+      "median_95pct_ci_ms": [
+        122.112634,
+        129.103024
+      ],
+      "samples": 10
+    },
+    "db_jobs/trends_refresh_tags": {
+      "median_ms": 29.288048,
+      "mad_ms": 0.505426,
+      "median_95pct_ci_ms": [
+        28.995901,
+        30.146786
+      ],
+      "samples": 10
+    },
+    "micro/proof_roundtrip": {
+      "median_ms": 0.079966,
+      "mad_ms": 0.003728,
+      "median_95pct_ci_ms": [
+        0.079497,
+        0.080656
+      ],
+      "samples": 100
+    },
+    "micro/render_statuses_20": {
+      "median_ms": 4.962938,
+      "mad_ms": 0.409899,
+      "median_95pct_ci_ms": [
+        4.879988,
+        5.056514
+      ],
+      "samples": 100
+    },
+    "micro/sign_post": {
+      "median_ms": 1.633215,
+      "mad_ms": 0.041959,
+      "median_95pct_ci_ms": [
+        1.620251,
+        1.644254
+      ],
+      "samples": 100
+    },
+    "stream/route_status_1": {
+      "median_ms": 4.907476,
+      "mad_ms": 0.122575,
+      "median_95pct_ci_ms": [
+        4.822023,
+        4.994965
+      ],
+      "samples": 10
+    },
+    "stream/route_status_50": {
+      "median_ms": 11.353334,
+      "mad_ms": 0.385539,
+      "median_95pct_ci_ms": [
+        11.194116,
+        12.605104
+      ],
+      "samples": 10
+    },
+    "web/discovery_servers": {
+      "median_ms": 3.524595,
+      "mad_ms": 0.144719,
+      "median_95pct_ci_ms": [
+        3.449759,
+        3.61488
+      ],
+      "samples": 20,
+      "bytes": 35334,
+      "queries": 16
+    },
+    "web/web_explore": {
+      "median_ms": 10.589077,
+      "mad_ms": 0.36739,
+      "median_95pct_ci_ms": [
+        10.324479,
+        10.646375
+      ],
+      "samples": 20,
+      "bytes": 211504,
+      "queries": 42
+    },
+    "web/web_home": {
+      "median_ms": 16.142489,
+      "mad_ms": 0.406846,
+      "median_95pct_ci_ms": [
+        15.921641,
+        16.406446
+      ],
+      "samples": 20,
+      "bytes": 208986,
+      "queries": 45
+    },
+    "web/web_list": {
+      "median_ms": 23.49862,
+      "mad_ms": 0.882806,
+      "median_95pct_ci_ms": [
+        23.127149,
+        24.386464
+      ],
+      "samples": 20,
+      "bytes": 215965,
+      "queries": 44
+    },
+    "web/web_notifications": {
+      "median_ms": 21.891706,
+      "mad_ms": 0.540241,
+      "median_95pct_ci_ms": [
+        21.681112,
+        22.384849
+      ],
+      "samples": 20,
+      "bytes": 323029,
+      "queries": 52
+    },
+    "web/web_profile": {
+      "median_ms": 18.436757,
+      "mad_ms": 0.69242,
+      "median_95pct_ci_ms": [
+        17.763543,
+        18.577696
+      ],
+      "samples": 20,
+      "bytes": 241393,
+      "queries": 84
+    },
+    "web/web_thread": {
+      "median_ms": 17.738386,
+      "mad_ms": 0.913019,
+      "median_95pct_ci_ms": [
+        17.446131,
+        18.615454
+      ],
+      "samples": 20,
+      "bytes": 457735,
+      "queries": 54
+    },
+    "web/web_thread_anon": {
+      "median_ms": 9.756823,
+      "mad_ms": 0.487875,
+      "median_95pct_ci_ms": [
+        9.59627,
+        10.137656
+      ],
+      "samples": 20,
+      "bytes": 192813,
+      "queries": 33
+    },
+    "write/inbox_announce": {
+      "median_ms": 3.735433,
+      "mad_ms": 0.284281,
+      "median_95pct_ci_ms": [
+        3.521963,
+        3.915314
+      ],
+      "samples": 10
+    },
+    "write/inbox_create_note": {
+      "median_ms": 2.530316,
+      "mad_ms": 0.063689,
+      "median_95pct_ci_ms": [
+        2.495201,
+        2.876923
+      ],
+      "samples": 10
+    },
+    "write/inbox_create_reply": {
+      "median_ms": 3.048801,
+      "mad_ms": 0.143537,
+      "median_95pct_ci_ms": [
+        2.94767,
+        3.168574
+      ],
+      "samples": 10
+    },
+    "write/inbox_create_rich": {
+      "median_ms": 9.657814,
+      "mad_ms": 0.262623,
+      "median_95pct_ci_ms": [
+        9.435664,
+        9.927033
+      ],
+      "samples": 10
+    },
+    "write/inbox_delete_note": {
+      "median_ms": 3.058188,
+      "mad_ms": 0.107742,
+      "median_95pct_ci_ms": [
+        2.973606,
+        3.147398
+      ],
+      "samples": 10
+    },
+    "write/inbox_like": {
+      "median_ms": 3.66957,
+      "mad_ms": 0.184286,
+      "median_95pct_ci_ms": [
+        3.534252,
+        3.802477
+      ],
+      "samples": 10
+    },
+    "write/inbox_update_note": {
+      "median_ms": 5.237113,
+      "mad_ms": 0.157633,
+      "median_95pct_ci_ms": [
+        5.160927,
+        5.471001
+      ],
+      "samples": 10
+    },
+    "write/post_boost": {
+      "median_ms": 42.74698,
+      "mad_ms": 0.750107,
+      "median_95pct_ci_ms": [
+        41.452179,
+        43.073492
+      ],
+      "samples": 10
+    },
+    "write/post_delete": {
+      "median_ms": 42.640886,
+      "mad_ms": 1.0122,
+      "median_95pct_ci_ms": [
+        42.151393,
+        43.802069
+      ],
+      "samples": 10
+    },
+    "write/post_edit": {
+      "median_ms": 78.480852,
+      "mad_ms": 3.894301,
+      "median_95pct_ci_ms": [
+        75.936552,
+        84.155815
+      ],
+      "samples": 10
+    },
+    "write/post_favourite": {
+      "median_ms": 4.473067,
+      "mad_ms": 0.680514,
+      "median_95pct_ci_ms": [
+        3.951489,
+        4.978652
+      ],
+      "samples": 10
+    },
+    "write/post_reply": {
+      "median_ms": 87.870093,
+      "mad_ms": 6.342836,
+      "median_95pct_ci_ms": [
+        80.276822,
+        90.948855
+      ],
+      "samples": 10
+    },
+    "write/post_status": {
+      "median_ms": 89.602613,
+      "mad_ms": 4.059985,
+      "median_95pct_ci_ms": [
+        86.632338,
+        94.926034
+      ],
+      "samples": 10
+    }
+  },
+  "regular_grade": {
+    "passed": false,
+    "failed_cases": [
+      {
+        "case": "write/post_favourite",
+        "reasons": [
+          "MAD/median 15% over 15% \u2014 the median is not describing one population"
+        ]
+      }
+    ]
+  },
+  "strict_grade": {
+    "passed": false,
+    "additional_warning_cases": [
+      {
+        "case": "api/notifications",
+        "reasons": [
+          "TIGHT: 24% headroom"
+        ]
+      },
+      {
+        "case": "db_jobs/purge_account",
+        "reasons": [
+          "TIGHT: 25% headroom"
+        ]
+      },
+      {
+        "case": "write/inbox_create_rich",
+        "reasons": [
+          "TIGHT: 11% headroom"
+        ]
+      },
+      {
+        "case": "write/inbox_delete_note",
+        "reasons": [
+          "TIGHT: 12% headroom"
+        ]
+      }
+    ]
+  },
+  "separate_favourite_repeat": {
+    "run_id": "run-lYJyVN",
+    "criterion_arguments": [
+      "write/post_favourite",
+      "--noplot",
+      "--bench"
+    ],
+    "strict_filtered_grade": "passed",
+    "samples": 10,
+    "median_ms": 3.880804,
+    "mad_ms": 0.121149,
+    "mad_percent": 3.122,
+    "median_95pct_ci_ms": [
+      3.788433,
+      3.951861
+    ]
+  }
+}

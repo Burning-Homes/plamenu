@@ -187,3 +187,35 @@ executions fell from 2,500.85 to 0.80 ms; the generic plan stayed fast (0.10
 to 0.08 ms). These are direct database timings on a fully read inbox, not a
 claim about typical web requests. All five final calibration cases passed the
 strict filtered grader.
+
+## Full run and verification
+
+The [complete 76-case result](../bench/investigations/2026-11-10-full-hot-paths.json)
+is diagnostic rather than release-qualifying. All medians were inside their
+latency caps, all 44 routed reads met their SQL and response-size budgets, and
+the mutation invariants passed. The favourite-write median went from 4.76 ms
+on the preceding full run to 4.47 ms; its median absolute deviation was 0.68 ms
+(15.21% of the median, above the 15% limit). The strict grader also reported
+less than 25% latency headroom for ordinary API notifications (24.0%), account
+purge (24.9%), rich inbox Create (11.4%) and inbox Delete (12.4%). The existing
+limits for those cases are unchanged.
+
+The [eight-worker contention run](../bench/results/contention-2475e6d9ad6c-20261109T205140Z.json)
+passed all three scenarios: fan-out at 1.43× serial median, mixed reads/writes
+at 1.30×, and sign-ins at 2.24×, all below the 2.96× ceiling. All 128 posts
+reached exactly 1,850 inboxes each (236,800 queued deliveries).
+
+Verification included SQLx integration suites for the affected API and web
+routes, nonempty and hidden media fields, notification policy and overrides,
+thread visibility and tombstones, and the Music folder worker with its real
+encoder launcher. The Chromium directory journey also passed on desktop,
+mobile, 320 px and with JavaScript disabled, including keyboard navigation,
+pagination and retry. All 44 benchmark-grader tests passed. A final replay on
+the original application with the same notification read marker produced the
+same directory HTML as the final code, apart from the ephemeral CSRF token.
+
+An isolated repeat of `write/post_favourite` passed strict filtered grading:
+3.88 ms median and 3.12% dispersion. It is included in the full-run
+diagnostic as a separate measurement; it does not convert the full run into a
+pass. Clippy passed the touched targets in the audit checkout and the complete
+workspace on local `main` with its existing uncommitted work.
