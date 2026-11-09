@@ -1,0 +1,341 @@
+{
+  "machine": "Intel Core i7-11700F, PostgreSQL 18.4, Cargo iteration profile",
+  "method": "Criterion median and bootstrap 95% confidence interval in milliseconds. Routed reads also record SQL statements and response bytes. Before and after pairs use the same persistent seed. Source revisions are recorded per measurement.",
+  "cases": {
+    "api/lemmy_comments": {
+      "before": {
+        "revision": "1c13c601018e66f3d5351dd603d2a48b52834e15",
+        "seed": "6",
+        "dirty": false,
+        "median_ms": 277.0466,
+        "ci_ms": [
+          274.2754,
+          281.1346
+        ],
+        "samples": 20,
+        "bytes": 35988,
+        "queries": 1077
+      },
+      "after": {
+        "revision": "821d77221b59f95723d99ac720beb55829ba678d",
+        "seed": "6",
+        "dirty": false,
+        "median_ms": 5.0316,
+        "ci_ms": [
+          4.9453,
+          5.2187
+        ],
+        "samples": 20,
+        "bytes": 36490,
+        "queries": 13
+      }
+    },
+    "api/lemmy_communities": {
+      "before": {
+        "revision": "1c13c601018e66f3d5351dd603d2a48b52834e15",
+        "seed": "6",
+        "dirty": false,
+        "median_ms": 28.4963,
+        "ci_ms": [
+          28.0243,
+          29.6445
+        ],
+        "samples": 20,
+        "bytes": 14144,
+        "queries": 106
+      },
+      "after": {
+        "revision": "821d77221b59f95723d99ac720beb55829ba678d",
+        "seed": "6",
+        "dirty": false,
+        "median_ms": 5.8886,
+        "ci_ms": [
+          5.8631,
+          5.9622
+        ],
+        "samples": 20,
+        "bytes": 14184,
+        "queries": 7
+      }
+    },
+    "api/lemmy_private_messages": {
+      "before": {
+        "revision": "1cb6d0acf2df36b92380fc5fbc4c70b6037f7dbb",
+        "seed": "6",
+        "dirty": false,
+        "median_ms": 20.9853,
+        "ci_ms": [
+          20.3621,
+          21.6637
+        ],
+        "samples": 20,
+        "bytes": 21638,
+        "queries": 166
+      },
+      "after": {
+        "revision": "821d77221b59f95723d99ac720beb55829ba678d",
+        "seed": "6",
+        "dirty": false,
+        "median_ms": 1.9022,
+        "ci_ms": [
+          1.8546,
+          1.9261
+        ],
+        "samples": 20,
+        "bytes": 21638,
+        "queries": 7
+      }
+    },
+    "web/discovery_people": {
+      "before": {
+        "revision": "1c13c601018e66f3d5351dd603d2a48b52834e15",
+        "seed": "6",
+        "dirty": false,
+        "median_ms": 85.3275,
+        "ci_ms": [
+          84.0341,
+          87.7273
+        ],
+        "samples": 20,
+        "bytes": 61400,
+        "queries": 799
+      },
+      "after": {
+        "revision": "821d77221b59f95723d99ac720beb55829ba678d",
+        "seed": "6",
+        "dirty": false,
+        "median_ms": 6.5643,
+        "ci_ms": [
+          6.4644,
+          6.7922
+        ],
+        "samples": 20,
+        "bytes": 61209,
+        "queries": 33
+      }
+    },
+    "api/notifications": {
+      "before": {
+        "revision": "1c13c601018e66f3d5351dd603d2a48b52834e15",
+        "seed": "6",
+        "dirty": false,
+        "median_ms": 18.9353,
+        "ci_ms": [
+          18.4961,
+          19.3556
+        ],
+        "samples": 20,
+        "bytes": 140507,
+        "queries": 41
+      },
+      "after": {
+        "revision": "821d77221b59f95723d99ac720beb55829ba678d",
+        "seed": "6",
+        "dirty": false,
+        "median_ms": 16.9707,
+        "ci_ms": [
+          16.9203,
+          17.4152
+        ],
+        "samples": 20,
+        "bytes": 140507,
+        "queries": 33
+      }
+    },
+    "api/subsonic_playlists": {
+      "before": {
+        "revision": "57463c8277c9bdc3aca61416a75af6ddc1c83e41",
+        "seed": "7",
+        "dirty": false,
+        "median_ms": 68.0025,
+        "ci_ms": [
+          67.317,
+          70.6209
+        ],
+        "samples": 20,
+        "bytes": 4472,
+        "queries": 410
+      },
+      "after": {
+        "revision": "d0125b60a5410f9a67f05b3d6bc0b172ad75d64a",
+        "seed": "7",
+        "dirty": false,
+        "median_ms": 1.8453,
+        "ci_ms": [
+          1.8266,
+          1.9236
+        ],
+        "samples": 20,
+        "bytes": 4472,
+        "queries": 13
+      }
+    },
+    "api/notification_reports": {
+      "before": {
+        "revision": "57463c8277c9bdc3aca61416a75af6ddc1c83e41",
+        "seed": "7",
+        "dirty": false,
+        "median_ms": 114.1283,
+        "ci_ms": [
+          111.5714,
+          117.0807
+        ],
+        "samples": 20,
+        "bytes": 109037,
+        "queries": 695
+      },
+      "after": {
+        "revision": "d0125b60a5410f9a67f05b3d6bc0b172ad75d64a",
+        "seed": "7",
+        "dirty": false,
+        "median_ms": 16.5461,
+        "ci_ms": [
+          15.3992,
+          18.8793
+        ],
+        "samples": 20,
+        "bytes": 109037,
+        "queries": 46
+      }
+    },
+    "api/notifications_grouped": {
+      "before": {
+        "revision": "57463c8277c9bdc3aca61416a75af6ddc1c83e41",
+        "seed": "7",
+        "dirty": false,
+        "median_ms": 31.7406,
+        "ci_ms": [
+          31.5415,
+          32.2319
+        ],
+        "samples": 20,
+        "bytes": 285065,
+        "queries": 42
+      },
+      "after": {
+        "revision": "d0125b60a5410f9a67f05b3d6bc0b172ad75d64a",
+        "seed": "7",
+        "dirty": false,
+        "median_ms": 30.168,
+        "ci_ms": [
+          29.8276,
+          30.7686
+        ],
+        "samples": 20,
+        "bytes": 285065,
+        "queries": 34
+      }
+    },
+    "write/inbox_create_gallery": {
+      "before": {
+        "revision": "765794818f28a055b82edca322ae33a3eb3365b5",
+        "seed": "6",
+        "dirty": false,
+        "median_ms": 24.0022,
+        "ci_ms": [
+          23.5624,
+          24.2577
+        ],
+        "samples": 10
+      },
+      "after": {
+        "revision": "821d77221b59f95723d99ac720beb55829ba678d",
+        "seed": "6",
+        "dirty": false,
+        "median_ms": 4.3986,
+        "ci_ms": [
+          4.3356,
+          4.4421
+        ],
+        "samples": 10
+      }
+    },
+    "write/inbox_create_rich": {
+      "before": {
+        "revision": "765794818f28a055b82edca322ae33a3eb3365b5",
+        "seed": "6",
+        "dirty": false,
+        "median_ms": 11.1206,
+        "ci_ms": [
+          10.223,
+          14.7109
+        ],
+        "samples": 10
+      },
+      "after": {
+        "revision": "821d77221b59f95723d99ac720beb55829ba678d",
+        "seed": "6",
+        "dirty": false,
+        "median_ms": 7.891,
+        "ci_ms": [
+          7.7169,
+          8.0033
+        ],
+        "samples": 10
+      }
+    },
+    "write/inbox_delete_note": {
+      "before": {
+        "revision": "765794818f28a055b82edca322ae33a3eb3365b5",
+        "seed": "6",
+        "dirty": false,
+        "median_ms": 3.0304,
+        "ci_ms": [
+          2.9636,
+          3.2063
+        ],
+        "samples": 10
+      },
+      "after": {
+        "revision": "821d77221b59f95723d99ac720beb55829ba678d",
+        "seed": "6",
+        "dirty": false,
+        "median_ms": 2.8113,
+        "ci_ms": [
+          2.684,
+          2.8697
+        ],
+        "samples": 10
+      }
+    },
+    "db_jobs/purge_account": {
+      "before": {
+        "revision": "765794818f28a055b82edca322ae33a3eb3365b5",
+        "seed": "6",
+        "dirty": false,
+        "median_ms": 4.8341,
+        "ci_ms": [
+          4.5632,
+          5.1369
+        ],
+        "samples": 10
+      },
+      "after": {
+        "revision": "821d77221b59f95723d99ac720beb55829ba678d",
+        "seed": "6",
+        "dirty": false,
+        "median_ms": 4.2314,
+        "ci_ms": [
+          4.2151,
+          4.2888
+        ],
+        "samples": 10
+      }
+    }
+  },
+  "response_checks": {
+    "api/lemmy_comments": "All fields matched after mapping the per-run compatibility IDs and comment paths to the underlying ActivityPub identities.",
+    "api/lemmy_private_messages": "All fields matched after compatibility ID normalization.",
+    "api/lemmy_communities": "Rolling active-user windows can change between runs. The original and optimized aggregates matched for all 20 groups on one snapshot.",
+    "web/discovery_people": "The main document contents matched after normalizing the session CSRF, journey, receipt and rotation tokens.",
+    "api/notifications": "Raw responses identical on seed 7.",
+    "api/notifications_grouped": "Raw responses identical on seed 7.",
+    "api/notification_reports": "Raw responses identical.",
+    "api/subsonic_playlists": "Raw responses identical.",
+    "write/inbox_create_gallery": "For each accepted Create exactly 20 attachments and 20 processing jobs survived, including the repeated URL in the request."
+  },
+  "notes": [
+    "The seed 7 control used the earlier application with the discovery and storage migrations needed to open the shared local database. Focused control measurements are diagnostic.",
+    "The seed 6 write comparisons predate the combined remote-delete routing capture and the additional account erasure indexes. The release record measures the complete implementation."
+  ]
+}

@@ -275,3 +275,35 @@ with the sampled row counts and an absent owner, PostgreSQL touched 390, 13 and
 10 local buffers respectively. The account indexes reduced those counts to
 one, two and two. The discovery index covers only linked entries. The probes
 used generic plans and included both local hits and reads.
+
+### Measured effects
+
+The table uses Criterion medians. Each read pair used the same seeded database.
+The gallery timings include signature verification and the committed inbox
+write. The release record below measures the final source across all workloads.
+
+| Request | SQL before → after | Median before → after |
+| --- | ---: | ---: |
+| 20 Lemmy comments | 1,077 → 13 | 277.05 → 5.03 ms |
+| 20 Lemmy communities | 106 → 7 | 28.50 → 5.89 ms |
+| 20 Lemmy private messages | 166 → 7 | 20.99 → 1.90 ms |
+| 20 eligible directory profiles | 799 → 33 | 85.33 → 6.56 ms |
+| 20 staff report notifications | 695 → 46 | 114.13 → 16.55 ms |
+| 20 Subsonic playlists | 410 → 13 | 68.00 → 1.85 ms |
+| Ordinary notifications | 41 → 33 | 18.94 → 16.97 ms |
+| Grouped notifications | 42 → 34 | 31.74 → 30.17 ms |
+| Signed 20-image gallery | — | 24.00 → 4.40 ms |
+
+The ordinary, grouped and staff-report notification bodies and the playlist
+index matched byte for byte on seed 7. Lemmy comments and private messages
+matched after resolving the per-run compatibility IDs to ActivityPub objects.
+The community response includes rolling active-user counts. The two aggregate
+implementations agreed for all 20 communities in a single database snapshot.
+The directory's main content matched after normalizing its per-request tokens.
+The [paired measurements](../bench/investigations/2026-11-10-wide.json) retain
+source revisions, sample counts, bootstrap intervals and response sizes.
+
+Incoming Delete also captures tag streams, local direct-message recipients,
+conversation membership and public group retraction destinations in one indexed
+query before the status cascade. It still gates that lookup on the verified
+author and publishes the event after the deletion succeeds.
