@@ -361,5 +361,30 @@
       "boosts": 1,
       "attachments": 6
     }
+  },
+  "known_tag_attachment": {
+    "method": "Six warmed alternating EXPLAIN (ANALYZE, BUFFERS, WAL) executions per query, each rolled back to a savepoint. Three existing tags, one untagged status, same database transaction.",
+    "old": {
+      "wal_records": 30.0,
+      "wal_bytes": 2057.0,
+      "shared_buffer_hits": 97.0,
+      "execution_ms": 0.262
+    },
+    "new": {
+      "wal_records": 19.0,
+      "wal_bytes": 1276.0,
+      "shared_buffer_hits": 65.0,
+      "execution_ms": 0.2905
+    }
+  },
+  "first_seed_8_full_attempt": {
+    "revision": "43205877dea5ed7e5ce5622d8b896d05b1aa51ba",
+    "seed": "8",
+    "cases": 83,
+    "routed_reads": 50,
+    "strict_headroom_misses": {
+      "write/inbox_create_rich": 8.5567,
+      "write/inbox_like": 4.0445
+    }
   }
 }

@@ -330,3 +330,18 @@ rounded up to 0.1 ms. The favourite case uses a longer sampling window after
 the ten-sample full pilot produced 16% median absolute deviation. The shortest
 linear sample covered only six requests, and the largest covered 60. The new
 schedule retains a distinct, successfully favourited status for every request.
+
+On the first clean seed 8 run, strict grading flagged rich Create at 8.56 ms
+and Like at 4.04 ms. Both fell inside their latency ceilings. Neither had the
+required 25% headroom. Their shared notification policy now reads explicit
+permissions, sender age and bot status, stored policies, and both directions
+of the follow relationship in one statement. A configured private-mention
+rule still checks the stored ancestry when it can change the result.
+
+A new conversation root and its membership are now established atomically in
+one statement. Concurrent deliveries return the winning conversation ID. For
+hashtags, existing rows can be shared by concurrent ingests without rewriting
+their names. A three-tag attachment probe cut PostgreSQL WAL records from 30
+to 19, WAL bytes from 2,057 to 1,276 and shared buffer hits from 97 to 65.
+The isolated statement took 0.26 ms before and 0.29 ms after. The resource
+reduction came from avoiding row versions and index maintenance on known tags.
