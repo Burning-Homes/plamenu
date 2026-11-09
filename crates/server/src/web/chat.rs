@@ -141,6 +141,8 @@ pub fn router() -> Router<AppState> {
         .route("/chat/api/session/{uuid}", get(current_session))
         .route("/chat/api/guest", post(guest))
         .route("/chat/api/tickets", post(ticket))
+        .route("/chat/api/rooms/{uuid}/tickets", post(ticket))
+        .route("/chat/api/rooms/{uuid}/logout", post(oauth::logout))
         .route("/chat/socket/{ticket}", get(socket))
         .route("/chat/api/handoff/issue", post(handoff::issue))
         .route("/chat/api/handoff/redeem", post(handoff::redeem))
@@ -298,7 +300,7 @@ async fn current_session(
     let mut identity = if let Some(user) = user {
         Some(local_identity(&state, &user)?)
     } else {
-        oauth::identity(&state, &headers).await?
+        oauth::identity(&state, &headers, None).await?
     };
     if let Some(identity) = &mut identity {
         commands::authorize(&state, &room, identity).await?;
@@ -342,28 +344,45 @@ async fn configure(
 
 async fn ticket(
     State(state): State<AppState>,
+    scope: Option<Path<String>>,
     MaybeWebUser(user): MaybeWebUser,
     headers: HeaderMap,
     Json(body): Json<Value>,
 ) -> Result<impl IntoResponse, ApiError> {
     same_origin(&state, &headers)?;
-    let room = room(&state, body["videoUuid"].as_str().unwrap_or("")).await?;
+    let uuid = body["videoUuid"].as_str().ok_or(ApiError::NotFound)?;
+    if scope.as_ref().is_some_and(|Path(path)| path != uuid) {
+        return Err(ApiError::NotFound);
+    }
+    let room = room(&state, uuid).await?;
+    let mut response_headers = HeaderMap::new();
     let mut identity = if body["viewerOnly"] == true {
         Identity::new("viewer", &generate_secret(), "Viewer")
     } else if let Some(user) = user {
         local_identity(&state, &user)?
     } else if body["handoff"].is_object() && !body["frameSession"].is_string() {
         handoff::verify(&state, &room, &body["handoff"]).await?
-    } else if let Some(identity) =
-        oauth::identity_with_frame(&state, &headers, &room.uuid, body["frameSession"].as_str())
-            .await?
-    {
-        identity
-    } else if let Some(token) = body["guestToken"].as_str() {
-        guest_identity(&state, token, body["guestName"].as_str().unwrap_or(""))
-            .ok_or(ApiError::Unauthorized("Guest session expired".into()))?
     } else {
-        Identity::new("viewer", &generate_secret(), "Viewer")
+        let proof = oauth::frame_login(&state, uuid, body["frameSession"].as_str()).await;
+        let cookie = scope
+            .as_ref()
+            .and_then(|_| oauth::room_login(&state, &headers, uuid));
+        if let Some(identity) =
+            oauth::identity(&state, &headers, proof.as_deref().or(cookie.as_deref())).await?
+        {
+            if scope.is_some()
+                && let Some(hash) = proof.as_deref()
+                && cookie.as_deref() != Some(hash)
+            {
+                oauth::remember_room(&state, &mut response_headers, uuid, hash);
+            }
+            identity
+        } else if let Some(token) = body["guestToken"].as_str() {
+            guest_identity(&state, token, body["guestName"].as_str().unwrap_or(""))
+                .ok_or(ApiError::Unauthorized("Guest session expired".into()))?
+        } else {
+            Identity::new("viewer", &generate_secret(), "Viewer")
+        }
     };
     commands::authorize(&state, &room, &mut identity).await?;
     let key = generate_secret();
@@ -382,6 +401,7 @@ async fn ticket(
     );
     Ok((
         StatusCode::CREATED,
+        response_headers,
         Json(json!({"websocketPath":format!("/chat/socket/{key}")})),
     ))
 }

@@ -4,8 +4,8 @@ use super::{
     ApiError, AppState, Identity, clean_name, generate_secret, hash_secret, room, same_origin,
 };
 use axum::{
-    extract::{Query, State},
-    http::{HeaderMap, header},
+    extract::{Path, Query, State},
+    http::{HeaderMap, HeaderValue, header},
     response::{IntoResponse, Redirect, Response},
 };
 use maud::html;
@@ -315,31 +315,64 @@ async fn issue_frame_session(state: &AppState, room: String, session: &str) -> O
     }
 }
 
+pub(super) async fn frame_login(
+    state: &AppState,
+    room: &str,
+    token: Option<&str>,
+) -> Option<String> {
+    let value = token.filter(|v| v.len() == 43)?;
+    let frames = state.chat.logins.frames.lock().await;
+    frames
+        .get(&hash_secret(value))
+        .filter(|f| f.room == room && f.started.elapsed() < Duration::from_secs(7200))
+        .map(|f| f.session_hash.clone())
+}
+
+// The OAuth popup's first-party cookie cannot authenticate a third-party frame.
+// Seal only the database login reference, bound to this room; the database still
+// enforces the original 30-day expiry and revocation on every connection.
+const ROOM_COOKIE: &str = "__Secure-chat_room";
+fn room_box(state: &AppState) -> Option<crate::crypto::SecretBox> {
+    state
+        .config
+        .encryption_secret
+        .as_ref()
+        .map(|key| crate::crypto::SecretBox::new(key.expose(), b"plamenu:chat-room-cookie:v1"))
+}
+
+pub(super) fn room_login(state: &AppState, headers: &HeaderMap, room: &str) -> Option<String> {
+    let value = super::super::session::cookie_value(headers, ROOM_COOKIE)?;
+    String::from_utf8(room_box(state)?.decrypt_with_aad(value, room.as_bytes())?).ok()
+}
+
+fn set_room_cookie(headers: &mut HeaderMap, room: &str, value: &str, max_age: u32) {
+    // The path is room-specific so signing into a second stream does not replace the first.
+    if room.is_empty() || !room.bytes().all(|c| c.is_ascii_alphanumeric() || c == b'-') {
+        return;
+    }
+    let cookie = format!(
+        "{ROOM_COOKIE}={value}; Path=/chat/api/rooms/{room}/; Secure; HttpOnly; SameSite=None; Partitioned; Max-Age={max_age}"
+    );
+    headers.append(
+        header::SET_COOKIE,
+        HeaderValue::from_str(&cookie).expect("ASCII room cookie"),
+    );
+}
+
+pub(super) fn remember_room(state: &AppState, headers: &mut HeaderMap, room: &str, hash: &str) {
+    if let Some(cipher) = room_box(state) {
+        let value = cipher.encrypt_with_aad(hash.as_bytes(), room.as_bytes());
+        set_room_cookie(headers, room, &value, 30 * 24 * 3600);
+    }
+}
+
 pub(super) async fn identity(
     state: &AppState,
     headers: &HeaderMap,
+    frame_hash: Option<&str>,
 ) -> Result<Option<Identity>, ApiError> {
-    identity_with_frame(state, headers, "", None).await
-}
-
-pub(super) async fn identity_with_frame(
-    state: &AppState,
-    headers: &HeaderMap,
-    room: &str,
-    token: Option<&str>,
-) -> Result<Option<Identity>, ApiError> {
-    let hash = if let Some(value) = token.filter(|v| v.len() == 43) {
-        let frames = state.chat.logins.frames.lock().await;
-        frames
-            .get(&hash_secret(value))
-            .filter(|f| f.room == room && f.started.elapsed() < Duration::from_secs(7200))
-            .map(|f| f.session_hash.clone())
-    } else {
-        None
-    };
-    let Some(hash) = hash
-        .or_else(|| super::super::session::cookie_value(headers, "chat_session").map(hash_secret))
-    else {
+    let cookie_hash = super::super::session::cookie_value(headers, "chat_session").map(hash_secret);
+    let Some(hash) = frame_hash.or(cookie_hash.as_deref()) else {
         return Ok(None);
     };
     let data=sqlx::query!("SELECT l.subject_key,l.display_name,l.actor_url,l.avatar_url,live_chat_profile(p) AS profile FROM live_chat_logins l LEFT JOIN live_chat_profiles p USING(subject_key) WHERE token_hash=$1 AND expires_at>now()",hash).fetch_optional(&state.pool).await?;
@@ -355,6 +388,7 @@ pub(super) async fn identity_with_frame(
 }
 pub async fn logout(
     State(state): State<AppState>,
+    scope: Option<Path<String>>,
     headers: HeaderMap,
 ) -> Result<Response, ApiError> {
     same_origin(&state, &headers)?;
@@ -371,20 +405,24 @@ pub async fn logout(
             .await
             .remove(&hash_secret(token));
     }
-    if let Some(cookie) = super::super::session::cookie_value(&headers, "chat_session") {
-        sqlx::query!(
-            "DELETE FROM live_chat_logins WHERE token_hash=$1",
-            hash_secret(cookie)
-        )
-        .execute(&state.pool)
-        .await?;
+    let mut response = axum::http::StatusCode::NO_CONTENT.into_response();
+    let mut embedded = None;
+    if let Some(Path(room)) = scope {
+        embedded = room_login(&state, &headers, &room);
+        set_room_cookie(response.headers_mut(), &room, "", 0);
     }
-    Ok((
-        [(
-            header::SET_COOKIE,
+    let first_party =
+        super::super::session::cookie_value(&headers, "chat_session").map(hash_secret);
+    for hash in [embedded, first_party].into_iter().flatten() {
+        sqlx::query!("DELETE FROM live_chat_logins WHERE token_hash=$1", hash)
+            .execute(&state.pool)
+            .await?;
+    }
+    response.headers_mut().append(
+        header::SET_COOKIE,
+        HeaderValue::from_static(
             "chat_session=; Path=/chat; Secure; HttpOnly; SameSite=Lax; Max-Age=0",
-        )],
-        axum::http::StatusCode::NO_CONTENT,
-    )
-        .into_response())
+        ),
+    );
+    Ok(response)
 }

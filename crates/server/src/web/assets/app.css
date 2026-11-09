@@ -10159,7 +10159,12 @@ audio[data-audio-controls][hidden] { display: none !important; }
 .studio-health dd { margin: .3rem 0 0; font-variant-numeric: tabular-nums; }
 
 .vod-player:has(.stream-chat) { position: relative; }
-.vod-player.vod-player--chat-overlay:has(.stream-chat[open]) { display: block; }
+/* Only theater and fullscreen replace their sidebar layout here. A windowed
+   embed keeps a separate grid row for controls in both chat modes. */
+.vod-player:is(:fullscreen,.vod-player--theater).vod-player--chat-overlay:has(.stream-chat[open]) { display: block; }
+.vod-player:has(> .stream-chat[open]) > .vod-controls:has(.vod-controls__menu[open]) {
+  z-index: 3; /* Paint the whole settings menu above the chat iframe. */
+}
 .vod-player--chat-overlay > .stream-chat[open] {
   position: absolute; inset-block: 0 auto; inset-inline-end: 0;
   inline-size: clamp(12rem,var(--chat-width,26vw),min(65%,45rem));

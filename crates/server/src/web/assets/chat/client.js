@@ -589,7 +589,7 @@ class ChatClient {
     const requestTimeout = window.setTimeout(() => abortController.abort(), CONNECTION_TIMEOUT_MS)
     let result
     try {
-      result = await this.api('/api/tickets', {
+      result = await this.api(this.roomAuthPath('tickets'), {
         method: 'POST',
         signal: abortController.signal,
         body: {
@@ -2133,7 +2133,14 @@ class ChatClient {
   }
 
   async signOut () {
-    if (this.self?.kind === 'fediverse') await this.api('/api/logout', { method: 'POST', frameSession: this.frameSession }).catch(() => {})
+    if (this.self?.kind === 'fediverse') {
+      try {
+        await this.api(this.roomAuthPath('logout'), { method: 'POST', frameSession: this.frameSession, keepalive: true })
+      } catch (error) {
+        this.showError(error.message)
+        return
+      }
+    }
     this.frameSession = undefined
     clearGuest()
     await this.replaceConnection({ viewerOnly: true })
@@ -2303,6 +2310,10 @@ class ChatClient {
     }, delay)
   }
 
+  roomAuthPath (action) {
+    return window.parent === window ? `/api/${action}` : `/api/rooms/${encodeURIComponent(this.video.uuid)}/${action}`
+  }
+
   async api (path, options = {}) {
     const headers = new Headers(this.options.peertubeHelpers.getAuthHeader() || {})
     if (options.body !== undefined) headers.set('Content-Type', 'application/json')
@@ -2312,6 +2323,7 @@ class ChatClient {
       headers,
       credentials: 'same-origin',
       signal: options.signal,
+      keepalive: options.keepalive,
       body: options.body === undefined ? undefined : JSON.stringify(options.body)
     })
     if (response.status === 204) return null
