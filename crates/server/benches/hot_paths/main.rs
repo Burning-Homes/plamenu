@@ -248,6 +248,7 @@ struct Fixture {
     writer_token: String,
     sparse_account: i64,
     thread_root: i64,
+    comment_root_alias: i32,
     single_status: i64,
     prolific_account: i64,
     /// The seeded local group for the ranked-timeline benches.
@@ -827,6 +828,9 @@ async fn setup() -> Fixture {
         writer_token: mint_token(&pool, app.id, seed.writer).await,
         sparse_account: seed.sparse,
         thread_root: seed.thread_root,
+        comment_root_alias: lemmy_id::alias_for(&pool, lemmy_id::Kind::Status, seed.comment_root)
+            .await
+            .unwrap(),
         single_status: seed.single_status,
         prolific_account: seed.prolific_account,
         group_account: seed.group_account,
@@ -1547,6 +1551,25 @@ fn api_cases(fx: &Fixture) -> Vec<ReadCase> {
     let sparse = || Auth::Bearer(fx.sparse_token.clone());
     let dense = || Auth::Bearer(fx.dense_token.clone());
     vec![
+        ReadCase::new(
+            "lemmy_comments",
+            format!(
+                "/api/v3/comment/list?post_id={}&sort=Old&limit=20",
+                fx.comment_root_alias
+            ),
+            sparse(),
+            10_000,
+        )
+        .containing("Directory response")
+        .exactly(r#""distinguished":"#, 20),
+        ReadCase::new(
+            "lemmy_communities",
+            "/api/v3/community/list?type_=Local&limit=20",
+            sparse(),
+            8_000,
+        )
+        .containing("bench_group")
+        .exactly(r#""subscribers_local":"#, 20),
         ReadCase::new("filters_v2", "/api/v2/filters", dense(), 5_000)
             .containing("dense filter 24")
             .containing("filterterm0")
@@ -2536,6 +2559,15 @@ fn web_cases(fx: &Fixture) -> Vec<ReadCase> {
     // persona's session.
     let dense_cookie = || Auth::Cookie(format!("__Host-plamenu_session={}", fx.dense_token));
     vec![
+        ReadCase::new(
+            "discovery_people",
+            "/discover?sort=discovered",
+            cookie(),
+            10_000,
+        )
+        .containing("Directory reader 32")
+        .containing("Directory reader 13")
+        .exactly("data-discovery-card=", 20),
         ReadCase::new(
             "discovery_servers",
             "/discover?sources=true",

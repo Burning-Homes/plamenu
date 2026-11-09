@@ -78,7 +78,7 @@ use time::{Duration, OffsetDateTime};
 
 /// Bump to invalidate existing `plamenu_bench` databases after changing the
 /// dataset shape below.
-pub const SEED_VERSION: &str = "5";
+pub const SEED_VERSION: &str = "6";
 
 const BENCH_DB: &str = "plamenu_bench";
 const RNG_SEED: u64 = 0x0050_6c61_6d65_6e75; // "Plamenu"
@@ -183,6 +183,7 @@ pub struct Seed {
     pub popular: i64,
     /// Root of the 100-reply thread (the context bench).
     pub thread_root: i64,
+    pub comment_root: i64,
     /// A public remote status with media, card, tag and favourites.
     pub single_status: i64,
     /// A prolific remote account (1,300 statuses) for the account-statuses bench.
@@ -470,6 +471,7 @@ async fn load(pool: PgPool) -> Seed {
         writer: marker_id(&pool, "writer").await,
         popular: marker_id(&pool, "popular").await,
         thread_root: marker_id(&pool, "thread_root").await,
+        comment_root: marker_id(&pool, "comment_root").await,
         single_status: marker_id(&pool, "single_status").await,
         prolific_account: marker_id(&pool, "prolific_account").await,
         rel_ids: marker_ids(&pool, "rel_ids").await,
@@ -600,6 +602,8 @@ pub async fn reset_run_residue(pool: &PgPool, writer: i64, popular: i64) {
         // but the direct DB fixtures first expose/mark seeded statuses on every
         // benchmark run. The seed itself contains neither relation.
         // SEED-SHAPE-UNCHANGED: run reset, not dataset.
+        "DELETE FROM discovery_journeys WHERE account_id=(SELECT id FROM accounts WHERE username='bench_sparse' AND domain IS NULL)",
+        "DELETE FROM discovery_page_receipts WHERE account_id=(SELECT id FROM accounts WHERE username='bench_sparse' AND domain IS NULL)",
         "DELETE FROM post_reads",
         "DELETE FROM lemmy_notification_read_overrides",
         "DELETE FROM lemmy_custom_emoji_metadata",
@@ -1133,6 +1137,7 @@ async fn seed(pool: &PgPool) {
     set_marker(pool, "lookup_acct", &lookup_acct).await;
 
     seed_discovery_directory(pool).await;
+    seed_community_directory(pool, &locals, group_account).await;
 
     // Fresh bulk-loaded tables have no planner statistics until autoanalyze
     // catches up — without this the first benches run on absurd plans
@@ -1170,6 +1175,70 @@ async fn seed_discovery_directory(pool: &PgPool) {
     .execute(pool)
     .await
     .unwrap();
+}
+
+/// A permission change since acquisition can leave a long prefix of fresh,
+/// currently unlistable profiles. A complete page follows the rejected prefix.
+async fn seed_community_directory(pool: &PgPool, locals: &[i64], group: i64) {
+    sqlx::query("UPDATE discovery_settings SET allow_missing_discoverable=false WHERE singleton")
+        .execute(pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO discovery_entries(id,canonical_uri,source_id,kind,actor_uri,policy_revision,
+            discoverable,indexable,visibility,title,summary,verified_at,valid_until)
+        SELECT n,uri,src,'profile',uri,1,CASE WHEN n>32 THEN 'missing' ELSE 'allow' END,'allow',
+            'public','Directory reader '||n,'Seeded profile',now(),now()+interval '20 years'
+        FROM generate_series(1,96) n CROSS JOIN LATERAL (SELECT 1+n%8 AS src) source
+        CROSS JOIN LATERAL (SELECT 'https://directory-'||src||'.bench.invalid/users/reader'||n AS uri) actor")
+        .execute(pool).await.unwrap();
+    let key = keys::generate_keypair().unwrap();
+    for n in 1..20 {
+        group::create(
+            pool,
+            NewLocalGroup {
+                account: NewLocalAccount {
+                    username: &format!("directory_group{n}"),
+                    display_name: "Directory group",
+                    note: "",
+                    public_key_pem: &key.public_pem,
+                },
+                membership_policy: MembershipPolicy::Open,
+                posting_policy: PostingPolicy::Members,
+                created_by: locals[n],
+            },
+        )
+        .await
+        .unwrap();
+    }
+    // Keep the measured public timelines intact. The comment list walks a
+    // separate old thread, with a different creator at each depth.
+    let root = status::create_local(
+        pool,
+        NewLocalStatus {
+            title: Some("Directory discussion"),
+            object_type: Some("Page"),
+            ..NewLocalStatus::new(locals[1], "<p>Directory discussion</p>", "unlisted", None)
+        },
+    )
+    .await
+    .unwrap();
+    mention::attach(pool, root.id, group, true).await.unwrap();
+    let mut parent = root.id;
+    for &author in &locals[2..22] {
+        let reply = status::create_local(
+            pool,
+            NewLocalStatus::new(
+                author,
+                "<p>Directory response</p>",
+                "unlisted",
+                Some(parent),
+            ),
+        )
+        .await
+        .unwrap();
+        parent = reply.id;
+    }
+    set_marker(pool, "comment_root", &root.id.to_string()).await;
 }
 
 /// Benches hammer single tokens far past the API buckets; measurements must
