@@ -7330,7 +7330,7 @@
           const marker = document.createComment('video settings');
           panel.before(marker);
           panel.hidden = false;
-          dialog.append(panel);
+          dialog.replaceChildren(panel);
           return {panel, marker};
         });
         if (menu) menu.open = false;
