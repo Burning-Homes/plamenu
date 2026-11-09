@@ -336,6 +336,30 @@
   },
   "notes": [
     "The seed 7 control used the earlier application with the discovery and storage migrations needed to open the shared local database. Focused control measurements are diagnostic.",
-    "The seed 6 write comparisons predate the combined remote-delete routing capture and the additional account erasure indexes. The release record measures the complete implementation."
-  ]
+    "The seed 6 write comparisons predate the combined remote-delete routing capture and the additional account erasure indexes. The release record measures the complete implementation.",
+    "To reconstruct the seed 7 control, apply fixture commit 6e290c82 to 1cb6d0ac and supply migrations 0223 and 0224 at build time."
+  ],
+  "home_dense_fixture_check": {
+    "seed_5": {
+      "queries": 33,
+      "bytes": 92522,
+      "items": 20,
+      "boosts": 1,
+      "attachments": 6
+    },
+    "seed_7_pilot": {
+      "queries": 30,
+      "bytes": 42568,
+      "items": 20,
+      "directory_replies": 20
+    },
+    "seed_8": {
+      "queries": 33,
+      "bytes": 92525,
+      "items": 20,
+      "directory_replies": 0,
+      "boosts": 1,
+      "attachments": 6
+    }
+  }
 }

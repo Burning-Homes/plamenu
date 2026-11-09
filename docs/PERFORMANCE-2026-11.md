@@ -314,7 +314,9 @@ On the first full pilot, the 20 new directory-discussion replies occupied
 **every slot** on the dense home timeline. The 42.6 KB page displaced the
 previous 92.5 KB workload. Seed 8 uses authors outside the dense reader's
 follow graph, backdates the discussion, and rejects either discussion marker
-on the home page. The dense timeline's previous ceilings were retained.
+on the home page. A fresh seed 8 replay restored 33 SQL statements and a
+92,525-byte response. Both it and the original control held 20 statuses, one
+boost and six attachments. The dense timeline's previous ceilings were retained.
 
 The deep context request still returned 40 descendants, 10 attachments and
 zero ancestors on the old and new routes. Its SQL trace fell from 52 to 38
