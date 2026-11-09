@@ -2007,6 +2007,31 @@ fn bench_write(criterion: &mut Criterion, rt: &Runtime, fx: &Fixture) {
         );
     });
 
+    // One gallery delivery exercises the entire bounded media insert path,
+    // including queue creation and first-wins deduplication on the same URL.
+    let gallery_creates = AtomicU64::new(0);
+    group.bench_function("inbox_create_gallery", |b| {
+        b.to_async(rt).iter_batched(
+            || {
+                let n = gallery_creates.fetch_add(1, Ordering::Relaxed);
+                let uri = format!("{}/bench-gallery-{n}", fx.sender.actor.id);
+                let mut object = note_object(&fx.sender, &uri, "<p>gallery</p>", None).with_published(backdated(n));
+                let mut attachments: Vec<_> = (0..20).map(|i| json!({
+                    "type":"Image","mediaType":"image/jpeg","url":format!("https://bench-peer.invalid/gallery/{n}/{i}.jpg"),
+                    "name":format!("gallery image {i}"),
+                })).collect();
+                attachments.push(attachments[0].clone());
+                object["attachment"] = json!(attachments);
+                signed_inbox(&fx.sender, &json!({
+                    "@context":"https://www.w3.org/ns/activitystreams","id":format!("{uri}/activity"),
+                    "type":"Create","actor":fx.sender.actor.id,"to":["https://www.w3.org/ns/activitystreams#Public"],"object":object
+                }))
+            },
+            |request| send(&fx.router, request, 0),
+            BatchSize::SmallInput,
+        );
+    });
+
     // Signed Like / Announce of a local status — the two activity kinds that
     // dominate real inbound federation traffic.
     let likes = AtomicU64::new(0);
@@ -2140,6 +2165,7 @@ fn bench_write(criterion: &mut Criterion, rt: &Runtime, fx: &Fixture) {
             post_deletes: post_deletes.load(Ordering::Relaxed) as i64,
             creates: creates.load(Ordering::Relaxed) as i64,
             reply_creates: reply_creates.load(Ordering::Relaxed) as i64,
+            gallery_creates: gallery_creates.load(Ordering::Relaxed) as i64,
             rich_creates: rich_creates.load(Ordering::Relaxed) as i64,
             likes: likes.load(Ordering::Relaxed) as i64,
             announces: announces.load(Ordering::Relaxed) as i64,
@@ -2161,6 +2187,7 @@ struct WriteCounts {
     creates: i64,
     reply_creates: i64,
     rich_creates: i64,
+    gallery_creates: i64,
     likes: i64,
     announces: i64,
     updates: i64,
@@ -2183,7 +2210,11 @@ impl WriteCounts {
 
     /// Statuses the ingest benches should have created for the remote peer.
     fn sender_writes(&self) -> i64 {
-        self.creates + self.reply_creates + self.rich_creates + self.announces
+        self.creates
+            + self.reply_creates
+            + self.rich_creates
+            + self.gallery_creates
+            + self.announces
     }
 
     fn total(&self) -> i64 {
@@ -2298,6 +2329,20 @@ async fn assert_write_invariants(fx: &Fixture, n: WriteCounts) {
          have left at least {expected_sender} sender statuses, found {sender_statuses}",
         n.sender_writes(),
         n.deletes
+    );
+    let (attachments, jobs): (i64, i64) = sqlx::query_as(
+        "SELECT count(m.id),count(j.id) FROM media_attachments m
+         LEFT JOIN media_processing_jobs j ON j.media_id=m.id
+         WHERE m.account_id=$1 AND m.remote_url LIKE 'https://bench-peer.invalid/gallery/%'",
+    )
+    .bind(fx.sender_account)
+    .fetch_one(&fx.pool)
+    .await
+    .unwrap();
+    assert_eq!(
+        (attachments, jobs),
+        (20 * n.gallery_creates, 20 * n.gallery_creates),
+        "each delivered gallery must retain 20 distinct attachments and queue each once"
     );
     // The two ingest benches that write no status of their own, asserted by
     // their effect rather than by "did it run at all". A signed Like leaves a
