@@ -2162,6 +2162,147 @@ fn params<'a>(username: &'a str, media_ids: &'a [i64]) -> PostParams<'a> {
 }
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn audience_fields_distinguish_native_rooms_and_on_air_clips(pool: PgPool) {
+    let owner = create_local_account(&pool, "alice", "Alice").await;
+    let state = test_state_with(pool.clone(), StubFederation::with_actors([]));
+    let channel = plamenu::video::create_channel(&state, &owner, "films", "Films")
+        .await
+        .unwrap();
+    let film = video_media(&pool, owner.id).await;
+    let (vod, _) = actions::post_video(&state, params("alice", &[film.id]), channel.id)
+        .await
+        .unwrap();
+    let uuid: String = sqlx::query_scalar("SELECT uuid FROM video_publications WHERE media_id=$1")
+        .bind(film.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO video_chat_rooms(media_id) VALUES ($1)")
+        .bind(film.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO video_audience(media_id,plays) VALUES ($1,92)")
+        .bind(film.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let live = plamenu::native_live::create(
+        &state,
+        &owner,
+        channel.id,
+        "Live film",
+        "Live",
+        None,
+        "public",
+        false,
+        plamenu_db::native_live::PlaybackOptions {
+            dvr_window_seconds: 600,
+            latency_mode: 1,
+        },
+        &[],
+        &plamenu::video_metadata::Input::default(),
+    )
+    .await
+    .unwrap();
+    sqlx::query(
+        "UPDATE native_live_broadcasts SET state='live', clips_enabled=true,
+                 chat_enabled=false WHERE status_id=$1",
+    )
+    .bind(live.status.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let live_id = live.status.id;
+    let cards =
+        plamenu::entities::render_statuses(&pool, &state.config.domain, &[vod, live.status], None)
+            .await
+            .unwrap();
+    let vod = &cards[0]["media_attachments"][0];
+    assert_eq!(
+        vod["discussion_url"],
+        format!("https://{}/chat/{uuid}", state.config.domain)
+    );
+    assert_eq!(vod["plays"], 92);
+    assert_eq!(vod["viewers"], 0);
+    assert_eq!(
+        vod["playback_path"],
+        format!("/web/videos/{}/playback", film.id)
+    );
+    assert!(vod.get("clip_path").is_none());
+    let on_air = &cards[1]["media_attachments"][0];
+    assert!(on_air.get("discussion_url").is_none());
+    assert_eq!(on_air["plays"], 0);
+    assert_eq!(
+        on_air["clip_path"],
+        format!("/web/videos/live/{live_id}/clips")
+    );
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn remote_audience_fields_follow_attachment_type_and_viewer_expiry(pool: PgPool) {
+    use serde_json::json;
+    let remote = RemoteUser::new("remote.test", "uploader");
+    let state = test_state_with(pool.clone(), StubFederation::with_users(&[&remote]));
+    let author = plamenu::remote::store_remote_actor(&pool, &remote.actor)
+        .await
+        .unwrap();
+    let post = plamenu::ingest::ingest_remote_note(&state, &author, &json!({
+        "type":"Video", "id":"https://remote.test/videos/original", "attributedTo":remote.actor.id,
+        "to":["https://www.w3.org/ns/activitystreams#Public"], "name":"Remote film",
+        "url":[{"type":"Link","mediaType":"video/mp4","href":"https://remote.test/film.mp4"}]
+    })).await.unwrap();
+    let discussion = "https://remote.test/video-chat";
+    plamenu_db::video_audience::store_remote(&pool, post.id, Some(discussion), None)
+        .await
+        .unwrap();
+    let film: i64 = sqlx::query_scalar(
+        "UPDATE media_attachments SET kind=NULL WHERE status_id=$1 RETURNING id",
+    )
+    .bind(post.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    // Same MIME type, but an explicitly typed looping GIF must stay outside this projection.
+    let gif = plamenu_db::id::next();
+    sqlx::query(
+        "INSERT INTO media_attachments(id,account_id,status_id,kind,content_type,remote_url)
+                 VALUES($1,$2,$3,'gifv','video/mp4','https://remote.test/loop.mp4')",
+    )
+    .bind(gif)
+    .bind(author.id)
+    .bind(post.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    for (hours, expected_viewers) in [(1, json!(9)), (-1, json!(null))] {
+        sqlx::query("UPDATE remote_video_presentation SET viewers=9, viewers_until=now()+make_interval(hours => $2) WHERE status_id=$1")
+            .bind(post.id).bind(hours).execute(&pool).await.unwrap();
+        let card = plamenu::entities::render_status(&pool, &state.config.domain, &post, None)
+            .await
+            .unwrap();
+        let files = card["media_attachments"].as_array().unwrap();
+        assert_eq!(files.len(), 2);
+        let find = |id: i64| {
+            let id = id.to_string();
+            files
+                .iter()
+                .find(|m| m["id"].as_str() == Some(id.as_str()))
+                .unwrap()
+        };
+        let video = find(film);
+        assert_eq!(video["discussion_url"], discussion);
+        assert_eq!(video.get("viewers"), Some(&expected_viewers));
+        assert_eq!(video.get("plays"), Some(&json!(null)));
+        assert_eq!(
+            video["playback_path"],
+            format!("/web/videos/{film}/playback")
+        );
+        assert!(find(gif).get("playback_path").is_none());
+    }
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn video_metadata_is_owned_sparse_editable_and_federated(pool: PgPool) {
     use plamenu::video_metadata::{self, Input};
     use serde_json::json;

@@ -2,33 +2,6 @@
 use crate::DbError;
 use sqlx::PgPool;
 
-pub struct Presentation {
-    pub status_id: i64,
-    pub media_id: i64,
-    pub discussion_url: Option<String>,
-    pub plays: Option<i64>,
-    pub viewers: Option<i64>,
-    pub local_room: Option<String>,
-    pub can_clip: bool,
-}
-
-pub async fn presentations(pool: &PgPool, ids: &[i64]) -> Result<Vec<Presentation>, DbError> {
-    if ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    Ok(sqlx::query_as!(Presentation, r#"
-        SELECT p.status_id AS "status_id!", p.media_id AS "media_id!", NULL::text AS discussion_url,
-               coalesce(a.plays,0) AS "plays?", live_viewer_count(p.media_id) AS "viewers?",
-               CASE WHEN coalesce(b.chat_enabled, EXISTS(SELECT 1 FROM video_chat_rooms WHERE media_id=p.media_id)) THEN p.uuid END AS local_room, coalesce(b.clips_enabled AND b.state='live',false) AS "can_clip!"
-        FROM public_native_videos p LEFT JOIN native_live_broadcasts b USING(media_id)
-        LEFT JOIN video_audience a USING(media_id) WHERE p.status_id=ANY($1)
-        UNION ALL
-        SELECT r.status_id, m.id, r.discussion_url, r.plays,
-               CASE WHEN r.viewers_until > now() THEN r.viewers END, NULL, false
-        FROM remote_video_presentation r JOIN media_attachments m ON m.status_id=r.status_id
-        WHERE r.status_id=ANY($1) AND (m.kind='video' OR (m.kind IS NULL AND (m.content_type LIKE 'video/%' OR m.live_state IS NOT NULL)))"#,ids).fetch_all(pool).await?)
-}
-
 pub async fn store_remote(
     pool: &PgPool,
     id: i64,

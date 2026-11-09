@@ -880,7 +880,7 @@ pub(crate) async fn preview_media_json(
         distribution,
         progressives,
         ..
-    } = media_extensions(pool, &selected_ids, &poster_ids, &[]).await?;
+    } = media_extensions(pool, &selected_ids, &poster_ids, &[], &[]).await?;
     Ok(media
         .iter()
         .map(|item| {
@@ -908,11 +908,23 @@ pub(crate) async fn preview_media_json(
         .collect())
 }
 
+#[derive(serde::Deserialize)]
+struct VideoPresentation {
+    status_id: i64,
+    discussion_url: Option<String>,
+    plays: Option<i64>,
+    viewers: Option<i64>,
+    local_room: Option<String>,
+    can_clip: bool,
+}
+
 /// Load optional attachment extensions in one round trip. Each UNION branch
 /// preserves its existing visibility/readiness rules; it cannot multiply rows
-/// when an attachment has several captions, chapters or HLS renditions.
+/// when an attachment has several captions, chapters or HLS renditions. Only
+/// published-status renders pass status IDs for audience and playback links.
 #[derive(Default)]
 struct MediaExtensions {
+    presentations: HashMap<i64, VideoPresentation>,
     ladders: HashMap<i64, Vec<MediaRendition>>,
     poster_alts: HashMap<i64, String>,
     remote_peers: HashMap<i64, plamenu_db::remote_hls_peers::RemoteHlsPeers>,
@@ -929,6 +941,9 @@ struct MediaExtensions {
 impl MediaExtensions {
     fn insert(&mut self, extension: &str, id: i64, data: Value) -> Result<(), ApiError> {
         match extension {
+            "presentation" => {
+                self.presentations.insert(id, media_extension_value(data)?);
+            }
             "rendition" => {
                 self.ladders
                     .entry(id)
@@ -989,18 +1004,9 @@ fn media_extension_value<T: serde::de::DeserializeOwned>(value: Value) -> Result
     })
 }
 
-async fn media_extensions(
-    pool: &PgPool,
-    media_ids: &[i64],
-    poster_ids: &[i64],
-    native_ids: &[i64],
-) -> Result<MediaExtensions, ApiError> {
-    let mut result = MediaExtensions::default();
-    if media_ids.is_empty() {
-        return Ok(result);
-    }
-    let rows = sqlx::query_as::<_, (String, i64, Value)>(
-        "SELECT extension,media_id,data FROM (
+// Each arm returns (extension kind, attachment ID, payload). Keep this as a
+// UNION ALL so independent one-to-many extensions never multiply each other.
+const MEDIA_EXTENSIONS_SQL: &str = "SELECT extension,media_id,data FROM (
          SELECT 'rendition'::text AS extension,r.media_id,to_jsonb(r) AS data FROM (
              SELECT media_id,height,width,frame_rate,size_bytes,origin_url,is_audio
              FROM media_renditions WHERE media_id=ANY($1)
@@ -1059,20 +1065,51 @@ async fn media_extensions(
          JOIN statuses s ON s.id=v.status_id
          WHERE v.media_id=ANY($1) AND s.deleted_at IS NULL AND s.visibility IN ('public','unlisted')
          UNION ALL
+         SELECT 'presentation', v.media_id, to_jsonb(v) FROM (
+             SELECT p.media_id, p.status_id, NULL::text AS discussion_url,
+                    COALESCE(a.plays,0) AS plays, live_viewer_count(p.media_id) AS viewers,
+                    CASE WHEN COALESCE(b.chat_enabled, EXISTS (
+                        SELECT 1 FROM video_chat_rooms room WHERE room.media_id=p.media_id
+                    )) THEN p.uuid END AS local_room,
+                    COALESCE(b.clips_enabled AND b.state='live',false) AS can_clip
+             FROM public_native_videos p LEFT JOIN native_live_broadcasts b USING(media_id)
+             LEFT JOIN video_audience a USING(media_id)
+             WHERE p.media_id=ANY($1) AND p.status_id=ANY($4)
+             UNION ALL
+             SELECT m.id, r.status_id, r.discussion_url, r.plays,
+                    CASE WHEN r.viewers_until > now() THEN r.viewers END, NULL, false
+             FROM media_attachments m JOIN remote_video_presentation r ON r.status_id=m.status_id
+             WHERE m.id=ANY($1) AND r.status_id=ANY($4) AND (m.kind='video' OR (m.kind IS NULL AND
+                    (m.content_type LIKE 'video/%' OR m.live_state IS NOT NULL)))
+         ) v
+         UNION ALL
          SELECT 'native-revision', m.id, to_jsonb(m.video_content_revision)
          FROM media_attachments m JOIN video_publications v ON v.media_id=m.id
          WHERE m.id=ANY($3) AND m.live_state IS NULL
          ) extensions ORDER BY extension,media_id,data->>'language',(data->>'start_seconds')::integer,
              (data->>'is_audio')::boolean ASC,(data->>'height')::integer DESC,(data->>'width')::integer DESC\n\
          -- STUBKEEP: attachment extensions are bound to already-selected media; callers enforce status/draft visibility\n\
-         -- STUBFILTER: distribution excludes deleted statuses; native peers use public_native_videos",
-    )
-    .bind(media_ids)
-    .bind(poster_ids)
-    .bind(native_ids)
-    .fetch_all(pool)
-    .await
-    .map_err(plamenu_db::DbError::from)?;
+         -- STUBFILTER: distribution excludes deleted statuses; native peers use public_native_videos";
+
+async fn media_extensions(
+    pool: &PgPool,
+    media_ids: &[i64],
+    poster_ids: &[i64],
+    native_ids: &[i64],
+    status_ids: &[i64],
+) -> Result<MediaExtensions, ApiError> {
+    let mut result = MediaExtensions::default();
+    if media_ids.is_empty() {
+        return Ok(result);
+    }
+    let rows = sqlx::query_as::<_, (String, i64, Value)>(MEDIA_EXTENSIONS_SQL)
+        .bind(media_ids)
+        .bind(poster_ids)
+        .bind(native_ids)
+        .bind(status_ids)
+        .fetch_all(pool)
+        .await
+        .map_err(plamenu_db::DbError::from)?;
     for (extension, id, data) in rows {
         result.insert(&extension, id, data)?;
     }
@@ -3836,12 +3873,8 @@ async fn media_maps(
         distribution,
         native_revisions,
         progressives,
-    } = media_extensions(pool, &media_ids, &poster_ids, &native_ids).await?;
-    let presentations: HashMap<_, _> = plamenu_db::video_audience::presentations(pool, all_ids)
-        .await?
-        .into_iter()
-        .map(|row| (row.media_id, row))
-        .collect();
+        presentations,
+    } = media_extensions(pool, &media_ids, &poster_ids, &native_ids, all_ids).await?;
     let now = time::OffsetDateTime::now_utc();
     for (status_id, files) in per_status {
         let inline_aliases = crate::inline_media::alias_ids(&files);

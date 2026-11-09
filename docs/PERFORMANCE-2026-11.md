@@ -117,3 +117,30 @@ The optimized-profile Clippy check also identified a 38,208-byte folder-scan
 future embedded in the long-lived Music polling task. The worker now allocates
 that future only after claiming a folder. This changes idle task storage; it is
 not a measured reduction in process RSS or in active scan time.
+
+## A query shared by timelines, threads and notifications
+
+The four focused comparisons above end at `59079e91`. A subsequent unfiltered
+run on that revision exposed a smaller regression with much wider reach: 27
+of the 44 routed reads exceeded their existing SQL budgets. The media renderer
+asked for audience and playback data once per status batch, including batches
+with no attachments. Threads, quoted previews and federated timelines can
+render multiple batches in a single request.
+
+Audience fields now load in the same statement as the attachment's captions,
+chapters and other extensions. A page without attachments skips that statement
+entirely. The native branch still requires a row in `public_native_videos`; the
+remote branch still selects eligible video attachments and suppresses expired
+viewer counts. Composer upload previews do not request audience data. The
+notification-request trace contained two of these queries, one per rendered
+batch, hence the further reduction in its SQL ceiling from 69 to 67.
+
+The v5 seed has roughly 171k attachments but no video audience rows. As a
+separate planner check, a temporary table held origin reports for up to 1,000
+distinct seeded video statuses; the measured page contained 20 video attachments.
+`EXPLAIN (ANALYZE, BUFFERS)` returned 20 audience rows in both versions.
+With a forced custom plan, the separate extension and audience lookups touched
+75 + 82 shared blocks versus 125 combined; with a generic plan, 70 + 82 versus
+122. These are shared-buffer accesses during execution, not physical reads.
+The temporary table disappeared at disconnect. Native room, clip and audience
+semantics are covered by integration tests rather than this synthetic plan.
