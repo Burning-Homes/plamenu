@@ -216,12 +216,9 @@ pub async fn evaluate(
 /// *only* implementation of the policy — [`evaluate`] is a one-element call
 /// into it — so the two shapes cannot drift.
 ///
-/// The per-sender facts are fetched once and every per-pair fact is one set
-/// query across all recipients, so the statement count is O(1) in the
-/// recipient count: permission overrides 1, policies 1, sender facts 1,
-/// follow edges 1, plus one conditional query each for the not-followers and
-/// unsolicited-DM categories over only the recipients whose policy enables
-/// them (the same conditional shape the per-recipient path had).
+/// The common policy uses one snapshot of the sender, recipient policies,
+/// explicit overrides and both follow directions. A configured private mention
+/// may also require checking the shared thread's ancestry.
 pub async fn evaluate_many(
     pool: &PgPool,
     recipient_ids: &[i64],

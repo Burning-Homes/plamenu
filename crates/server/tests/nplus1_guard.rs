@@ -2545,6 +2545,64 @@ async fn search_visibility_batch_matches_live_policy_without_per_account_queries
     assert_eq!(counter.load(Ordering::Relaxed), 0);
 }
 
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn favourite_policy_checks_both_follow_directions_and_overrides_once(pool: PgPool) {
+    use plamenu_db::notification_policy::{self as policy, Disposition, Policy};
+
+    let sender = create_local_account(&pool, "policy_sender", "Sender")
+        .await
+        .id;
+    let allowed = create_local_account(&pool, "permitted", "Permitted")
+        .await
+        .id;
+    let followed = create_local_account(&pool, "followed", "Followed").await.id;
+    let stranger = create_local_account(&pool, "stranger", "Stranger").await.id;
+    for recipient in [allowed, followed, stranger] {
+        policy::upsert(
+            &pool,
+            recipient,
+            Policy {
+                for_not_following: Disposition::Filter,
+                for_not_followers: Disposition::Drop,
+                ..Policy::default()
+            },
+        )
+        .await
+        .unwrap();
+    }
+    sqlx::query(
+        "INSERT INTO notification_permissions(id,account_id,from_account_id) VALUES($1,$2,$3)",
+    )
+    .bind(plamenu_db::id::next())
+    .bind(allowed)
+    .bind(sender)
+    .execute(&pool)
+    .await
+    .unwrap();
+    plamenu_db::follow::create(&pool, sender, followed, None)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE follows SET created_at=now()-interval '7 days' WHERE account_id=$1 AND target_account_id=$2")
+        .bind(sender).bind(followed).execute(&pool).await.unwrap();
+    let counter = Arc::new(AtomicUsize::new(0));
+    let _guard = tracing::subscriber::set_default(
+        tracing_subscriber::registry().with(QueryCounter(counter.clone())),
+    );
+    let result = policy::evaluate_many(
+        &pool,
+        &[allowed, followed, stranger, followed],
+        sender,
+        "favourite",
+        None,
+    )
+    .await
+    .unwrap();
+    assert_eq!(counter.load(Ordering::Relaxed), 1);
+    assert_eq!(result[&allowed], Disposition::Accept);
+    assert_eq!(result[&followed], Disposition::Filter);
+    assert_eq!(result[&stranger], Disposition::Drop);
+}
+
 /// Seeds `n` notifications for `viewer`, each from a *distinct* sender and
 /// (for the status-bearing kinds) pointing at that sender's own status — the
 /// worst case for a per-sender/per-status fan-out inside the renderer. Every
