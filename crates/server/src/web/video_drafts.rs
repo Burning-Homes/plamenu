@@ -363,7 +363,8 @@ async fn alternatives_inner(
         .execute(&mut *tx).await.map_err(plamenu_db::DbError::from)?.rows_affected();
     if changed != 1 {
         return Err(ApiError::Conflict(
-            "The private edit draft is no longer ready".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-the-private-edit-draft-is-no-longer-ready"),
         ));
     }
     tx.commit().await.map_err(plamenu_db::DbError::from)?;
@@ -433,19 +434,25 @@ pub(super) async fn poster_fields(
                 return Ok(None);
             }
             if image.is_some() {
-                return Err(ApiError::BadRequest("Choose one poster image".into()));
+                return Err(ApiError::BadRequest(
+                    crate::web::i18n::Locale::current().plain("web-error-choose-one-poster-image"),
+                ));
             }
             image =
                 Some(videos::bounded_field(field, crate::video_poster::MAX_UPLOAD_BYTES).await?);
         } else {
             if image.is_some() {
                 return Err(ApiError::BadRequest(
-                    "Poster details must precede the image".into(),
+                    crate::web::i18n::Locale::current()
+                        .plain("web-error-poster-details-must-precede-the-image"),
                 ));
             }
             let value = videos::bounded_field(field, 2048).await?;
-            let value = String::from_utf8(value)
-                .map_err(|_| ApiError::BadRequest("Invalid poster details".into()))?;
+            let value = String::from_utf8(value).map_err(|_| {
+                ApiError::BadRequest(
+                    crate::web::i18n::Locale::current().plain("web-error-invalid-poster-details"),
+                )
+            })?;
             match name.as_str() {
                 "csrf" => csrf = value,
                 "poster_alt" => alt = value,
@@ -456,7 +463,11 @@ pub(super) async fn poster_fields(
     if !user.csrf_ok(&csrf) {
         return Ok(None);
     }
-    let image = image.ok_or_else(|| ApiError::Unprocessable("Choose a poster image".into()))?;
+    let image = image.ok_or_else(|| {
+        ApiError::Unprocessable(
+            crate::web::i18n::Locale::current().plain("web-error-choose-a-poster-image"),
+        )
+    })?;
     Ok(Some((image, alt)))
 }
 
@@ -519,11 +530,18 @@ async fn add_caption_inner(
             }
             "caption" => {
                 if body.is_some() {
-                    return Err(ApiError::Unprocessable("Choose one WebVTT file".into()));
+                    return Err(ApiError::Unprocessable(
+                        crate::web::i18n::Locale::current()
+                            .plain("web-error-choose-one-webvtt-file"),
+                    ));
                 }
                 body = Some(videos::bounded_field(part, super::actions::MAX_CAPTION_BYTES).await?);
             }
-            _ => return Err(ApiError::BadRequest("Unexpected caption field".into())),
+            _ => {
+                return Err(ApiError::BadRequest(
+                    crate::web::i18n::Locale::current().plain("web-error-unexpected-caption-field"),
+                ));
+            }
         }
     }
     if !user.csrf_ok(&csrf) {
@@ -531,11 +549,16 @@ async fn add_caption_inner(
     }
     if !plamenu_db::video_captions::valid_language(&language) {
         return Err(ApiError::Unprocessable(
-            "Choose a valid caption language".into(),
+            crate::web::i18n::Locale::current().plain("web-error-choose-a-valid-caption-language"),
         ));
     }
-    let body = super::actions::parse_caption_vtt(body.as_deref().unwrap_or_default())?
-        .ok_or_else(|| ApiError::Unprocessable("Choose a WebVTT caption file".into()))?;
+    let body = super::actions::parse_caption_vtt(body.as_deref().unwrap_or_default())?.ok_or_else(
+        || {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-choose-a-webvtt-caption-file"),
+            )
+        },
+    )?;
     if !plamenu_db::video_captions::upsert_draft(
         &state.pool,
         id,
@@ -546,7 +569,8 @@ async fn add_caption_inner(
     .await?
     {
         return Err(ApiError::Unprocessable(
-            "This draft is no longer ready, or its 16 caption languages are full".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-this-draft-is-no-longer-ready-or-its-16"),
         ));
     }
     Ok(redirect_to(&format!(

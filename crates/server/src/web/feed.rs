@@ -46,7 +46,9 @@ pub async fn account_atom(
         return Err(ApiError::NotFound);
     }
     if account.suspended() {
-        return Err(ApiError::Forbidden("This account is suspended".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-this-account-is-suspended"),
+        ));
     }
     let domain = &state.config.domain;
     // Anonymous public view (viewer = None): top-level own posts only.

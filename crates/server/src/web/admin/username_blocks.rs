@@ -32,76 +32,78 @@ pub async fn index(
     let blocks = username_block::list(&state.pool).await.map_err(api_err)?;
     let csrf = admin.user.csrf.as_str();
     let body = html! {
-        (super::flash_banner(query.flash.as_deref(), "That reservation could not be saved."))
+        (super::flash_banner(admin.user.locale, query.flash.as_deref(), &admin.user.locale.text("staff-that-reservation-could-not-be-saved")))
         p.admin-table__sub {
-            "Reserved names are refused at sign-up. Matching ignores case and "
-            "common digit stand-ins (\"4dm1n\" hits \"admin\"); a contains "
-            "rule also blocks any username the text appears in. \"Allow with "
-            "approval\" sends the sign-up to the approval queue instead of "
-            "refusing it."
+            (admin.user.locale.text("staff-reserved-names-are-refused-at-sign-up-matching-ignores-case"))
         }
         section.admin-form {
-            h3 { "Reserve a username" }
+            h3 { (admin.user.locale.text("staff-reserve-a-username")) }
             form method="post" action="/web/admin/username-blocks" {
                 input type="hidden" name="csrf" value=(csrf);
                 label {
-                    "Username"
+                    (admin.user.locale.text("staff-username"))
                     input type="text" name="username" required;
                 }
-                (block_options(None))
-                button type="submit" { "Reserve" }
+                (block_options(admin.user.locale, None))
+                button type="submit" { (admin.user.locale.text("staff-reserve")) }
             }
         }
         section.admin-list {
-            h3 { "Reserved usernames" }
+            h3 { (admin.user.locale.text("staff-reserved-usernames")) }
             @if blocks.is_empty() {
-                p.empty { "No usernames are reserved." }
+                p.empty { (admin.user.locale.text("staff-no-usernames-are-reserved")) }
             }
             @for block in &blocks {
-                (block_row(block, csrf))
+                (block_row(admin.user.locale, block, csrf))
             }
         }
     };
-    Ok(admin_shell(&admin, "/admin/username-blocks", "Usernames", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/username-blocks",
+        &admin.user.locale.text("staff-usernames"),
+        &body,
+    )
+    .into_response())
 }
 
 /// The comparison dropdown + approval checkbox, shared by the create form
 /// (`None`) and each row's edit form.
-fn block_options(block: Option<&UsernameBlock>) -> Markup {
+fn block_options(locale: crate::web::i18n::Locale, block: Option<&UsernameBlock>) -> Markup {
     let exact = block.is_none_or(|b| b.exact);
     let allow = block.is_some_and(|b| b.allow_with_approval);
     html! {
         label {
-            "Comparison"
+            (locale.text("staff-comparison"))
             select name="comparison" {
-                option value="equals" selected[exact] { "Equals" }
-                option value="contains" selected[!exact] { "Contains" }
+                option value="equals" selected[exact] { (locale.text("staff-equals")) }
+                option value="contains" selected[!exact] { (locale.text("staff-contains")) }
             }
         }
         label.admin-check {
             input type="checkbox" name="allow_with_approval" value="1" checked[allow];
-            span { "Allow with approval" }
+            span { (locale.text("staff-allow-with-approval")) }
         }
     }
 }
 
-fn block_row(block: &UsernameBlock, csrf: &str) -> Markup {
+fn block_row(locale: crate::web::i18n::Locale, block: &UsernameBlock, csrf: &str) -> Markup {
     html! {
         article.admin-record {
             form.admin-form method="post" action=(format!("/web/admin/username-blocks/{}/update", block.id)) {
                 input type="hidden" name="csrf" value=(csrf);
                 label {
-                    "Username"
+                    (locale.text("staff-username"))
                     input type="text" name="username" value=(block.username) required;
                 }
-                (block_options(Some(block)))
+                (block_options(locale, Some(block)))
                 div.admin-actions {
-                    button type="submit" { "Save" }
+                    button type="submit" { (locale.text("staff-save")) }
                 }
             }
             form method="post" action=(format!("/web/admin/username-blocks/{}/delete", block.id)) {
                 input type="hidden" name="csrf" value=(csrf);
-                button.admin-danger type="submit" { "Delete" }
+                button.admin-danger type="submit" { (locale.text("staff-delete")) }
             }
         }
     }

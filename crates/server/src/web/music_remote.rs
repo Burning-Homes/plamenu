@@ -25,7 +25,9 @@ pub async fn import(
     user.current.require_scope("write:statuses")?;
     let input = settings::form_pairs(&body).map_err(ApiError::Unprocessable)?;
     if settings::field(&input, "csrf") != Some(user.csrf.as_str()) {
-        return Err(ApiError::Forbidden("Invalid form token".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-form-token"),
+        ));
     }
     let uri = settings::field(&input, "url").unwrap_or_default();
     let resource = music_remote::import(&state, user.current.account.id, uri).await?;
@@ -238,7 +240,9 @@ pub async fn collect(
     user.current.require_scope("write:statuses")?;
     let fields = settings::form_pairs(&body).map_err(ApiError::Unprocessable)?;
     if settings::field(&fields, "csrf") != Some(user.csrf.as_str()) {
-        return Err(ApiError::Forbidden("Invalid form token".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-form-token"),
+        ));
     }
     let (collection, revision) = settings::field(&fields, "collection")
         .and_then(|value| value.split_once(':'))
@@ -248,7 +252,11 @@ pub async fn collect(
                 revision.parse::<i64>().ok()?,
             ))
         })
-        .ok_or_else(|| ApiError::Unprocessable("Choose a music collection".into()))?;
+        .ok_or_else(|| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-choose-a-music-collection"),
+            )
+        })?;
     let before = settings::field(&fields, "before")
         .map(str::parse::<i64>)
         .transpose()

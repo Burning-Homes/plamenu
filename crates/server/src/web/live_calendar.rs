@@ -26,7 +26,8 @@ impl CalendarQuery {
             None | Some(0) => Ok(false),
             Some(15) => Ok(true),
             _ => Err(ApiError::BadRequest(
-                "Choose no reminder or a 15-minute reminder".into(),
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-choose-no-reminder-or-a-15-minute-reminder"),
             )),
         }
     }

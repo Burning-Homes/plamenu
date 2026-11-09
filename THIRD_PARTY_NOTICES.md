@@ -40,3 +40,10 @@ that directory.
 ## XXIV Chat
 
 The chat client and its styles and icons are adapted from peertube-plugin-xxivchat (AGPL-3.0). The bundled emoji-picker-element code and data retain their Apache-2.0 license in the chat assets directory.
+
+## Browser localization
+
+The browser message formatter bundles Mozilla's [Fluent JavaScript runtime](https://github.com/projectfluent/fluent.js) (Apache-2.0).
+The chat picker uses the Russian locale from emoji-picker-element and Russian CLDR data from emoji-picker-element-data (Apache-2.0).
+Russian reaction names come from [Unicode CLDR](https://cldr.unicode.org/) under the Unicode License V3.
+See `third_party/interface-i18n/package.json` for pinned versions, `third_party/interface-i18n/LICENSE` for Apache-2.0 and `LICENSES/Unicode-3.0.txt` for the Unicode notice.

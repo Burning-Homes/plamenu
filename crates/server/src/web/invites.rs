@@ -60,7 +60,10 @@ fn require_invite_permission(user: &WebUser) -> Result<(), Response> {
     if user.can_invite {
         Ok(())
     } else {
-        Err(ApiError::Forbidden("This action is not allowed".into()).into_response())
+        Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-this-action-is-not-allowed"),
+        )
+        .into_response())
     }
 }
 

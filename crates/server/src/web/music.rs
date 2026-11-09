@@ -310,7 +310,11 @@ pub async fn follow_action(
         Some("unfollow") => {
             crate::music_follows::unfollow(&state, &user.current.account, target).await
         }
-        _ => return Err(ApiError::Unprocessable("Choose follow or unfollow".into())),
+        _ => {
+            return Err(ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-choose-follow-or-unfollow"),
+            ));
+        }
     };
     if let Err(error) = result {
         let message = match error {

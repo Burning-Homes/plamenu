@@ -216,21 +216,28 @@ pub(crate) async fn oauth_switch_cookie(
     account_id: i64,
     submitted_csrf: &str,
 ) -> Result<String, crate::error::ApiError> {
-    let expected = roster_csrf(headers)
-        .ok_or_else(|| crate::error::ApiError::Unauthorized("No signed-in account found".into()))?;
+    let expected = roster_csrf(headers).ok_or_else(|| {
+        crate::error::ApiError::Unauthorized(
+            crate::web::i18n::Locale::current().plain("web-error-no-signed-in-account-found"),
+        )
+    })?;
     if submitted_csrf != expected {
         return Err(crate::error::ApiError::Forbidden(
-            "invalid CSRF token".into(),
+            crate::web::i18n::Locale::current().plain("web-error-invalid-csrf-token"),
         ));
     }
     let entry = read_roster(headers)
         .into_iter()
         .find(|entry| entry.account_id == account_id)
-        .ok_or_else(|| crate::error::ApiError::Unauthorized("No signed-in account found".into()))?;
+        .ok_or_else(|| {
+            crate::error::ApiError::Unauthorized(
+                crate::web::i18n::Locale::current().plain("web-error-no-signed-in-account-found"),
+            )
+        })?;
     let current = user_for_token(state, &entry.token).await?;
     if current.account.id != account_id {
         return Err(crate::error::ApiError::Unauthorized(
-            "No signed-in account found".into(),
+            crate::web::i18n::Locale::current().plain("web-error-no-signed-in-account-found"),
         ));
     }
     Ok(set_cookie(&entry.token))
@@ -446,7 +453,11 @@ impl WebUser {
 /// The response for a rejected (missing or mismatched) CSRF token.
 #[must_use]
 pub fn csrf_rejection() -> Response {
-    (StatusCode::FORBIDDEN, "invalid CSRF token").into_response()
+    (
+        StatusCode::FORBIDDEN,
+        Locale::current().plain("web-error-invalid-csrf-token"),
+    )
+        .into_response()
 }
 
 /// The response for a pre-session credential POST that did not demonstrably
@@ -458,7 +469,7 @@ pub fn csrf_rejection() -> Response {
 pub(crate) fn cross_origin_login_rejection() -> Response {
     (
         StatusCode::FORBIDDEN,
-        "This sign-in request did not come from this site.",
+        Locale::current().plain("signin-invalid-origin"),
     )
         .into_response()
 }
@@ -492,6 +503,7 @@ async fn resolve(parts: &mut Parts, state: &AppState) -> Option<WebUser> {
         .get(header::ACCEPT_LANGUAGE)
         .and_then(|value| value.to_str().ok());
     let locale = Locale::negotiate(preferences.locale.as_deref(), accepted);
+    locale.apply_preference();
     let clock = ViewerClock::of(preferences.time_zone.as_deref(), locale);
     // A privileged moderation role grants the admin link — the same test the
     // dashboard extractor applies, so the link never leads to a 403. A role
@@ -1652,7 +1664,8 @@ pub async fn logout(
             // Keep every cookie: reporting success here would strand a live
             // credential the browser no longer holds a copy of.
             return crate::error::ApiError::ServiceUnavailable(
-                "Logout could not be completed; please try again.".to_owned(),
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-logout-could-not-be-completed-please-try-again"),
             )
             .into_response();
         }

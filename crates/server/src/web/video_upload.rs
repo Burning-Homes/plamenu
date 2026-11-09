@@ -72,7 +72,8 @@ async fn initiate_inner(
         let name = field.name().unwrap_or_default().to_owned();
         if name == "file" {
             return Err(ApiError::BadRequest(
-                "Send the video in bounded chunks".into(),
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-send-the-video-in-bounded-chunks"),
             ));
         }
         let limit = if name == "captions" {
@@ -89,8 +90,11 @@ async fn initiate_inner(
             }
             continue;
         }
-        let value = String::from_utf8(value)
-            .map_err(|_| ApiError::BadRequest("Invalid text encoding".into()))?;
+        let value = String::from_utf8(value).map_err(|_| {
+            ApiError::BadRequest(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-text-encoding"),
+            )
+        })?;
         match name.as_str() {
             "csrf" => csrf = value,
             "channel" => draft.channel = value,
@@ -114,7 +118,11 @@ async fn initiate_inner(
     if !user.csrf_ok(&csrf) {
         return Ok(csrf_rejection());
     }
-    let bytes = bytes.ok_or_else(|| ApiError::BadRequest("Missing video size".into()))?;
+    let bytes = bytes.ok_or_else(|| {
+        ApiError::BadRequest(
+            crate::web::i18n::Locale::current().plain("web-error-missing-video-size"),
+        )
+    })?;
     let id = videos::reserve_upload(
         state,
         user,
@@ -143,11 +151,14 @@ async fn owned_receiving(
         .ok_or(ApiError::NotFound)?;
     if draft.source_fingerprint.is_none() || draft.state != "receiving" {
         return Err(ApiError::Conflict(
-            "This draft is no longer receiving chunks".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-this-draft-is-no-longer-receiving-chunks"),
         ));
     }
     if draft.expires_at <= time::OffsetDateTime::now_utc() {
-        return Err(ApiError::Conflict("This draft has expired".into()));
+        return Err(ApiError::Conflict(
+            crate::web::i18n::Locale::current().plain("web-error-this-draft-has-expired"),
+        ));
     }
     Ok(draft)
 }
@@ -200,7 +211,11 @@ async fn chunk_inner(
         .get("x-upload-offset")
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.parse::<i64>().ok())
-        .ok_or_else(|| ApiError::BadRequest("Missing upload offset".into()))?;
+        .ok_or_else(|| {
+            ApiError::BadRequest(
+                crate::web::i18n::Locale::current().plain("web-error-missing-upload-offset"),
+            )
+        })?;
     let mut tx = state
         .pool
         .begin()
@@ -220,7 +235,8 @@ async fn chunk_inner(
     .map_err(plamenu_db::DbError::from)?;
     if draft.source_fingerprint.is_none() || draft.source_bytes != offset {
         return Err(ApiError::Conflict(
-            "Upload offset changed; refresh the draft".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-upload-offset-changed-refresh-the-draft"),
         ));
     }
     let next = offset
@@ -229,15 +245,20 @@ async fn chunk_inner(
     if next > draft.reserved_bytes {
         return Err(ApiError::PayloadTooLarge);
     }
-    let offset_u64 =
-        u64::try_from(offset).map_err(|_| ApiError::BadRequest("Invalid upload offset".into()))?;
+    let offset_u64 = u64::try_from(offset).map_err(|_| {
+        ApiError::BadRequest(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-upload-offset"),
+        )
+    })?;
     state
         .media
         .append_synced(&draft.source_file, offset_u64, body.to_vec())
         .await
         .map_err(|error| ApiError::Internal(Box::new(error)))?;
     if !video_draft::advance_receiving(&mut tx, id, user.current.account.id, offset, next).await? {
-        return Err(ApiError::Conflict("Upload was cancelled or changed".into()));
+        return Err(ApiError::Conflict(
+            crate::web::i18n::Locale::current().plain("web-error-upload-was-cancelled-or-changed"),
+        ));
     }
     tx.commit().await.map_err(plamenu_db::DbError::from)?;
     Ok(Json(serde_json::json!({"offset": next, "total": draft.reserved_bytes})).into_response())
@@ -284,7 +305,9 @@ async fn finish_inner(
     .map_err(plamenu_db::DbError::from)?;
     let expected = draft.source_fingerprint.ok_or(ApiError::NotFound)?;
     if draft.source_bytes != draft.reserved_bytes || draft.source_bytes <= 0 {
-        return Err(ApiError::Conflict("Upload is incomplete".into()));
+        return Err(ApiError::Conflict(
+            crate::web::i18n::Locale::current().plain("web-error-upload-is-incomplete"),
+        ));
     }
     let source_bytes = u64::try_from(draft.source_bytes).expect("positive source length");
     state
@@ -298,7 +321,9 @@ async fn finish_inner(
         .await
         .map_err(|error| ApiError::Internal(Box::new(error)))?;
     if stored.len != source_bytes {
-        return Err(ApiError::Conflict("Stored source length changed".into()));
+        return Err(ApiError::Conflict(
+            crate::web::i18n::Locale::current().plain("web-error-stored-source-length-changed"),
+        ));
     }
     let probe_len = usize::try_from(stored.len.min(PROBE_BYTES as u64))
         .expect("probe length bounded by 64 KiB");
@@ -324,13 +349,16 @@ async fn finish_inner(
     }
     if actual != expected {
         return Err(ApiError::Conflict(
-            "Selected file does not match this draft".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-selected-file-does-not-match-this-draft"),
         ));
     }
     if !video_draft::finish_receiving(&mut tx, id, user.current.account.id, draft.source_bytes)
         .await?
     {
-        return Err(ApiError::Conflict("Upload was cancelled or changed".into()));
+        return Err(ApiError::Conflict(
+            crate::web::i18n::Locale::current().plain("web-error-upload-was-cancelled-or-changed"),
+        ));
     }
     tx.commit().await.map_err(plamenu_db::DbError::from)?;
     Ok(Json(serde_json::json!({"id": id.to_string(), "phase": "queued"})).into_response())

@@ -34,7 +34,45 @@ enum Language {
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Locale(Language);
 
+tokio::task_local! {
+    // Scoped to one web request, including across awaits. Background mail/push
+    // jobs resolve their recipient explicitly; API-only routes retain English.
+    static REQUEST_LOCALE: std::cell::Cell<Locale>;
+}
+
+pub(super) async fn request_scope(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    Locale::from_headers(request.headers())
+        .scope(next.run(request))
+        .await
+}
+
 impl Locale {
+    pub(crate) fn current() -> Self {
+        REQUEST_LOCALE
+            .try_with(std::cell::Cell::get)
+            .unwrap_or_default()
+    }
+
+    pub(super) async fn scope<T>(self, future: impl Future<Output = T>) -> T {
+        REQUEST_LOCALE
+            .scope(std::cell::Cell::new(self), future)
+            .await
+    }
+
+    /// Blocking image workers run outside the async request task; preserve its
+    /// locale so validation errors have the same language as the enclosing form.
+    pub(crate) fn capture<T>(job: impl FnOnce() -> T) -> impl FnOnce() -> T {
+        let locale = Self::current();
+        move || REQUEST_LOCALE.sync_scope(std::cell::Cell::new(locale), job)
+    }
+
+    pub(super) fn apply_preference(self) {
+        let _ = REQUEST_LOCALE.try_with(|active| active.set(self));
+    }
+
     /// The interface languages that actually have a catalog compiled in, as
     /// codes from the posting-language inventory. The interface-language
     /// picker offers exactly these: any other code negotiates back to English,
@@ -336,13 +374,40 @@ mod tests {
                 .collect()
         }
 
-        // Parsing both resources separately catches syntax failures; comparing
-        // top-level identifiers catches omissions without relying on
-        // fluent-syntax's internal AST types.
-        FluentResource::try_new(EN_SOURCE.to_owned()).unwrap();
-        FluentResource::try_new(RU_SOURCE.to_owned()).unwrap();
-        let source_ids = message_ids(EN_SOURCE);
-        let translated_ids = message_ids(RU_SOURCE);
-        assert_eq!(source_ids, translated_ids);
+        for (en, ru) in [
+            (EN_SOURCE, RU_SOURCE),
+            (
+                include_str!("locales/en-US/browser.ftl"),
+                include_str!("locales/ru/browser.ftl"),
+            ),
+        ] {
+            build_bundle("en-US", en);
+            build_bundle("ru", ru);
+            assert_eq!(message_ids(en), message_ids(ru));
+        }
+    }
+
+    #[tokio::test]
+    async fn web_request_language_is_isolated_and_respects_session_preference() {
+        let ru = Locale::negotiate(Some("ru"), None);
+        let en = Locale::default();
+        tokio::join!(
+            en.scope(async {
+                ru.apply_preference();
+                tokio::task::yield_now().await;
+                assert_eq!(
+                    Locale::current().plain("web-error-invalid-csrf-token"),
+                    "Недействительный токен защиты формы"
+                );
+            }),
+            en.scope(async {
+                tokio::task::yield_now().await;
+                assert_eq!(
+                    Locale::current().plain("web-error-invalid-csrf-token"),
+                    "invalid CSRF token"
+                );
+            }),
+        );
+        assert_eq!(Locale::current(), en);
     }
 }

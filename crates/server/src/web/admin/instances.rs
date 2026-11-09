@@ -30,11 +30,11 @@ pub struct IndexQuery {
 
 /// The policy-filter options: query value and human label.
 const POLICY_FILTERS: &[(&str, &str)] = &[
-    ("suspended", "Suspended"),
-    ("limited", "Limited"),
-    ("blocked", "Any block"),
-    ("allowed", "Allowed"),
-    ("none", "No policy"),
+    ("suspended", "staff-suspended"),
+    ("limited", "staff-limited"),
+    ("blocked", "staff-any-block"),
+    ("allowed", "staff-allowed"),
+    ("none", "staff-no-policy"),
 ];
 
 /// `GET /admin/instances` — the alphabetical directory of known remote
@@ -79,35 +79,33 @@ pub async fn index(
     };
 
     let body = html! {
-        (super::flash_banner(query.flash.as_deref(), "That policy change could not be saved."))
+        (super::flash_banner(admin.user.locale, query.flash.as_deref(), &admin.user.locale.text("staff-that-policy-change-could-not-be-saved")))
         p.admin__lead {
-            "Every remote server this instance has seen accounts from. Open a "
-            "domain for its stats and federation controls; server-wide access "
-            "blocks live on the "
-            a href="/admin/instance-policy" { "policy page" } "."
+            (admin.user.locale.text("staff-every-remote-server-this-instance-has-seen-accounts-from-open")) " "
+            a href="/admin/instance-policy" { (admin.user.locale.text("staff-policy-page")) } "."
         }
         (delivery_section(queued, due, &unreachable, &backlogs, admin.clock()))
         form.admin-filter method="get" action="/admin/instances" {
             label {
-                "Domain"
-                input type="text" name="q" value=(q.as_deref().unwrap_or_default()) placeholder="contains";
+                (admin.user.locale.text("staff-domain"))
+                input type="text" name="q" value=(q.as_deref().unwrap_or_default()) placeholder=(admin.user.locale.text("staff-contains"));
             }
             label {
-                "Policy"
+                (admin.user.locale.text("staff-policy"))
                 select name="policy" {
-                    option value="" selected[policy.is_none()] { "Any" }
+                    option value="" selected[policy.is_none()] { (admin.user.locale.text("staff-any")) }
                     @for (value, label) in POLICY_FILTERS {
-                        option value=(value) selected[policy.as_deref() == Some(*value)] { (label) }
+                        option value=(value) selected[policy.as_deref() == Some(*value)] { (admin.user.locale.text(label)) }
                     }
                 }
             }
-            button type="submit" { "Filter" }
+            button type="submit" { (admin.user.locale.text("staff-filter")) }
         }
         (crate::web::view::data_table(&html! {
-            thead { tr { th scope="col" { "Domain" } th.is-tight scope="col" { "Known accounts" } th.is-tight scope="col" { "Policy" } } }
+            thead { tr { th scope="col" { (admin.user.locale.text("staff-domain")) } th.is-tight scope="col" { (admin.user.locale.text("staff-known-accounts")) } th.is-tight scope="col" { (admin.user.locale.text("staff-nav-policy")) } } }
             tbody data-paged {
                 @if instances.is_empty() {
-                    tr { td colspan="3" { "No known instances match." } }
+                    tr { td colspan="3" { (admin.user.locale.text("staff-no-known-instances-match")) } }
                 }
                 @for instance in &instances {
                     tr {
@@ -116,7 +114,7 @@ pub async fn index(
                         }
                         td.is-tight.admin-dimension__value { (instance.accounts_count) }
                         td.is-tight {
-                            (policy_verdict_badge(instance.block_severity.as_deref(), instance.allowed))
+                            (policy_verdict_badge(admin.user.locale, instance.block_severity.as_deref(), instance.allowed))
                         }
                     }
                 }
@@ -125,12 +123,18 @@ pub async fn index(
         @if let Some(after) = next_after {
             p.admin-pager {
                 a href=(format!("/admin/instances?after={}{}", urlencode(&after), carry(q.as_deref(), policy.as_deref()))) {
-                    "More →"
+                    (admin.user.locale.text("staff-more"))
                 }
             }
         }
     };
-    Ok(admin_shell(&admin, "/admin/instances", "Instances", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/instances",
+        &admin.user.locale.text("staff-instances"),
+        &body,
+    )
+    .into_response())
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -169,38 +173,38 @@ pub async fn show(
     let csrf = admin.user.csrf.as_str();
 
     let body = html! {
-        (super::flash_banner(query.flash.as_deref(), "That policy change could not be saved."))
-        p.admin-back { a href="/admin/instances" { "← Back to instances" } }
+        (super::flash_banner(admin.user.locale, query.flash.as_deref(), &admin.user.locale.text("staff-that-policy-change-could-not-be-saved")))
+        p.admin-back { a href="/admin/instances" { (admin.user.locale.text("staff-back-to-instances")) } }
         div.admin-detail {
             div.admin-detail__identity {
                 div {
                     h3 { (domain) }
                 }
-                (policy_verdict_badge(block.as_ref().map(|b| b.severity.as_str()), allow.is_some()))
+                (policy_verdict_badge(admin.user.locale, block.as_ref().map(|b| b.severity.as_str()), allow.is_some()))
             }
             dl.admin-detail__grid {
-                dt { "Known accounts" } dd { (figures.accounts_count) }
-                dt { "Stored posts" } dd { (figures.statuses_count) }
-                dt { "Followed by your users" } dd { (figures.follows_out) }
-                dt { "Following your users" } dd { (figures.follows_in) }
-                dt { "Reports against its accounts" } dd { (figures.reports_count) }
+                dt { (admin.user.locale.text("staff-known-accounts")) } dd { (figures.accounts_count) }
+                dt { (admin.user.locale.text("staff-stored-posts")) } dd { (figures.statuses_count) }
+                dt { (admin.user.locale.text("staff-followed-by-your-users")) } dd { (figures.follows_out) }
+                dt { (admin.user.locale.text("staff-following-your-users")) } dd { (figures.follows_in) }
+                dt { (admin.user.locale.text("staff-reports-against-its-accounts")) } dd { (figures.reports_count) }
                 @if let Some(last) = figures.last_status_at {
-                    dt { "Latest stored post" } dd { (admin.clock().element_date(last)) }
+                    dt { (admin.user.locale.text("staff-latest-stored-post")) } dd { (admin.clock().element_date(last)) }
                 }
-                dt { "Delivery" } dd { (delivery_health(reachability.as_ref(), admin.clock())) }
+                dt { (admin.user.locale.text("staff-delivery")) } dd { (delivery_health(reachability.as_ref(), admin.clock())) }
                 @if let Some(block) = &block {
-                    @if block.reject_media { dt { "Media" } dd { "Rejected" } }
-                    @if block.reject_reports { dt { "Reports" } dd { "Rejected" } }
+                    @if block.reject_media { dt { (admin.user.locale.text("staff-media")) } dd { (admin.user.locale.text("staff-rejected")) } }
+                    @if block.reject_reports { dt { (admin.user.locale.text("staff-reports")) } dd { (admin.user.locale.text("staff-rejected")) } }
                 }
             }
             p {
                 a href=(format!("/admin/accounts?domain={}", urlencode(&domain))) {
-                    "Accounts from this instance →"
+                    (admin.user.locale.text("staff-accounts-from-this-instance"))
                 }
             }
         }
 
-        (policy_section(&domain, csrf, block.as_ref(), allow.as_ref()))
+        (policy_section(admin.user.locale, &domain, csrf, block.as_ref(), allow.as_ref()))
     };
     Ok(admin_shell(&admin, "/admin/instances", &domain, &body).into_response())
 }
@@ -210,6 +214,7 @@ pub async fn show(
 /// the shared `instance-policy` endpoints with `return_to` set back to this
 /// page.
 fn policy_section(
+    locale: crate::web::i18n::Locale,
     domain: &str,
     csrf: &str,
     block: Option<&DomainBlock>,
@@ -218,7 +223,7 @@ fn policy_section(
     let return_to = detail_path(domain);
     html! {
         section.admin-list {
-            h3 { "Federation policy" }
+            h3 { (locale.text("staff-federation-policy")) }
             @match block {
                 Some(block) => {
                     article.admin-record {
@@ -227,29 +232,29 @@ fn policy_section(
                             input type="hidden" name="csrf" value=(csrf);
                             input type="hidden" name="return_to" value=(return_to);
                             div.admin-record__head {
-                                strong { "Domain block" }
-                                (super::policy::policy_badge(&block.severity))
+                                strong { (locale.text("staff-domain-block")) }
+                                (super::policy::policy_badge(locale,&block.severity))
                             }
-                            (super::policy::domain_block_fields(Some(block)))
-                            div.admin-actions { button type="submit" { "Save" } }
+                            (super::policy::domain_block_fields(locale, Some(block)))
+                            div.admin-actions { button type="submit" { (locale.text("staff-save")) } }
                         }
                         form method="post"
                             action=(format!("/web/admin/instance-policy/domain-blocks/{}/delete", block.id)) {
                             input type="hidden" name="csrf" value=(csrf);
                             input type="hidden" name="return_to" value=(return_to);
-                            button.admin-danger type="submit" { "Remove block" }
+                            button.admin-danger type="submit" { (locale.text("staff-remove-block")) }
                         }
                     }
                 }
                 None => {
                     details.admin-form {
-                        summary { "Limit or suspend this instance" }
+                        summary { (locale.text("staff-limit-or-suspend-this-instance")) }
                         form method="post" action="/web/admin/instance-policy/domain-blocks" {
                             input type="hidden" name="csrf" value=(csrf);
                             input type="hidden" name="return_to" value=(return_to);
                             input type="hidden" name="domain" value=(domain);
-                            (super::policy::domain_block_fields(None))
-                            button type="submit" { "Add block" }
+                            (super::policy::domain_block_fields(locale, None))
+                            button type="submit" { (locale.text("staff-add-block")) }
                         }
                     }
                 }
@@ -260,7 +265,7 @@ fn policy_section(
                         action=(format!("/web/admin/instance-policy/domain-allows/{}/delete", allow.id)) {
                         input type="hidden" name="csrf" value=(csrf);
                         input type="hidden" name="return_to" value=(return_to);
-                        button type="submit" { "Remove from allow-list" }
+                        button type="submit" { (locale.text("staff-remove-from-allow-list")) }
                     }
                 }
                 None => {
@@ -268,7 +273,7 @@ fn policy_section(
                         input type="hidden" name="csrf" value=(csrf);
                         input type="hidden" name="return_to" value=(return_to);
                         input type="hidden" name="domain" value=(domain);
-                        button type="submit" { "Add to allow-list" }
+                        button type="submit" { (locale.text("staff-add-to-allow-list")) }
                     }
                 }
             }
@@ -289,24 +294,24 @@ fn delivery_section(
 ) -> Markup {
     html! {
         section.admin-list #delivery-health {
-            h3 { "Delivery health" }
+            h3 { (clock.locale().text("staff-delivery-health")) }
             @if queued == 0 {
-                p { "The outbound delivery queue is empty." }
+                p { (clock.locale().text("staff-the-outbound-delivery-queue-is-empty")) }
             } @else {
                 p {
-                    (queued) " queued deliver" (if queued == 1 { "y" } else { "ies" })
-                    ", " (due) " due now."
+                    (clock.locale().plain_with("staff-queued-deliveries-count", &[("count", i64::try_from(queued).unwrap_or(i64::MAX))].into_iter().collect()))
+                    ", " (due) " " (clock.locale().text("staff-due-now"))
                 }
             }
             @if !unreachable.is_empty() {
-                h4 { "Unreachable hosts" }
+                h4 { (clock.locale().text("staff-unreachable-hosts")) }
                 (crate::web::view::data_table(&html! {
                     thead {
                         tr {
-                            th scope="col" { "Host" }
-                            th.is-tight scope="col" { "Since" }
-                            th.is-tight scope="col" { "Failures" }
-                            th scope="col" { "Last error" }
+                            th scope="col" { (clock.locale().text("ui-webxdc-host")) }
+                            th.is-tight scope="col" { (clock.locale().text("staff-since")) }
+                            th.is-tight scope="col" { (clock.locale().text("staff-failures")) }
+                            th scope="col" { (clock.locale().text("staff-last-error")) }
                         }
                     }
                     tbody {
@@ -315,7 +320,7 @@ fn delivery_section(
                                 td {
                                     a href=(detail_path(&host.host)) { (host.host) }
                                     @if host.abandoned_at.is_some() {
-                                        " " span.admin-badge.is-disabled { "Abandoned" }
+                                        " " span.admin-badge.is-disabled { (clock.locale().text("staff-abandoned")) }
                                     }
                                 }
                                 td.is-tight {
@@ -335,14 +340,14 @@ fn delivery_section(
                 }))
             }
             @if !backlogs.is_empty() {
-                h4 { "Largest backlogs" }
+                h4 { (clock.locale().text("staff-largest-backlogs")) }
                 (crate::web::view::data_table(&html! {
                     thead {
                         tr {
-                            th scope="col" { "Host" }
-                            th.is-tight scope="col" { "Jobs" }
-                            th.is-tight scope="col" { "Max attempts" }
-                            th.is-tight scope="col" { "Next attempt" }
+                            th scope="col" { (clock.locale().text("ui-webxdc-host")) }
+                            th.is-tight scope="col" { (clock.locale().text("staff-jobs")) }
+                            th.is-tight scope="col" { (clock.locale().text("staff-max-attempts")) }
+                            th.is-tight scope="col" { (clock.locale().text("staff-next-attempt")) }
                         }
                     }
                     tbody {
@@ -371,36 +376,40 @@ fn delivery_section(
 fn delivery_health(row: Option<&reachability::HostReachability>, clock: &ViewerClock) -> Markup {
     match row {
         Some(r) if r.abandoned_at.is_some() => html! {
-            span.admin-badge.is-disabled { "Abandoned" }
+            span.admin-badge.is-disabled { (clock.locale().text("staff-abandoned")) }
             span.admin-table__sub {
-                "Delivery permanently given up after repeated failures."
+                (clock.locale().text("staff-delivery-permanently-given-up-after-repeated-failures"))
             }
         },
         Some(r) if r.unreachable_since.is_some() => html! {
-            span.admin-badge.is-pending { "Unreachable" }
+            span.admin-badge.is-pending { (clock.locale().text("staff-unreachable")) }
             @if let Some(since) = r.unreachable_since {
-                span.admin-table__sub { "Since " (clock.element_date(since)) "." }
+                span.admin-table__sub { (clock.locale().text("staff-since")) " " (clock.element_date(since)) "." }
             }
         },
         Some(r) if r.consecutive_failures > 0 => html! {
-            span.admin-badge { "Degraded" }
+            span.admin-badge { (clock.locale().text("staff-degraded")) }
             span.admin-table__sub {
-                (r.consecutive_failures) " consecutive delivery failures."
+                (r.consecutive_failures) " " (clock.locale().text("staff-consecutive-delivery-failures"))
             }
         },
-        _ => html! { span.admin-badge.is-active { "Reachable" } },
+        _ => html! { span.admin-badge.is-active { (clock.locale().text("staff-reachable")) } },
     }
 }
 
 /// The listing/detail badge for a domain's policy verdict.
-fn policy_verdict_badge(block_severity: Option<&str>, allowed: bool) -> Markup {
+fn policy_verdict_badge(
+    locale: crate::web::i18n::Locale,
+    block_severity: Option<&str>,
+    allowed: bool,
+) -> Markup {
     html! {
         @match block_severity {
-            Some("suspend") => span.admin-badge.is-disabled { "Suspended" },
-            Some("silence") => span.admin-badge.is-pending { "Limited" },
-            Some(_) => span.admin-badge { "Noop block" },
+            Some("suspend") => span.admin-badge.is-disabled { (locale.text("staff-suspended")) },
+            Some("silence") => span.admin-badge.is-pending { (locale.text("staff-limited")) },
+            Some(_) => span.admin-badge { (locale.text("staff-noop-block")) },
             None => @if allowed {
-                span.admin-badge.is-active { "Allowed" }
+                span.admin-badge.is-active { (locale.text("staff-allowed")) }
             } @else {
                 span.admin-table__sub { "—" }
             },
@@ -453,10 +462,15 @@ fn non_empty(value: Option<&str>) -> Option<String> {
 }
 
 fn not_found(admin: &WebAdmin) -> Response {
-    let body = html! { p { "No such instance is known here." } };
+    let body = html! { p { (admin.user.locale.text("staff-no-such-instance-is-known-here")) } };
     (
         axum::http::StatusCode::NOT_FOUND,
-        admin_shell(admin, "/admin/instances", "Not found", &body),
+        admin_shell(
+            admin,
+            "/admin/instances",
+            &admin.user.locale.text("staff-not-found"),
+            &body,
+        ),
     )
         .into_response()
 }

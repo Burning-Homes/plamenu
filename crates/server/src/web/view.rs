@@ -1998,8 +1998,8 @@ fn status_body(status: &Status, ctx: &Ctx, detail: bool, verdict: &FilterVerdict
             (music_metadata(status, ctx))
             (media_section(status, ctx, &verdict.blur))
             (music_actions(status, ctx))
-            (webxdc_invitation_card(status.0.get("webxdc_invitation")))
-            (preview_card(status))
+            (webxdc_invitation_card(ctx.locale, status.0.get("webxdc_invitation")))
+            (preview_card(ctx.locale, status))
         } @else {
             // A content warning is a single gate over the whole post: its text,
             // poll and media all live inside one toggle, so a sensitive post
@@ -2017,8 +2017,8 @@ fn status_body(status: &Status, ctx: &Ctx, detail: bool, verdict: &FilterVerdict
                 (music_metadata(status, ctx))
                 (blur_gated_gallery(status, ctx, &verdict.blur))
                 (music_actions(status, ctx))
-                (webxdc_invitation_card(status.0.get("webxdc_invitation")))
-                (preview_card(status))
+                (webxdc_invitation_card(ctx.locale, status.0.get("webxdc_invitation")))
+                (preview_card(ctx.locale, status))
             }
             (quote_section(status, ctx, detail))
         }
@@ -2699,7 +2699,7 @@ fn cited_status_card_with(
 /// content: thumbnail, provider, title, description, the whole card one
 /// external link. The entity builder only attaches cards to statuses without
 /// media or quotes, so no gating is needed here.
-fn preview_card(status: &Status) -> Markup {
+fn preview_card(locale: crate::web::i18n::Locale, status: &Status) -> Markup {
     if let Some(card) = status.card() {
         if status
             .0
@@ -2710,7 +2710,7 @@ fn preview_card(status: &Status) -> Markup {
         {
             return html! {};
         }
-        link_card(card)
+        link_card(locale, card)
     } else {
         html! {}
     }
@@ -2718,7 +2718,7 @@ fn preview_card(status: &Status) -> Markup {
 
 /// One `PreviewCard` entity as a link card — the status preview card and the
 /// Explore News tab share this rendering.
-pub fn link_card(card: &Value) -> Markup {
+pub fn link_card(locale: crate::web::i18n::Locale, card: &Value) -> Markup {
     let field = |key: &str| card.get(key).and_then(Value::as_str).unwrap_or_default();
     let url = field("url");
     if url.is_empty() {
@@ -2753,7 +2753,7 @@ pub fn link_card(card: &Value) -> Markup {
                     span.preview-card__desc { (field("description")) }
                 }
                 @if !field("author_name").is_empty() {
-                    span.preview-card__author { "by " (field("author_name")) }
+                    span.preview-card__author { (locale.text("ui-view-by")) " " (field("author_name")) }
                 }
             }
         }
@@ -4337,7 +4337,7 @@ pub(crate) fn reaction_picker(base: &str, csrf: &str, return_to: &str, locale: L
     let picker_href = format!("{base}/reaction?{query}");
     html! {
         div.reaction-picker data-reaction-picker data-react-base=(base)
-            data-unicode-catalog=(super::assets::EMOJI_CATALOG_PATH) {
+            data-unicode-catalog=(if locale.tag()=="ru" {super::assets::EMOJI_CATALOG_RU_PATH} else {super::assets::EMOJI_CATALOG_PATH}) {
             a.action.action--react href=(picker_href) data-emoji-trigger
                 aria-haspopup="true" aria-expanded="false" title=(add_reaction) {
                 (icon("emoji"))
@@ -4683,6 +4683,7 @@ pub fn language_combo(
 /// for preferences that fall back to another setting when unset (the
 /// translate-to language follows the default posting language).
 pub fn language_combo_optional(
+    locale: crate::web::i18n::Locale,
     name: &str,
     label: &str,
     options: &[&'static Language],
@@ -4690,6 +4691,7 @@ pub fn language_combo_optional(
     none_label: &str,
 ) -> Markup {
     language_combo_optional_with_id(
+        locale,
         name,
         label,
         options,
@@ -4701,7 +4703,12 @@ pub fn language_combo_optional(
 }
 
 /// Scoped picker IDs allow separate video metadata and caption forms on one page.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "shared picker carries its locale, selection and accessibility IDs"
+)]
 pub(super) fn language_combo_optional_with_id(
+    locale: crate::web::i18n::Locale,
     name: &str,
     label: &str,
     options: &[&'static Language],
@@ -4739,7 +4746,7 @@ pub(super) fn language_combo_optional_with_id(
             }
             div.compose__combo-pop data-combo-pop hidden {
                 input.compose__combo-search type="text" data-combo-search
-                    placeholder="Search languages" aria-label="Search languages"
+                    placeholder=(locale.text("ui-view-search-languages")) aria-label=(locale.text("ui-view-search-languages"))
                     role="combobox" aria-autocomplete="list" aria-expanded="false"
                     aria-controls=(list_id)
                     autocomplete="off";
@@ -5977,7 +5984,7 @@ pub fn media_wall(statuses: &[Value], ctx: &Ctx) -> Markup {
             || !verdict.warn.is_empty();
         let permalink = status.permalink_anchored();
         for item in proper.media() {
-            tiles.push(media_wall_tile(item, &permalink, gated));
+            tiles.push(media_wall_tile(ctx.locale, item, &permalink, gated));
         }
     }
     if tiles.is_empty() {
@@ -5994,7 +6001,12 @@ pub fn media_wall(statuses: &[Value], ctx: &Ctx) -> Markup {
 /// the media file rides along in `data-media-url` so the lightbox can show it
 /// in place. Video/audio/unknown attachments stay plain post links (the
 /// lightbox has no player for them) with a kind badge saying so.
-fn media_wall_tile(item: &Value, permalink: &str, gated: bool) -> Markup {
+fn media_wall_tile(
+    locale: crate::web::i18n::Locale,
+    item: &Value,
+    permalink: &str,
+    gated: bool,
+) -> Markup {
     let kind = item
         .get("type")
         .and_then(Value::as_str)
@@ -6032,11 +6044,11 @@ fn media_wall_tile(item: &Value, permalink: &str, gated: bool) -> Markup {
             }
             @if gated || kind != "image" || !alt.is_empty() {
                 div.media__badges {
-                    @if gated { span.media__badge { "Sensitive" } }
+                    @if gated { span.media__badge { (locale.text("ui-view-sensitive")) } }
                     @match kind {
                         "gifv" => { span.media__badge { "GIF" } }
-                        "video" => { span.media__badge { "Video" } }
-                        "audio" => { span.media__badge { "Audio" } }
+                        "video" => { span.media__badge { (locale.text("ui-view-video")) } }
+                        "audio" => { span.media__badge { (locale.text("ui-view-audio")) } }
                         _ => {}
                     }
                     @if !alt.is_empty() { (alt_badge(alt)) }
@@ -6061,40 +6073,40 @@ pub fn account_card(account: &Account) -> Markup {
 }
 
 /// The human-readable action phrase for a notification kind.
-fn notification_label(kind: &str) -> &'static str {
-    match kind {
-        "follow" => "followed you",
-        "follow_request" => "requested to follow you",
-        "favourite" => "favourited your post",
-        "music.favourite" => "favourited your music",
-        "music.share" => "shared music with you",
-        "music.download" => "prepared your music download",
-        "webmention" => "mentioned you on a website",
-        "reblog" => "boosted your post",
-        "mention" => "mentioned you",
-        "status" => "posted",
-        "live" => "is live now",
-        "poll" => "ran a poll that ended",
-        "update" => "edited a post",
-        "quoted_update" => "edited a post you quoted",
-        "quote" => "quoted your post",
-        "pleroma:emoji_reaction" => "reacted to your post",
-        "admin.sign_up" => "signed up",
-        "admin.report" => "filed a report",
-        "severed_relationships" => "relationships were severed",
-        "moderation_warning" => "received a moderation warning",
-        "added_to_collection" => "added you to a collection",
-        "collection_update" => "edited a collection you're in",
-        "annual_report" => "made your annual report available",
+fn notification_label(kind: &str, locale: Locale) -> String {
+    locale.text(match kind {
+        "follow" => "notice-followed-you",
+        "follow_request" => "notice-requested-to-follow-you",
+        "favourite" => "notice-favourited-your-post",
+        "music.favourite" => "notice-favourited-your-music",
+        "music.share" => "notice-shared-music-with-you",
+        "music.download" => "notice-prepared-your-music-download",
+        "webmention" => "notice-mentioned-you-on-a-website",
+        "reblog" => "notice-boosted-your-post",
+        "mention" => "notice-mentioned-you",
+        "status" => "notice-posted",
+        "live" => "notice-is-live-now",
+        "poll" => "notice-ran-a-poll-that-ended",
+        "update" => "notice-edited-a-post",
+        "quoted_update" => "notice-edited-a-post-you-quoted",
+        "quote" => "notice-quoted-your-post",
+        "pleroma:emoji_reaction" => "notice-reacted-to-your-post",
+        "admin.sign_up" => "notice-signed-up",
+        "admin.report" => "notice-filed-a-report",
+        "severed_relationships" => "notice-relationships-were-severed",
+        "moderation_warning" => "notice-received-a-moderation-warning",
+        "added_to_collection" => "notice-added-you-to-a-collection",
+        "collection_update" => "notice-edited-a-collection-you-re-in",
+        "annual_report" => "notice-made-your-annual-report-available",
         // Event participation (E-track). Without these the row reads "sent you a
         // notification", which tells the reader nothing about what to do next.
-        "event.participation" => "responded to your event",
-        "event.accepted" => "confirmed your attendance",
-        "event.rejected" => "declined your attendance",
-        "event.changed" => "changed an event you're attending",
-        "event.invite" => "invited you to an event",
-        _ => "sent you a notification",
-    }
+        "event.participation" => "notice-responded-to-your-event",
+        "event.accepted" => "notice-confirmed-your-attendance",
+        "event.rejected" => "notice-declined-your-attendance",
+        "event.changed" => "notice-changed-an-event-you-re-attending",
+        "event.invite" => "notice-invited-you-to-an-event",
+        _ => "notice-sent-you-a-notification",
+    })
 }
 
 /// A collection notification carries the collection itself, not a status. Give
@@ -6102,10 +6114,11 @@ fn notification_label(kind: &str) -> &'static str {
 /// description, size, a direct link, and the membership-revocation action.
 fn collection_notification(note: &Value, actor: &Account, ctx: &Ctx, kind: &str) -> Markup {
     let collection = note.get("collection").filter(|value| value.is_object());
+    let unavailable = ctx.locale.text("collection-unavailable");
     let name = collection
         .and_then(|value| value.get("name"))
         .and_then(Value::as_str)
-        .unwrap_or("Unavailable collection");
+        .unwrap_or(&unavailable);
     let description = collection
         .and_then(|value| value.get("description"))
         .and_then(Value::as_str)
@@ -6134,14 +6147,17 @@ fn collection_notification(note: &Value, actor: &Account, ctx: &Ctx, kind: &str)
             })
         });
     let leave_action = collection_id.map(|id| format!("/web/collections/{id}/leave"));
-    let leave_message = format!("Remove yourself from {name}?");
+    let leave_message = ctx.locale.plain_with(
+        "notice-leave-collection",
+        &[("name", name)].into_iter().collect(),
+    );
     html! {
         article.notification data-kind=(kind) {
             p.notification__label {
                 span.notification__icon { (icon(notification_icon(kind))) }
                 span.notification__label-body {
                     a.notification__actor href=(actor.profile_path()) { (actor.name_markup()) }
-                    span.notification__label-detail { (notification_label(kind)) }
+                    span.notification__label-detail { (notification_label(kind, ctx.locale)) }
                 }
             }
             section.notification__object.notification__collection {
@@ -6156,11 +6172,11 @@ fn collection_notification(note: &Value, actor: &Account, ctx: &Ctx, kind: &str)
                     div.notification__object-description { (PreEscaped(description)) }
                 }
                 p.notification__object-meta {
-                    (item_count) " " (if item_count == 1 { "member" } else { "members" })
+                    (ctx.locale.plain_with("notice-collection-size", &[("count", i64::try_from(item_count).unwrap_or(i64::MAX))].into_iter().collect()))
                 }
-                nav.notification__actions aria-label="Collection actions" {
+                nav.notification__actions aria-label=(ctx.locale.text("ui-view-collection-actions")) {
                     @if let Some(url) = url {
-                        a.notification__action href=(url) { "Open collection" }
+                        a.notification__action href=(url) { (ctx.locale.text("ui-view-open-collection")) }
                     }
                     @if is_member
                         && let (Some(csrf), Some(action)) = (ctx.csrf, leave_action.as_deref()) {
@@ -6170,7 +6186,7 @@ fn collection_notification(note: &Value, actor: &Account, ctx: &Ctx, kind: &str)
                             input type="hidden" name="return_to" value=(ctx.return_to);
                             (confirmation_fields(action, Some(&leave_message)))
                             button.notification__action.notification__action--danger type="submit" {
-                                "Remove me"
+                                (ctx.locale.text("ui-view-remove-me"))
                             }
                         }
                     }
@@ -6180,13 +6196,13 @@ fn collection_notification(note: &Value, actor: &Account, ctx: &Ctx, kind: &str)
     }
 }
 
-fn report_category(category: &str) -> &'static str {
-    match category {
-        "spam" => "spam",
-        "legal" => "illegal content",
-        "violation" => "a rule violation",
-        _ => "another concern",
-    }
+fn report_category(category: &str, locale: Locale) -> String {
+    locale.text(match category {
+        "spam" => "notice-spam",
+        "legal" => "notice-illegal-content",
+        "violation" => "notice-a-rule-violation",
+        _ => "notice-another-concern",
+    })
 }
 
 /// Staff report notifications embed the report. Render its target, category,
@@ -6220,13 +6236,10 @@ fn admin_report_notification(note: &Value, actor: &Account, ctx: &Ctx) -> Markup
                 span.notification__label-body {
                     a.notification__actor href=(actor.profile_path()) { (actor.name_markup()) }
                     span.notification__label-detail {
-                        "reported "
-                        @if let Some(target) = &target {
-                            a.notification__target href=(target.profile_path()) { (target.name_markup()) }
-                        } @else {
-                            "an account"
-                        }
-                        " for " (report_category(category))
+                        @let target = if let Some(target) = &target {
+                            html! {a.notification__target href=(target.profile_path()) { (target.name_markup()) }}
+                        } else {html! {(ctx.locale.text("ui-view-an-account"))}};
+                        (ctx.locale.markup("notice-report-detail", &[("target",target),("category",html! {(report_category(category, ctx.locale))})]))
                         @if let Some(group)=report.and_then(|r|r.get("group")).filter(|g|g.is_object()) {
                             " · " a href=(Account(group).profile_path()) {(Account(group).name_markup())}
                         }
@@ -6234,59 +6247,59 @@ fn admin_report_notification(note: &Value, actor: &Account, ctx: &Ctx) -> Markup
                 }
             }
             p.notification__object-meta {
-                @if cited == 0 { "No posts were attached." }
-                @else { (cited) " " (if cited == 1 { "post was" } else { "posts were" }) " attached." }
+                @if cited == 0 { (ctx.locale.text("ui-view-no-posts-were-attached")) }
+                @else { (ctx.locale.plain_with("notice-cited-posts", &[("count", i64::try_from(cited).unwrap_or(i64::MAX))].into_iter().collect())) }
             }
             @if !comment.is_empty() {
                 blockquote.notification__report-comment { (comment) }
             }
             @if let Some(href) = report.and_then(|value| value.get("action_url")).and_then(Value::as_str) {
-                nav.notification__actions aria-label="Report actions" {
-                    a.notification__action href=(href) { "Review report" }
+                nav.notification__actions aria-label=(ctx.locale.text("ui-view-report-actions")) {
+                    a.notification__action href=(href) { (ctx.locale.text("ui-view-review-report")) }
                 }
             } @else if ctx.admin.manage_reports && let Some(id) = report_id {
-                nav.notification__actions aria-label="Report actions" {
-                    a.notification__action href=(format!("/admin/reports/{id}")) { "Review report" }
+                nav.notification__actions aria-label=(ctx.locale.text("ui-view-report-actions")) {
+                    a.notification__action href=(format!("/admin/reports/{id}")) { (ctx.locale.text("ui-view-review-report")) }
                 }
             }
         }
     }
 }
 
-fn moderation_warning_label(action: &str) -> &'static str {
-    match action {
-        "disable" => "Your account has been disabled",
-        "mark_statuses_as_sensitive" => "Some of your posts were marked as sensitive",
-        "delete_statuses" => "Some of your posts were removed",
-        "sensitive" => "Your posts will now be marked as sensitive",
-        "silence" => "Your account has been limited",
-        "suspend" => "Your account has been suspended",
-        _ => "Your account has received a moderation warning",
-    }
+fn moderation_warning_label(action: &str, locale: Locale) -> String {
+    locale.text(match action {
+        "disable" => "notice-your-account-has-been-disabled",
+        "mark_statuses_as_sensitive" => "notice-some-of-your-posts-were-marked-as-sensitive",
+        "delete_statuses" => "notice-some-of-your-posts-were-removed",
+        "sensitive" => "notice-your-posts-will-now-be-marked-as-sensitive",
+        "silence" => "notice-your-account-has-been-limited",
+        "suspend" => "notice-your-account-has-been-suspended",
+        _ => "notice-your-account-has-received-a-moderation-warning",
+    })
 }
 
 /// Compatibility system events carry a placeholder account in the wire
 /// envelope, but that account did not perform the event. Keep it out of the
 /// sentence and present the actual consequence instead.
-fn system_notification(kind: &str) -> Markup {
+fn system_notification(kind: &str, locale: Locale) -> Markup {
     let (label, detail) = if kind == "severed_relationships" {
         (
-            "Some follow relationships were severed",
-            "A server-level moderation or availability event removed one or more follows.",
+            "notice-some-follow-relationships-were-severed",
+            "notice-a-server-level-moderation-or-availability-event-removed-one-or-more",
         )
     } else {
         (
-            "Your annual report is ready",
-            "A summary of your activity for the year is available.",
+            "notice-your-annual-report-is-ready",
+            "notice-a-summary-of-your-activity-for-the-year-is-available",
         )
     };
     html! {
         article.notification data-kind=(kind) {
             p.notification__label {
                 span.notification__icon { (icon(notification_icon(kind))) }
-                span.notification__label-body { (label) }
+                span.notification__label-body { (locale.text(label)) }
             }
-            p.notification__system-detail { (detail) }
+            p.notification__system-detail { (locale.text(detail)) }
         }
     }
 }
@@ -6385,13 +6398,13 @@ pub fn notification_item(note: &Value, ctx: &Ctx) -> Markup {
             article.notification data-kind=(kind) {
                 p.notification__label {
                     span.notification__icon { (icon(notification_icon(kind))) }
-                    span.notification__label-body { (moderation_warning_label(action)) }
+                    span.notification__label-body { (moderation_warning_label(action, ctx.locale)) }
                 }
                 @if !text.is_empty() {
                     p.notification__warning-text { (text) }
                 }
                 p.notification__warning-link {
-                    a href="/settings/strikes" { "Review the action and appeal" }
+                    a href="/settings/strikes" { (ctx.locale.text("ui-view-review-the-action-and-appeal")) }
                 }
             }
         };
@@ -6411,7 +6424,7 @@ pub fn notification_item(note: &Value, ctx: &Ctx) -> Markup {
     // These are system events, not actions performed by the account carried in
     // Mastodon's compatibility envelope. Never imply that account caused them.
     if matches!(kind, "severed_relationships" | "annual_report") {
-        return system_notification(kind);
+        return system_notification(kind, ctx.locale);
     }
     // Pleroma emoji reactions carry the reacted emoji; show it inline rather
     // than collapsing to the generic phrase. A custom emoji brings its image
@@ -6431,7 +6444,7 @@ pub fn notification_item(note: &Value, ctx: &Ctx) -> Markup {
                 span.notification__label-body {
                     a.notification__actor href=(actor.profile_path()) { (actor.name_markup()) }
                     span.notification__label-detail {
-                        (notification_label(kind))
+                        (notification_label(kind, ctx.locale))
                         @if kind == "pleroma:emoji_reaction" && !emoji.is_empty() {
                             " " span.notification__emoji {
                                 @if emoji_url.is_empty() { (emoji) }
@@ -6450,22 +6463,22 @@ pub fn notification_item(note: &Value, ctx: &Ctx) -> Markup {
                 @if kind == "follow_request" {
                     p.notification__warning-link {
                         a href="/settings/relationships?rel=requests" {
-                            "Review follow requests"
+                            (ctx.locale.text("ui-view-review-follow-requests"))
                         }
                     }
                 }
                 @if kind == "admin.sign_up" && ctx.admin.manage_users {
                     p.notification__warning-link {
                         a href=(format!("/admin/accounts/{}", actor.id())) {
-                            "Review account"
+                            (ctx.locale.text("ui-view-review-account"))
                         }
                     }
                 }
             }
             @if kind == "event.participation" && let Some(status) = status {
-                nav.notification__actions aria-label="Event actions" {
+                nav.notification__actions aria-label=(ctx.locale.text("ui-view-event-actions")) {
                     a.notification__action href=(Status(status).permalink()) {
-                        "Open event and manage attendees"
+                        (ctx.locale.text("ui-view-open-event-and-manage-attendees"))
                     }
                 }
             }
@@ -6619,7 +6632,10 @@ pub fn hashtag_list(tags: &[String]) -> Markup {
 }
 
 /// A link to session details; rendering never resolves or executes the app.
-pub fn webxdc_invitation_card(invitation: Option<&Value>) -> Markup {
+pub fn webxdc_invitation_card(
+    locale: crate::web::i18n::Locale,
+    invitation: Option<&Value>,
+) -> Markup {
     let Some(invitation) = invitation.filter(|v| v.is_object()) else {
         return html! {};
     };
@@ -6628,7 +6644,7 @@ pub fn webxdc_invitation_card(invitation: Option<&Value>) -> Markup {
     html! {
         a.webxdc-invitation href=(href) {
             span.webxdc-invitation__icon aria-hidden="true" { (icon("apps")) }
-            span { strong { (name) } span.webxdc-muted { "App invitation · View session" } }
+            span { strong { (name) } span.webxdc-muted { (locale.text("ui-view-app-invitation-view-session")) } }
             span.webxdc-invitation__arrow aria-hidden="true" { "→" }
         }
     }
@@ -6935,13 +6951,14 @@ mod tests {
 
     #[test]
     fn profile_media_tiles_keep_alt_disclosures_outside_the_post_link() {
+        let locale = Locale::default();
         let item = json!({
             "type": "video",
             "url": "/media/video.mp4",
             "preview_url": "/media/poster.jpg",
             "description": "A person signing hello",
         });
-        let rendered = media_wall_tile(&item, "/@alice/1#post-1", false).into_string();
+        let rendered = media_wall_tile(locale, &item, "/@alice/1#post-1", false).into_string();
 
         assert!(rendered.contains(r#"<figure class="media-wall__item">"#));
         assert!(
@@ -7397,7 +7414,7 @@ mod tests {
                 continue;
             }
             assert_ne!(
-                notification_label(kind),
+                notification_label(kind, Locale::default()),
                 "sent you a notification",
                 "notification kind {kind} fell through to the generic label"
             );

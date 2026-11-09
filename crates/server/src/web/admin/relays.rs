@@ -38,49 +38,55 @@ pub async fn index(
             .collect();
     let csrf = admin.user.csrf.as_str();
     let body = html! {
-        (flash_banner(query.flash.as_deref()))
+        (flash_banner(admin.user.locale, query.flash.as_deref()))
         p.admin__lead {
-            "Relays forward public posts between servers. Subscribing sends a "
-            "follow request from this server's instance actor; traffic starts "
-            "once the relay accepts."
+            (admin.user.locale.text("staff-relays-forward-public-posts-between-servers-subscribing-sends-a-follow"))
         }
         section.admin-form {
-            h3 { "Add a relay" }
+            h3 { (admin.user.locale.text("staff-add-a-relay")) }
             form method="post" action="/web/admin/relays" {
                 input type="hidden" name="csrf" value=(csrf);
                 label {
-                    "Relay inbox URL, or an instance address"
-                    input type="text" name="inbox_url" placeholder="relay.example or mobilizon.local"
+                    (admin.user.locale.text("staff-relay-inbox-url-or-an-instance-address"))
+                    input type="text" name="inbox_url" placeholder=(admin.user.locale.text("staff-relay-example-or-mobilizon-local"))
                         required;
                 }
                 p.admin__hint {
-                    "A bare address (\"mobilizon.local\") is resolved to that "
-                    "server's own relay actor. For Mobilizon that is the only "
-                    "channel carrying events organized by a person rather than "
-                    "by a group — a Mobilizon profile cannot be followed."
+                    (admin.user.locale.text("staff-a-bare-address-mobilizon-local-is-resolved-to-that-server"))
                 }
-                button type="submit" { "Save and subscribe" }
+                button type="submit" { (admin.user.locale.text("staff-save-and-subscribe")) }
             }
         }
         section.admin-list {
-            h3 { "Relays" }
+            h3 { (admin.user.locale.text("staff-relays")) }
             @if relays.is_empty() {
-                p.empty { "No relays configured." }
+                p.empty { (admin.user.locale.text("staff-no-relays-configured")) }
             }
             @for item in &relays {
-                (relay_row(item, activity.get(&item.id).copied().unwrap_or_default(), csrf))
+                (relay_row(admin.user.locale, item, activity.get(&item.id).copied().unwrap_or_default(), csrf))
             }
         }
     };
-    Ok(admin_shell(&admin, "/admin/relays", "Relays", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/relays",
+        &admin.user.locale.text("staff-relays"),
+        &body,
+    )
+    .into_response())
 }
 
-fn relay_row(item: &Relay, activity: relay::RelayActivity, csrf: &str) -> Markup {
+fn relay_row(
+    locale: crate::web::i18n::Locale,
+    item: &Relay,
+    activity: relay::RelayActivity,
+    csrf: &str,
+) -> Markup {
     let state_label = match item.state.as_str() {
-        "accepted" => "Enabled",
-        "pending" => "Waiting for approval",
-        "rejected" => "Rejected",
-        _ => "Disabled",
+        "accepted" => &locale.text("staff-enabled"),
+        "pending" => &locale.text("staff-waiting-for-approval"),
+        "rejected" => &locale.text("staff-rejected"),
+        _ => &locale.text("staff-disabled"),
     };
     html! {
         article.admin-record {
@@ -89,25 +95,25 @@ fn relay_row(item: &Relay, activity: relay::RelayActivity, csrf: &str) -> Markup
                 span.admin-badge { (state_label) }
             }
             p.admin-record__stats {
-                (activity.total) " activities received — " (activity.last_week) " in the last 7 days"
+                (activity.total) " " (locale.text("staff-activities-received")) " " (activity.last_week) " " (locale.text("staff-in-the-last-7-days"))
             }
             div.admin-actions {
                 @if item.state == "accepted" || item.state == "pending" {
                     form method="post" action=(format!("/web/admin/relays/{}/op", item.id)) {
                         input type="hidden" name="csrf" value=(csrf);
                         input type="hidden" name="op" value="disable";
-                        button type="submit" { "Disable" }
+                        button type="submit" { (locale.text("staff-disable")) }
                     }
                 } @else {
                     form method="post" action=(format!("/web/admin/relays/{}/op", item.id)) {
                         input type="hidden" name="csrf" value=(csrf);
                         input type="hidden" name="op" value="enable";
-                        button type="submit" { "Enable" }
+                        button type="submit" { (locale.text("staff-enable")) }
                     }
                 }
                 form method="post" action=(format!("/web/admin/relays/{}/delete", item.id)) {
                     input type="hidden" name="csrf" value=(csrf);
-                    button.admin-danger type="submit" { "Delete" }
+                    button.admin-danger type="submit" { (locale.text("staff-delete")) }
                 }
             }
         }
@@ -231,14 +237,15 @@ pub async fn delete(
 }
 
 /// Relay-specific flash codes, falling through to the shared banner.
-fn flash_banner(flash: Option<&str>) -> Markup {
+fn flash_banner(locale: crate::web::i18n::Locale, flash: Option<&str>) -> Markup {
     match flash {
         Some("duplicate") => html! {
-            p.admin-flash.is-error role="alert" { "That relay is already configured." }
+            p.admin-flash.is-error role="alert" { (locale.text("staff-that-relay-is-already-configured")) }
         },
         _ => super::flash_banner(
+            locale,
             flash,
-            "That relay could not be saved. The inbox must be an https:// URL.",
+            &locale.text("staff-that-relay-could-not-be-saved-the-inbox-must-be"),
         ),
     }
 }

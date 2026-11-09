@@ -186,7 +186,10 @@ async fn submit_inner(
             result => {
                 video_draft::cancel(&state.pool, id, user.current.account.id).await?;
                 result?;
-                Err(ApiError::Conflict("Import draft was cancelled".into()))
+                Err(ApiError::Conflict(
+                    crate::web::i18n::Locale::current()
+                        .plain("web-error-import-draft-was-cancelled"),
+                ))
             }
         }
     }

@@ -110,7 +110,11 @@ pub(super) async fn verify(
     room: &Room,
     proof: &Value,
 ) -> Result<Identity, ApiError> {
-    let denied = || ApiError::Unauthorized("Chat sign-in expired".into());
+    let denied = || {
+        ApiError::Unauthorized(
+            crate::web::i18n::Locale::current().plain("web-error-chat-sign-in-expired"),
+        )
+    };
     let origin = Url::parse(proof["issuer"].as_str().ok_or_else(denied)?).map_err(|_| denied())?;
     if origin.scheme() != "https"
         || origin.path() != "/"

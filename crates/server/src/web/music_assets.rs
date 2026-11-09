@@ -355,22 +355,26 @@ pub async fn import(
     let mut csrf = None;
     let mut upload = None;
     let mut fields = Vec::new();
-    while let Some(field) = form
-        .next_field()
-        .await
-        .map_err(|_| ApiError::BadRequest("Invalid audio upload".into()))?
-    {
+    while let Some(field) = form.next_field().await.map_err(|_| {
+        ApiError::BadRequest(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-audio-upload"),
+        )
+    })? {
         match field.name() {
             Some("csrf") => csrf = Some(field.text().await.unwrap_or_default()),
             Some("file") => {
                 if upload.is_some() {
-                    return Err(ApiError::Unprocessable("Upload one track at a time".into()));
+                    return Err(ApiError::Unprocessable(
+                        crate::web::i18n::Locale::current()
+                            .plain("web-error-upload-one-track-at-a-time"),
+                    ));
                 }
                 let name = field.file_name().unwrap_or("Untitled track").to_owned();
-                let bytes = field
-                    .bytes()
-                    .await
-                    .map_err(|_| ApiError::BadRequest("Invalid audio upload".into()))?;
+                let bytes = field.bytes().await.map_err(|_| {
+                    ApiError::BadRequest(
+                        crate::web::i18n::Locale::current().plain("web-error-invalid-audio-upload"),
+                    )
+                })?;
                 upload = Some((name, bytes.to_vec()));
             }
             Some(name @ ("title" | "artist" | "album" | "operation")) => {
@@ -383,12 +387,19 @@ pub async fn import(
     if csrf.as_deref() != Some(user.csrf.as_str()) {
         return Ok(super::session::csrf_rejection());
     }
-    let (name, bytes) =
-        upload.ok_or_else(|| ApiError::Unprocessable("Choose an audio file".into()))?;
+    let (name, bytes) = upload.ok_or_else(|| {
+        ApiError::Unprocessable(
+            crate::web::i18n::Locale::current().plain("web-error-choose-an-audio-file"),
+        )
+    })?;
     let publish = match settings::field(&fields, "operation") {
         None | Some("store") => false,
         Some("publish") => true,
-        _ => return Err(ApiError::Unprocessable("Choose upload or publish".into())),
+        _ => {
+            return Err(ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-choose-upload-or-publish"),
+            ));
+        }
     };
     if publish {
         user.current.require_scope("write:statuses")?;
@@ -396,7 +407,8 @@ pub async fn import(
     for (key, value) in &fields {
         if key != "operation" && (value.chars().count() > 200 || value.contains('\0')) {
             return Err(ApiError::Unprocessable(
-                "Audio title and credits must be at most 200 characters".into(),
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-audio-title-and-credits-must-be-at-most-200"),
             ));
         }
     }
@@ -449,7 +461,9 @@ fn upload_edit(asset: &Asset, fields: &[(String, String)], publish: bool) -> Opt
 fn pairs(user: &WebUser, body: &Bytes) -> Result<Vec<(String, String)>, ApiError> {
     let pairs = settings::form_pairs(body).map_err(ApiError::Unprocessable)?;
     if settings::field(&pairs, "csrf") != Some(user.csrf.as_str()) {
-        return Err(ApiError::Forbidden("Invalid form token".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-form-token"),
+        ));
     }
     Ok(pairs)
 }
@@ -466,9 +480,11 @@ pub async fn edit(
         if v.is_empty() {
             Ok(None)
         } else {
-            v.parse()
-                .map(Some)
-                .map_err(|_| ApiError::Unprocessable("Invalid music number".into()))
+            v.parse().map(Some).map_err(|_| {
+                ApiError::Unprocessable(
+                    crate::web::i18n::Locale::current().plain("web-error-invalid-music-number"),
+                )
+            })
         }
     };
     let input = Edit {
@@ -512,7 +528,11 @@ pub async fn grant(
     let enabled = match settings::field(&form, "operation") {
         Some("grant") => true,
         Some("revoke") => false,
-        _ => return Err(ApiError::Unprocessable("Choose grant or revoke".into())),
+        _ => {
+            return Err(ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-choose-grant-or-revoke"),
+            ));
+        }
     };
     music_assets::grant(&state, user.current.account.id, id, target.id, enabled).await?;
     Ok(settings::redirect_to(&format!("/music/assets/{id}")))

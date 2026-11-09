@@ -44,58 +44,60 @@ pub async fn index(
         .filter(|a| !a.is_empty());
 
     let fetch_result = match url {
-        Some(url) => Some(fetch_section(&state, url).await),
+        Some(url) => Some(fetch_section(admin.user.locale, &state, url).await),
         None => None,
     };
     let webfinger_result = match acct {
-        Some(acct) => Some(webfinger_outcome(&state, acct).await),
+        Some(acct) => Some(webfinger_outcome(admin.user.locale, &state, acct).await),
         None => None,
     };
 
     let body = html! {
         p.admin__lead {
-            "Read-only probes against other servers, as this server sees them "
-            "— the web face of "
-            code { "plamenu federation fetch" }
-            " and "
-            code { "plamenu federation webfinger" }
-            ". Requests are signed as the instance actor."
+            (admin.user.locale.text("staff-read-only-probes-against-other-servers-as-this-server-sees")) " "
+            code { (admin.user.locale.text("staff-plamenu-federation-fetch")) }
+            " " (admin.user.locale.text("staff-and")) " "
+            code { (admin.user.locale.text("staff-plamenu-federation-webfinger")) }
+            (admin.user.locale.text("staff-requests-are-signed-as-the-instance-actor"))
         }
         section.admin-list {
-            h3 { "Fetch an object" }
+            h3 { (admin.user.locale.text("staff-fetch-an-object")) }
             form.admin-filter method="get" action="/admin/federation-debug" {
                 label {
-                    "Object or permalink URL"
+                    (admin.user.locale.text("staff-object-or-permalink-url"))
                     input type="url" name="url" value=(url.unwrap_or_default())
                         placeholder="https://example.social/@someone/123";
                 }
-                button type="submit" { "Fetch" }
+                button type="submit" { (admin.user.locale.text("staff-fetch")) }
             }
             p.settings-field__hint {
-                "A signed ActivityPub GET that follows a human permalink to "
-                "its canonical object — paste a status or profile URL to see "
-                "the JSON the origin serves us."
+                (admin.user.locale.text("staff-a-signed-activitypub-get-that-follows-a-human-permalink-to"))
             }
             @if let Some(result) = fetch_result { (result) }
         }
         section.admin-list {
-            h3 { "Resolve a handle" }
+            h3 { (admin.user.locale.text("staff-resolve-a-handle")) }
             form.admin-filter method="get" action="/admin/federation-debug" {
                 label {
-                    "Handle"
+                    (admin.user.locale.text("staff-handle"))
                     input type="text" name="acct" value=(acct.unwrap_or_default())
                         placeholder="someone@example.social";
                 }
-                button type="submit" { "Resolve" }
+                button type="submit" { (admin.user.locale.text("staff-resolve")) }
             }
             p.settings-field__hint {
-                "WebFinger only — lists every actor the home server advertises "
-                "for the handle without creating or touching any local record."
+                (admin.user.locale.text("staff-webfinger-only-lists-every-actor-the-home-server-advertises-for"))
             }
             @if let Some(result) = webfinger_result { (result) }
         }
     };
-    Ok(admin_shell(&admin, "/admin/federation-debug", "Federation debug", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/federation-debug",
+        &admin.user.locale.text("staff-federation-debug"),
+        &body,
+    )
+    .into_response())
 }
 
 /// The signed-fetch probe outcome: pretty JSON or the client's error. A
@@ -103,14 +105,14 @@ pub async fn index(
 /// page exists to show the *underlying* failure, and the pre-flight refusal
 /// alone says nothing about it. The probe records its outcome like any fetch,
 /// so a success also clears the suppression.
-async fn fetch_section(state: &AppState, url: &str) -> Markup {
+async fn fetch_section(locale: crate::web::i18n::Locale, state: &AppState, url: &str) -> Markup {
     let suppression = match state.federation.fetch_object_following(url).await {
-        Ok(object) => return fetched_json(url, &object, None),
+        Ok(object) => return fetched_json(locale, url, &object, None),
         Err(FederationError::FetchSuppressed(key)) => key,
         Err(error) => {
             return html! {
                 p.admin-flash.is-error role="alert" {
-                    "Fetch failed: " (error.to_string())
+                    (locale.text("staff-fetch-failed")) " " (error.to_string())
                 }
             };
         }
@@ -120,12 +122,12 @@ async fn fetch_section(state: &AppState, url: &str) -> Markup {
         .fetch_object_following_ignoring_budget(url)
         .await
     {
-        Ok(object) => fetched_json(url, &object, Some(&suppression)),
+        Ok(object) => fetched_json(locale, url, &object, Some(&suppression)),
         Err(error) => html! {
             p.admin-flash.is-error role="alert" {
-                "Fetch suppressed by the finite failure budget for "
+                (locale.text("staff-fetch-suppressed-by-the-finite-failure-budget-for")) " "
                 code { (suppression) }
-                " — probed past it for this page, and the underlying failure is:"
+                " " (locale.text("staff-probed-past-it-for-this-page-and-the-underlying-failure"))
             }
             p.admin-flash.is-error role="alert" {
                 (error.to_string())
@@ -135,6 +137,7 @@ async fn fetch_section(state: &AppState, url: &str) -> Markup {
 }
 
 fn fetched_json(
+    locale: crate::web::i18n::Locale,
     url: &str,
     object: &serde_json::Value,
     cleared_suppression: Option<&str>,
@@ -143,24 +146,27 @@ fn fetched_json(
     html! {
         @if let Some(key) = cleared_suppression {
             p.admin-flash role="status" {
-                "The finite failure budget for " code { (key) }
-                " had suppressed this fetch, but probing past it succeeded — "
-                "the suppression is now cleared."
+                (locale.text("staff-the-finite-failure-budget-for")) " " code { (key) }
+                " " (locale.text("staff-had-suppressed-this-fetch-but-probing-past-it-succeeded-the"))
             }
         }
-        p.admin-flash role="status" { "Fetched " code { (url) } "." }
+        p.admin-flash role="status" { (locale.text("staff-fetched")) " " code { (url) } "." }
         pre.admin-debug__json { code { (pretty) } }
     }
 }
 
 /// The `WebFinger` probe outcome: the resolved pick plus every candidate.
-async fn webfinger_outcome(state: &AppState, raw: &str) -> Markup {
+async fn webfinger_outcome(
+    locale: crate::web::i18n::Locale,
+    state: &AppState,
+    raw: &str,
+) -> Markup {
     let parsed: Acct = match raw.parse() {
         Ok(parsed) => parsed,
         Err(error) => {
             return html! {
                 p.admin-flash.is-error role="alert" {
-                    code { (raw) } " is not a valid handle: " (error.to_string())
+                    code { (raw) } " " (locale.text("staff-is-not-a-valid-handle")) " " (error.to_string())
                 }
             };
         }
@@ -168,14 +174,14 @@ async fn webfinger_outcome(state: &AppState, raw: &str) -> Markup {
     match state.federation.resolve_acct(&parsed).await {
         Ok(resolved) => html! {
             p.admin-flash role="status" {
-                code { (resolved.acct.to_string()) } " resolves to "
+                code { (resolved.acct.to_string()) } " " (locale.text("staff-resolves-to")) " "
                 code { (resolved.actor_uri) }
             }
             (crate::web::view::data_table(&html! {
                 thead {
                     tr {
-                        th scope="col" { "Advertised actor" }
-                        th scope="col" { "Type" }
+                        th scope="col" { (locale.text("staff-advertised-actor")) }
+                        th scope="col" { (locale.text("staff-type")) }
                     }
                 }
                 tbody {
@@ -191,13 +197,13 @@ async fn webfinger_outcome(state: &AppState, raw: &str) -> Markup {
             }))
             @if let Some(template) = &resolved.subscribe_template {
                 p.settings-field__hint {
-                    "Remote-interaction template: " code { (template) }
+                    (locale.text("staff-remote-interaction-template")) " " code { (template) }
                 }
             }
         },
         Err(error) => html! {
             p.admin-flash.is-error role="alert" {
-                "Resolve failed: " (error.to_string())
+                (locale.text("staff-resolve-failed")) " " (error.to_string())
             }
         },
     }

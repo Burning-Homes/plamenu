@@ -162,7 +162,9 @@ fn fields(user: &WebUser, body: &Bytes) -> Result<Vec<(String, String)>, ApiErro
     user.current.require_scope("write:statuses")?;
     let fields = settings::form_pairs(body).map_err(ApiError::Unprocessable)?;
     if settings::field(&fields, "csrf") != Some(user.csrf.as_str()) {
-        return Err(ApiError::Forbidden("Invalid form token".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-form-token"),
+        ));
     }
     Ok(fields)
 }
@@ -209,7 +211,12 @@ async fn mutate(
     let fields = fields(user, body)?;
     let revision = settings::field(&fields, "revision")
         .and_then(|value| value.parse().ok())
-        .ok_or_else(|| ApiError::Unprocessable("Invalid music download revision".into()))?;
+        .ok_or_else(|| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-invalid-music-download-revision"),
+            )
+        })?;
     music_downloads::remove(state, user.current.account.id, id, revision, cancel).await?;
     Ok(settings::redirect_to("/music/downloads"))
 }

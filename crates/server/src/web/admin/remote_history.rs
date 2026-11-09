@@ -35,109 +35,106 @@ pub async fn index(
         .map_err(api_err)?;
     let metrics = crate::remote_history::metrics();
     let enabled_label = if settings.enabled {
-        "Enabled"
+        &admin.user.locale.text("staff-enabled")
     } else {
-        "Disabled"
+        &admin.user.locale.text("staff-disabled")
     };
     let body = html! {
         @if query.flash.as_deref() == Some("saved") {
-            p.admin-flash role="status" { "Remote history settings saved." }
+            p.admin-flash role="status" { (admin.user.locale.text("staff-remote-history-settings-saved")) }
         }
         @if query.flash.as_deref() == Some("pruned") {
-            p.admin-flash role="status" { "One bounded remote history prune batch completed." }
+            p.admin-flash role="status" { (admin.user.locale.text("staff-one-bounded-remote-history-prune-batch-completed")) }
         }
         div.admin-history__intro {
             div {
                 p.admin__lead {
-                    "Demand-driven hydration fills gaps on remote profiles without "
-                    "turning profile views into unbounded federation traffic."
+                    (admin.user.locale.text("staff-demand-driven-hydration-fills-gaps-on-remote-profiles-without-turning"))
                 }
                 p.settings-field__hint {
-                    "Each job fetches one outbox envelope and one page of at most 20 items. "
-                    "Automatic views cool down for six hours and share federation's SSRF guard and origin backoff."
+                    (admin.user.locale.text("staff-each-job-fetches-one-outbox-envelope-and-one-page-of"))
                 }
             }
             span.admin-badge class=(if settings.enabled { "is-pending" } else { "is-disabled" }) {
                 (enabled_label)
             }
         }
-        div.admin__stats aria-label="Remote history overview" {
-            (stat("Pending", &diagnostics.pending_jobs.to_string()))
-            (stat("In progress", &diagnostics.leased_jobs.to_string()))
-            (stat("Cached posts", &diagnostics.history_statuses.to_string()))
-            (stat("Stored text", &human_bytes(diagnostics.history_bytes)))
-            (stat("Average job", &format!("{} ms", metrics.average_job_ms)))
-            (stat("Intent to first post", &format!("{} ms", metrics.average_intent_to_first_ms)))
+        div.admin__stats aria-label=(admin.user.locale.text("staff-remote-history-overview")) {
+            (stat(&admin.user.locale.text("staff-pending"), &diagnostics.pending_jobs.to_string()))
+            (stat(&admin.user.locale.text("staff-in-progress"), &diagnostics.leased_jobs.to_string()))
+            (stat(&admin.user.locale.text("staff-cached-posts"), &diagnostics.history_statuses.to_string()))
+            (stat(&admin.user.locale.text("staff-stored-text"), &human_bytes(diagnostics.history_bytes)))
+            (stat(&admin.user.locale.text("staff-average-job"), &admin.user.locale.plain_with("staff-milliseconds", &[("value",metrics.average_job_ms.to_string())].into_iter().collect())))
+            (stat(&admin.user.locale.text("staff-intent-to-first-post"), &admin.user.locale.plain_with("staff-milliseconds", &[("value",metrics.average_intent_to_first_ms.to_string())].into_iter().collect())))
         }
 
         div.admin-history__controls {
             form.admin-history__card method="post" action="/web/admin/remote-history" {
                 input type="hidden" name="csrf" value=(admin.user.csrf);
-                h3 { "Hydration policy" }
+                h3 { (admin.user.locale.text("staff-hydration-policy")) }
                 label.admin-check {
                     input type="checkbox" name="enabled" value="1" checked[settings.enabled];
-                    span { strong { "Enable remote history hydration" } }
+                    span { strong { (admin.user.locale.text("staff-enable-remote-history-hydration")) } }
                 }
                 p.settings-field__hint {
-                    "The kill switch stops new claims immediately; queued jobs remain durable."
+                    (admin.user.locale.text("staff-the-kill-switch-stops-new-claims-immediately-queued-jobs-remain"))
                 }
                 label {
-                    "Cold history retention"
+                    (admin.user.locale.text("staff-cold-history-retention"))
                     span.admin-history__number {
                         input type="number" name="retention_days" min="1" max="3650"
                             value=(settings.retention_days) required;
-                        span { "days" }
+                        span { (admin.user.locale.text("staff-unit-days")) }
                     }
                     span.settings-field__hint {
-                        "Posts involved in local interactions and conversations are preserved."
+                        (admin.user.locale.text("staff-posts-involved-in-local-interactions-and-conversations-are-preserved"))
                     }
                 }
                 label.admin-check {
                     input type="checkbox" name="bare_iri_enabled" value="1"
                         checked[settings.bare_iri_enabled];
-                    span { strong { "Resolve bare item IRIs" } }
+                    span { strong { (admin.user.locale.text("staff-resolve-bare-item-iris")) } }
                 }
                 p.settings-field__hint {
-                    "Compatibility mode adds at most five same-origin item requests per page."
+                    (admin.user.locale.text("staff-compatibility-mode-adds-at-most-five-same-origin-item-requests"))
                 }
-                div.admin-actions { button type="submit" { "Save settings" } }
+                div.admin-actions { button type="submit" { (admin.user.locale.text("staff-save-settings")) } }
             }
             form.admin-history__card method="post" action="/web/admin/remote-history/prune" {
                 input type="hidden" name="csrf" value=(admin.user.csrf);
-                h3 { "Storage maintenance" }
+                h3 { (admin.user.locale.text("staff-storage-maintenance")) }
                 p {
-                    "Remove one bounded batch of stale cold posts while preserving "
-                    "bookmarks, favourites, pins, replies, boosts, quotes and reports."
+                    (admin.user.locale.text("staff-remove-one-bounded-batch-of-stale-cold-posts-while-preserving"))
                 }
                 p.settings-field__hint {
-                    "At most 200 rows are removed. Associated media cleanup is queued atomically."
+                    (admin.user.locale.text("staff-at-most-200-rows-are-removed-associated-media-cleanup-is"))
                 }
-                div.admin-actions { button type="submit" { "Prune one batch" } }
+                div.admin-actions { button type="submit" { (admin.user.locale.text("staff-prune-one-batch")) } }
             }
         }
 
         section.admin-history__section {
-            h3 { "Process counters" }
+            h3 { (admin.user.locale.text("staff-process-counters")) }
             dl.admin-history__metrics {
-                div { dt { "Requested" } dd { (metrics.requested) } }
-                div { dt { "Enqueued" } dd { (metrics.enqueued) } }
-                div { dt { "Coalesced" } dd { (metrics.coalesced) } }
-                div { dt { "Completed" } dd { (metrics.completed) } }
-                div { dt { "Failed" } dd { (metrics.failed) } }
-                div { dt { "Pages" } dd { (metrics.pages) } }
-                div { dt { "Accepted posts" } dd { (metrics.accepted) } }
-                div { dt { "Fetched bytes" } dd { (human_bytes(i64::try_from(metrics.bytes).unwrap_or(i64::MAX))) } }
-                div { dt { "IRI requests" } dd { (metrics.iri_dereferences) } }
-                div { dt { "Pruned" } dd { (metrics.pruned) } }
+                div { dt { (admin.user.locale.text("staff-requested")) } dd { (metrics.requested) } }
+                div { dt { (admin.user.locale.text("staff-enqueued")) } dd { (metrics.enqueued) } }
+                div { dt { (admin.user.locale.text("staff-coalesced")) } dd { (metrics.coalesced) } }
+                div { dt { (admin.user.locale.text("staff-completed")) } dd { (metrics.completed) } }
+                div { dt { (admin.user.locale.text("staff-failed")) } dd { (metrics.failed) } }
+                div { dt { (admin.user.locale.text("staff-pages")) } dd { (metrics.pages) } }
+                div { dt { (admin.user.locale.text("staff-accepted-posts")) } dd { (metrics.accepted) } }
+                div { dt { (admin.user.locale.text("staff-fetched-bytes")) } dd { (human_bytes(i64::try_from(metrics.bytes).unwrap_or(i64::MAX))) } }
+                div { dt { (admin.user.locale.text("staff-iri-requests")) } dd { (metrics.iri_dereferences) } }
+                div { dt { (admin.user.locale.text("staff-pruned")) } dd { (metrics.pruned) } }
             }
         }
         (zone_chip(admin.clock()))
         @if !diagnostics.top_origins.is_empty() {
             section.admin-history__section {
-                h3 { "Queued origins" }
+                h3 { (admin.user.locale.text("staff-queued-origins")) }
                 div.table-scroll tabindex="0" {
                     table.admin-table {
-                        thead { tr { th { "Origin" } th { "Jobs" } th { "Oldest" } } }
+                        thead { tr { th { (admin.user.locale.text("staff-origin")) } th { (admin.user.locale.text("staff-jobs")) } th { (admin.user.locale.text("staff-oldest")) } } }
                         tbody {
                             @for origin in &diagnostics.top_origins {
                                 tr {
@@ -153,10 +150,10 @@ pub async fn index(
         }
         @if !diagnostics.top_storage_origins.is_empty() {
             section.admin-history__section {
-                h3 { "Cold storage by origin" }
+                h3 { (admin.user.locale.text("staff-cold-storage-by-origin")) }
                 div.table-scroll tabindex="0" {
                     table.admin-table {
-                        thead { tr { th { "Origin" } th { "Posts" } th { "Text" } } }
+                        thead { tr { th { (admin.user.locale.text("staff-origin")) } th { (admin.user.locale.text("staff-posts")) } th { (admin.user.locale.text("staff-text")) } } }
                         tbody {
                             @for origin in &diagnostics.top_storage_origins {
                                 tr {
@@ -172,7 +169,7 @@ pub async fn index(
         }
         @if !diagnostics.failures.is_empty() {
             section.admin-history__section {
-                h3 { "Persisted actor failures" }
+                h3 { (admin.user.locale.text("staff-persisted-actor-failures")) }
                 ul.admin-history__reasons {
                 @for failure in &diagnostics.failures {
                     li { code { (failure.class) } strong { (failure.actors) } }
@@ -182,7 +179,7 @@ pub async fn index(
         }
         @if !metrics.reasons.is_empty() {
             section.admin-history__section {
-                h3 { "Since-process-start reasons" }
+                h3 { (admin.user.locale.text("staff-since-process-start-reasons")) }
                 ul.admin-history__reasons {
                     @for (name, count) in &metrics.reasons {
                         li { code { (name) } strong { (count) } }
@@ -191,7 +188,13 @@ pub async fn index(
             }
         }
     };
-    Ok(admin_shell(&admin, "/admin/remote-history", "Remote history", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/remote-history",
+        &admin.user.locale.text("staff-remote-history"),
+        &body,
+    )
+    .into_response())
 }
 
 fn stat(label: &str, value: &str) -> maud::Markup {

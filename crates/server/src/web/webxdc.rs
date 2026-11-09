@@ -21,14 +21,26 @@ use crate::{AppState, webxdc as protocol};
 
 pub(crate) fn storage_size(bytes: i64) -> String {
     if bytes < 1024 {
-        return format!("{bytes} B");
+        return Locale::current().plain_with(
+            "size-bytes",
+            &[("size", bytes.to_string())].into_iter().collect(),
+        );
     }
     let (unit, name) = if bytes < 1024 * 1024 {
-        (1024, "KiB")
+        (1024, "storage-unit-kib")
     } else {
-        (1024 * 1024, "MiB")
+        (1024 * 1024, "storage-unit-mib")
     };
-    format!("{}.{:02} {name}", bytes / unit, (bytes % unit) * 100 / unit)
+    Locale::current().plain_with(
+        "storage-size-decimal",
+        &[
+            ("whole", (bytes / unit).to_string()),
+            ("fraction", format!("{:02}", (bytes % unit) * 100 / unit)),
+            ("unit", Locale::current().text(name)),
+        ]
+        .into_iter()
+        .collect(),
+    )
 }
 
 const GUEST_COOKIE_MAX_AGE: i64 = 30 * 24 * 60 * 60;
@@ -112,7 +124,9 @@ fn require_csrf(user: &WebUser, submitted: &str) -> Result<(), ApiError> {
     if user.csrf_ok(submitted) {
         Ok(())
     } else {
-        Err(ApiError::Forbidden("invalid CSRF token".into()))
+        Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-csrf-token"),
+        ))
     }
 }
 
@@ -138,35 +152,35 @@ fn session_card(
                 div.webxdc-session-card__head {
                     h2 { a href=(&href) { (&session.name) } }
                     span.webxdc-badge {
-                        @if session.ended() { "Ended" }
-                        @else if membership.accepted { "Joined" }
-                        @else { "Waiting" }
+                        @if session.ended() { (user.locale.text("ui-webxdc-ended")) }
+                        @else if membership.accepted { (user.locale.text("ui-webxdc-joined")) }
+                        @else { (user.locale.text("ui-webxdc-waiting")) }
                     }
                 }
                 @if !session.summary.is_empty() {
                     p.webxdc-session-card__summary title=(&session.summary) { (&session.summary) }
                 }
-                div.webxdc-session-card__meta aria-label="Session information" {
+                div.webxdc-session-card__meta aria-label=(user.locale.text("ui-webxdc-session-information")) {
                     span {
                         (super::view::icon("calendar"))
-                        "Created " (user.clock.element_date(session.published_at))
+                        (user.locale.text("ui-webxdc-created")) " " (user.clock.element_date(session.published_at))
                     }
                     span {
                         (super::view::icon("feeds"))
-                        "Activity " (user.clock.element(meta.last_activity_at))
+                        (user.locale.text("ui-webxdc-activity")) " " (user.clock.element(meta.last_activity_at))
                     }
                     span {
                         (super::view::icon("group"))
-                        (meta.participants) " " @if meta.participants == 1 { "participant" } @else { "participants" }
+                        (user.locale.plain_with("webxdc-participant-count", &[("count",meta.participants)].into_iter().collect()))
                     }
                 }
             }
             div.webxdc-session-card__actions {
                 @if membership.accepted && !session.ended() {
-                    a.pill-button.webxdc-open href={ "/webxdc/session/" (session.id) "/play" } { "Open app" }
+                    a.pill-button.webxdc-open href={ "/webxdc/session/" (session.id) "/play" } { (user.locale.text("ui-webxdc-open-app")) }
                 }
                 a.webxdc-session-details href=(href) {
-                    (super::view::icon("settings")) " Session details"
+                    (super::view::icon("settings")) " " (user.locale.text("ui-webxdc-session-details"))
                 }
             }
         }
@@ -192,30 +206,30 @@ pub async fn index(
         section.column.webxdc-page {
             header.webxdc-page__head {
                 div {
-                    h1 { (super::view::icon("apps")) @if query.ended { " Ended app sessions" } @else { " Apps" } }
-                    p { @if query.ended { "Sessions that have finished. App data is kept for 30 days." } @else { "Apps you use together." } }
+                    h1 { (super::view::icon("apps")) @if query.ended { " " (user.locale.text("ui-webxdc-ended-app-sessions")) } @else { " " (user.locale.text("ui-webxdc-apps")) } }
+                    p { @if query.ended { (user.locale.text("ui-webxdc-sessions-that-have-finished-app-data-is-kept-for-30")) } @else { (user.locale.text("ui-webxdc-apps-you-use-together")) } }
                 }
             }
-            nav.webxdc-actions aria-label="App session actions" {
-                @if user.can(permission::CREATE_WEBXDC) { a.pill-button href="/webxdc/new" { "New session" } }
-                a.pill-button href="/webxdc/library" { "App library" }
-                a.pill-button href="/webxdc/open" { "Open invitation" }
+            nav.webxdc-actions aria-label=(user.locale.text("ui-webxdc-app-session-actions")) {
+                @if user.can(permission::CREATE_WEBXDC) { a.pill-button href="/webxdc/new" { (user.locale.text("ui-webxdc-new-session")) } }
+                a.pill-button href="/webxdc/library" { (user.locale.text("ui-webxdc-app-library")) }
+                a.pill-button href="/webxdc/open" { (user.locale.text("ui-webxdc-open-invitation")) }
                 @if query.ended {
-                    a.pill-button href="/webxdc" { "Active sessions" }
+                    a.pill-button href="/webxdc" { (user.locale.text("ui-webxdc-active-sessions")) }
                 } @else {
-                    a.pill-button href="/webxdc?ended=true" { "Ended sessions" }
+                    a.pill-button href="/webxdc?ended=true" { (user.locale.text("ui-webxdc-ended-sessions")) }
                 }
             }
             @if user.can(permission::CREATE_WEBXDC) || storage.sessions > 0 {
                 details {
-                    summary { "Your app storage: " (storage_size(storage.total_bytes())) " of " (limits.account_mb) " MiB" }
-                    p { "Identical apps count once across sessions and your personal library. Session updates count separately. Package files are released after the last session or saved app version using them is removed." }
+                    summary { (user.locale.text("ui-webxdc-your-app-storage")) " " (storage_size(storage.total_bytes())) " " (user.locale.text("ui-webxdc-of")) " " (limits.account_mb) " " (user.locale.text("web-unit-mib")) }
+                    p { (user.locale.text("ui-webxdc-identical-apps-count-once-across-sessions-and-your-personal-library")) }
                 }
             }
             @if sessions.is_empty() {
                 div.webxdc-empty {
-                    h2 { @if query.ended { "No ended sessions" } @else { "No app sessions yet" } }
-                    p { @if query.ended { "Closed sessions appear here during their 30-day deletion grace period." } @else if user.can(permission::CREATE_WEBXDC) { "Create one from a .xdc package, or open a session link someone shared with you." } @else { "Open a session link someone shared with you." } }
+                    h2 { @if query.ended { (user.locale.text("ui-webxdc-no-ended-sessions")) } @else { (user.locale.text("ui-webxdc-no-app-sessions-yet")) } }
+                    p { @if query.ended { (user.locale.text("ui-webxdc-closed-sessions-appear-here-during-their-30-day-deletion-grace")) } @else if user.can(permission::CREATE_WEBXDC) { (user.locale.text("ui-webxdc-create-one-from-a-xdc-package-or-open-a-session")) } @else { (user.locale.text("ui-webxdc-open-a-session-link-someone-shared-with-you")) } }
                 }
             } @else {
                 div.webxdc-grid {
@@ -226,7 +240,12 @@ pub async fn index(
             }
         }
     };
-    Ok(layout::shell("Webxdc sessions", Some(&user), &body).into_response())
+    Ok(layout::shell(
+        &user.locale.text("staff-webxdc-sessions"),
+        Some(&user),
+        &body,
+    )
+    .into_response())
 }
 
 fn require_create(user: &WebUser) -> Result<(), ApiError> {
@@ -234,7 +253,8 @@ fn require_create(user: &WebUser) -> Result<(), ApiError> {
         Ok(())
     } else {
         Err(ApiError::Forbidden(
-            "Your role cannot create Webxdc sessions".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-your-role-cannot-create-webxdc-sessions"),
         ))
     }
 }
@@ -410,7 +430,7 @@ fn create_page(
             }
             div.settings__body {
                 @if let Some(error) = error {
-                    p.settings__error role="alert" tabindex="-1" autofocus lang="en" { (error) }
+                    p.settings__error role="alert" tabindex="-1" autofocus { (error) }
                 }
                 form.settings-form method="post" action="/web/webxdc" enctype="multipart/form-data" data-webxdc-create {
                     input type="hidden" name="csrf" value=(&user.csrf);
@@ -514,7 +534,7 @@ pub async fn create(
             create_uploaded(&state, &user, &mut multipart, &mut form, limits).await
         }
         Err(_) => Err(ApiError::BadRequest(
-            "Choose a .xdc package to upload.".into(),
+            crate::web::i18n::Locale::current().plain("web-error-choose-a-xdc-package-to-upload"),
         )),
     };
     Ok(match result {
@@ -537,10 +557,14 @@ pub async fn create(
 }
 
 fn upload_too_large(limits: webxdc::Limits) -> ApiError {
-    ApiError::PayloadTooLargeWithMessage(format!(
-        "The Webxdc package must be at most {} MiB.",
-        limits.bundle_bytes() / (1024 * 1024)
-    ))
+    ApiError::PayloadTooLargeWithMessage(
+        crate::web::i18n::Locale::current().plain_with(
+            "web-error-the-webxdc-package-must-be-at-most-mib",
+            &[("value", (limits.bundle_bytes() / (1024 * 1024)).to_string())]
+                .into_iter()
+                .collect(),
+        ),
+    )
 }
 
 fn multipart_error(
@@ -551,7 +575,8 @@ fn multipart_error(
         upload_too_large(limits)
     } else {
         ApiError::BadRequest(
-            "The package upload was incomplete or malformed. Please try again.".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-the-package-upload-was-incomplete-or-malformed-please-try"),
         )
     }
 }
@@ -570,7 +595,8 @@ async fn parse_create_fields(
         if name == "bundle" {
             if !form.bundle.is_empty() {
                 return Err(ApiError::BadRequest(
-                    "Upload one Webxdc package at a time.".into(),
+                    crate::web::i18n::Locale::current()
+                        .plain("web-error-upload-one-webxdc-package-at-a-time"),
                 ));
             }
             field
@@ -596,24 +622,30 @@ async fn parse_create_fields(
             "enhanced" => form.enhanced = value == "1",
             "membership_policy" => form.membership_policy = value,
             "send_update_interval" => {
-                form.send_update_interval = value
-                    .parse()
-                    .map_err(|_| ApiError::Unprocessable("Invalid update interval".into()))?;
+                form.send_update_interval = value.parse().map_err(|_| {
+                    ApiError::Unprocessable(
+                        crate::web::i18n::Locale::current()
+                            .plain("web-error-invalid-update-interval"),
+                    )
+                })?;
             }
             "send_update_max_size" => {
-                form.send_update_max_size = value
-                    .parse()
-                    .map_err(|_| ApiError::Unprocessable("Invalid update size".into()))?;
+                form.send_update_max_size = value.parse().map_err(|_| {
+                    ApiError::Unprocessable(
+                        crate::web::i18n::Locale::current().plain("web-error-invalid-update-size"),
+                    )
+                })?;
             }
             "version_id" => {
                 form.version_id = if value.is_empty() {
                     None
                 } else {
-                    Some(
-                        value
-                            .parse()
-                            .map_err(|_| ApiError::Unprocessable("Invalid saved app".into()))?,
-                    )
+                    Some(value.parse().map_err(|_| {
+                        ApiError::Unprocessable(
+                            crate::web::i18n::Locale::current()
+                                .plain("web-error-invalid-saved-app"),
+                        )
+                    })?)
                 };
             }
             _ => {}
@@ -633,12 +665,13 @@ async fn create_uploaded(
     require_csrf(user, &form.csrf)?;
     if form.version_id.is_some() && !form.bundle.is_empty() {
         return Err(ApiError::Unprocessable(
-            "Choose either a saved app or a one-off package, not both.".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-choose-either-a-saved-app-or-a-one-off"),
         ));
     }
     if form.version_id.is_none() && form.bundle.is_empty() {
         return Err(ApiError::Unprocessable(
-            "Choose a non-empty .xdc package.".into(),
+            crate::web::i18n::Locale::current().plain("web-error-choose-a-non-empty-xdc-package"),
         ));
     }
     if form.bundle.len() > limits.bundle_bytes() {
@@ -650,7 +683,7 @@ async fn create_uploaded(
             .contains(&form.send_update_max_size)
     {
         return Err(ApiError::Unprocessable(
-            "Invalid durable update limits".into(),
+            crate::web::i18n::Locale::current().plain("web-error-invalid-durable-update-limits"),
         ));
     }
     let session = if let Some(version_id) = form.version_id {
@@ -721,39 +754,39 @@ fn library_card(user: &WebUser, app: &webxdc::LibraryApp) -> Markup {
             div.webxdc-library-card__body {
                 div.webxdc-library-card__head {
                     h2 { (&app.name) }
-                    span.webxdc-badge { @if personal && app.promoted_instance_app_id.is_some() { (user.locale.text("upload-promoted")) } @else if personal { "Personal" } @else { "Instance" } }
+                    span.webxdc-badge { @if personal && app.promoted_instance_app_id.is_some() { (user.locale.text("upload-promoted")) } @else if personal { (user.locale.text("ui-webxdc-personal")) } @else { (user.locale.text("ui-webxdc-instance")) } }
                 }
                 @if !app.summary.is_empty() { p { (&app.summary) } }
                 p.webxdc-card__meta {
-                    @if !app.version.is_empty() { "Version " (&app.version) " · " }
+                    @if !app.version.is_empty() { (user.locale.text("ui-webxdc-version")) " " (&app.version) " · " }
                     (storage_size(app.package_bytes))
                     @if let Some(category) = &app.category { " · " (category) }
                 }
-                @if app.update_available { p.webxdc-card__meta { "A newer version is awaiting instance review." } }
+                @if app.update_available { p.webxdc-card__meta { (user.locale.text("ui-webxdc-a-newer-version-is-awaiting-instance-review")) } }
                 div.webxdc-actions {
-                    a.pill-button href={ "/webxdc/new?version=" (app.version_id) } { "New session" }
+                    a.pill-button href={ "/webxdc/new?version=" (app.version_id) } { (user.locale.text("ui-webxdc-new-session")) }
                     @if let Some(source) = &app.source_code_url {
-                        a href=(source) rel="noopener noreferrer" { "Source code" }
+                        a href=(source) rel="noopener noreferrer" { (user.locale.text("ui-webxdc-source-code")) }
                     }
                 }
                 details.webxdc-library-details {
-                    summary { "Package details" }
+                    summary { (user.locale.text("ui-webxdc-package-details")) }
                     dl.webxdc-facts {
-                        div { dt { "File" } dd { (&app.filename) } }
-                        div { dt { "Digest" } dd { code { (&app.digest_multibase) } } }
+                        div { dt { (user.locale.text("ui-webxdc-file")) } dd { (&app.filename) } }
+                        div { dt { (user.locale.text("ui-webxdc-digest")) } dd { code { (&app.digest_multibase) } } }
                     }
                     @if personal {
                         form.settings-form method="post" action={ "/web/webxdc/library/" (app.id) "/version" } enctype="multipart/form-data" {
                             input type="hidden" name="csrf" value=(&user.csrf);
                             label.settings-field {
-                                span.settings-field__label { "Add a new version" }
+                                span.settings-field__label { (user.locale.text("ui-webxdc-add-a-new-version")) }
                                 input required type="file" name="bundle" accept=".xdc,application/webxdc+zip,application/x-webxdc,application/zip";
                             }
-                            button type="submit" { "Add version" }
+                            button type="submit" { (user.locale.text("ui-webxdc-add-version")) }
                         }
                         form method="post" action={ "/web/webxdc/library/" (app.id) "/delete" } {
                             input type="hidden" name="csrf" value=(&user.csrf);
-                            button.settings-button--plain type="submit" { "Remove from my library" }
+                            button.settings-button--plain type="submit" { (user.locale.text("ui-webxdc-remove-from-my-library")) }
                         }
                     }
                 }
@@ -783,53 +816,53 @@ async fn library_response(
         .collect();
     let body = html! {
         section.column.webxdc-page {
-            a.webxdc-back href="/webxdc" { "← App sessions" }
+            a.webxdc-back href="/webxdc" { (user.locale.text("ui-webxdc-app-sessions")) }
             header.webxdc-page__head {
-                div { h1 { "App library" } p { "Save trusted packages once and start new sessions without uploading them again." } }
-                a.pill-button href="/webxdc/new" { "New session" }
+                div { h1 { (user.locale.text("ui-webxdc-app-library")) } p { (user.locale.text("ui-webxdc-save-trusted-packages-once-and-start-new-sessions-without-uploading")) } }
+                a.pill-button href="/webxdc/new" { (user.locale.text("ui-webxdc-new-session")) }
             }
-            @if flash == Some("saved") { p.admin-flash role="status" { "App saved to your library." } }
-            @if flash == Some("updated") { p.admin-flash role="status" { "The new version is now selected for future sessions." } }
-            @if flash == Some("removed") { p.admin-flash role="status" { "App removed from your library. Existing sessions were not changed." } }
+            @if flash == Some("saved") { p.admin-flash role="status" { (user.locale.text("ui-webxdc-app-saved-to-your-library")) } }
+            @if flash == Some("updated") { p.admin-flash role="status" { (user.locale.text("ui-webxdc-the-new-version-is-now-selected-for-future-sessions")) } }
+            @if flash == Some("removed") { p.admin-flash role="status" { (user.locale.text("ui-webxdc-app-removed-from-your-library-existing-sessions-were-not-changed")) } }
             @if let Some(error) = error { p.settings__error role="alert" { (error) } }
             details.webxdc-details open[personal.is_empty()] {
-                summary { "Save a personal app" }
+                summary { (user.locale.text("ui-webxdc-save-a-personal-app")) }
                 div.webxdc-details__body {
-                    p.webxdc-muted { "The package is private to you until a moderator promotes it. Running sessions always keep the exact version they started with." }
+                    p.webxdc-muted { (user.locale.text("ui-webxdc-the-package-is-private-to-you-until-a-moderator-promotes")) }
                     form.settings-form method="post" action="/web/webxdc/library" enctype="multipart/form-data" {
                         input type="hidden" name="csrf" value=(&user.csrf);
                         label.settings-field {
-                            span.settings-field__label { "Webxdc package" }
+                            span.settings-field__label { (user.locale.text("ui-webxdc-webxdc-package")) }
                             input required type="file" name="bundle" data-max-bytes=(limits.bundle_bytes()) accept=".xdc,application/webxdc+zip,application/x-webxdc,application/zip";
-                            span.settings-field__hint { "Name, source link, version label and icon are read from the package. Maximum " (limits.bundle_mb) " MiB." }
+                            span.settings-field__hint { (user.locale.text("ui-webxdc-name-source-link-version-label-and-icon-are-read-from")) " " (limits.bundle_mb) " " (user.locale.text("ui-webxdc-mib")) }
                         }
                         label.settings-field {
-                            span.settings-field__label { "Description" }
+                            span.settings-field__label { (user.locale.text("ui-webxdc-description")) }
                             textarea name="summary" maxlength="2000" rows="3" { (&form.summary) }
                         }
                         label.settings-field {
-                            span.settings-field__label { "Category" }
-                            input name="category" maxlength="80" value=(&form.category) placeholder="Game, tool, productivity…";
+                            span.settings-field__label { (user.locale.text("ui-webxdc-category")) }
+                            input name="category" maxlength="80" value=(&form.category) placeholder=(user.locale.text("ui-webxdc-game-tool-productivity"));
                         }
-                        button type="submit" { "Save app" }
+                        button type="submit" { (user.locale.text("ui-webxdc-save-app")) }
                     }
                 }
             }
-            p.webxdc-muted { (personal.len()) " of " (limits.personal_apps) " personal apps · " (storage_size(storage.total_bytes())) " of " (limits.account_mb) " MiB account storage" }
+            p.webxdc-muted { (personal.len()) " " (user.locale.text("ui-webxdc-of")) " " (limits.personal_apps) " " (user.locale.text("ui-webxdc-personal-apps")) " " (storage_size(storage.total_bytes())) " " (user.locale.text("ui-webxdc-of")) " " (limits.account_mb) " " (user.locale.text("ui-webxdc-mib-account-storage")) }
             section {
-                h2 { "Your apps" }
-                @if personal.is_empty() { p.webxdc-muted { "No personal apps saved yet." } }
+                h2 { (user.locale.text("ui-webxdc-your-apps")) }
+                @if personal.is_empty() { p.webxdc-muted { (user.locale.text("ui-webxdc-no-personal-apps-saved-yet")) } }
                 div.webxdc-library-grid { @for app in personal { (library_card(user, app)) } }
             }
             section {
-                h2 { "From this instance" }
-                @if instance.is_empty() { p.webxdc-muted { "No instance apps are available yet." } }
+                h2 { (user.locale.text("ui-webxdc-from-this-instance")) }
+                @if instance.is_empty() { p.webxdc-muted { (user.locale.text("ui-webxdc-no-instance-apps-are-available-yet")) } }
                 div.webxdc-library-grid { @for app in instance { (library_card(user, app)) } }
             }
             @if !sources.is_empty() {
                 section {
-                    h2 { "Browse external catalogs" }
-                    p.webxdc-muted { "Catalog details come from external sources. Plamenu downloads and validates a package only when you choose to save it." }
+                    h2 { (user.locale.text("ui-webxdc-browse-external-catalogs")) }
+                    p.webxdc-muted { (user.locale.text("ui-webxdc-catalog-details-come-from-external-sources-plamenu-downloads-and-validates")) }
                     div.webxdc-actions {
                         @for source in sources.iter().filter(|source| source.enabled) {
                             a.pill-button href={ "/webxdc/library/catalog/" (source.id) } { (&source.name) }
@@ -839,7 +872,12 @@ async fn library_response(
             }
         }
     };
-    Ok(layout::shell("Webxdc app library", Some(user), &body).into_response())
+    Ok(layout::shell(
+        &user.locale.text("staff-webxdc-app-library"),
+        Some(user),
+        &body,
+    )
+    .into_response())
 }
 
 pub async fn library(
@@ -871,7 +909,8 @@ async fn parse_library_upload(
         if name == "bundle" {
             if !form.bundle.is_empty() {
                 return Err(ApiError::BadRequest(
-                    "Upload one Webxdc package at a time.".into(),
+                    crate::web::i18n::Locale::current()
+                        .plain("web-error-upload-one-webxdc-package-at-a-time"),
                 ));
             }
             field
@@ -914,14 +953,18 @@ pub async fn save_library_app(
                 if error.status() == StatusCode::PAYLOAD_TOO_LARGE {
                     upload_too_large(limits)
                 } else {
-                    ApiError::BadRequest("The package upload was malformed.".into())
+                    ApiError::BadRequest(
+                        crate::web::i18n::Locale::current()
+                            .plain("web-error-the-package-upload-was-malformed"),
+                    )
                 }
             })?;
         parse_library_upload(&mut multipart, &mut form, limits).await?;
         require_csrf(&user, &form.csrf)?;
         if form.bundle.is_empty() {
             return Err(ApiError::Unprocessable(
-                "Choose a non-empty .xdc package.".into(),
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-choose-a-non-empty-xdc-package"),
             ));
         }
         protocol::save_personal_app(
@@ -966,14 +1009,17 @@ pub async fn add_library_version(
             if error.status() == StatusCode::PAYLOAD_TOO_LARGE {
                 upload_too_large(limits)
             } else {
-                ApiError::BadRequest("The package upload was malformed.".into())
+                ApiError::BadRequest(
+                    crate::web::i18n::Locale::current()
+                        .plain("web-error-the-package-upload-was-malformed"),
+                )
             }
         })?;
     parse_library_upload(&mut multipart, &mut form, limits).await?;
     require_csrf(&user, &form.csrf)?;
     if form.bundle.is_empty() {
         return Err(ApiError::Unprocessable(
-            "Choose a non-empty .xdc package.".into(),
+            crate::web::i18n::Locale::current().plain("web-error-choose-a-non-empty-xdc-package"),
         ));
     }
     protocol::add_personal_app_version(
@@ -1072,35 +1118,37 @@ pub async fn catalog_icon(
             .await?
             .ok_or(ApiError::NotFound)?;
     let icon_url = icon.icon_url.ok_or(ApiError::NotFound)?;
-    let (media_type, bytes) = if let (Some(media_type), Some(bytes)) =
-        (icon.icon_media_type, icon.icon_bytes)
-    {
-        (media_type, bytes)
-    } else {
-        let fetched = state
-            .federation
-            .fetch_media_limited(&icon_url, CATALOG_ICON_MAX_BYTES)
-            .await
-            .map_err(|error| ApiError::BadGateway(error.to_string()))?;
-        let media_type = catalog_icon_media_type(&fetched.bytes)
-            .ok_or_else(|| {
-                ApiError::Unprocessable("The catalog icon is not a supported raster image".into())
-            })?
-            .to_owned();
-        if !webxdc::cache_catalog_candidate_icon(
-            &state.pool,
-            query.source_id,
-            query.external_app_id.trim(),
-            &icon_url,
-            &media_type,
-            &fetched.bytes,
-        )
-        .await?
-        {
-            return Err(ApiError::NotFound);
-        }
-        (media_type, fetched.bytes)
-    };
+    let (media_type, bytes) =
+        if let (Some(media_type), Some(bytes)) = (icon.icon_media_type, icon.icon_bytes) {
+            (media_type, bytes)
+        } else {
+            let fetched = state
+                .federation
+                .fetch_media_limited(&icon_url, CATALOG_ICON_MAX_BYTES)
+                .await
+                .map_err(|error| ApiError::BadGateway(error.to_string()))?;
+            let media_type = catalog_icon_media_type(&fetched.bytes)
+                .ok_or_else(|| {
+                    ApiError::Unprocessable(
+                        crate::web::i18n::Locale::current()
+                            .plain("web-error-the-catalog-icon-is-not-a-supported-raster-image"),
+                    )
+                })?
+                .to_owned();
+            if !webxdc::cache_catalog_candidate_icon(
+                &state.pool,
+                query.source_id,
+                query.external_app_id.trim(),
+                &icon_url,
+                &media_type,
+                &fetched.bytes,
+            )
+            .await?
+            {
+                return Err(ApiError::NotFound);
+            }
+            (media_type, fetched.bytes)
+        };
     Ok((
         [
             (header::CONTENT_TYPE, media_type),
@@ -1125,12 +1173,12 @@ pub async fn external_catalog(
     let personal = webxdc::personal_library(&state.pool, user.current.account.id).await?;
     let body = html! {
         section.column.webxdc-page {
-            a.webxdc-back href="/webxdc/library" { "← App library" }
+            a.webxdc-back href="/webxdc/library" { (user.locale.text("webxdc-back-to-library")) }
             header.webxdc-page__head {
-                div { h1 { (&source.name) } p { "External catalog · package details are verified only when you save an app." } }
+                div { h1 { (&source.name) } p { (user.locale.text("ui-webxdc-external-catalog-package-details-are-verified-only-when-you-save")) } }
             }
             @if candidates.is_empty() {
-                div.webxdc-empty { h2 { "No catalog entries" } p { "A moderator has not refreshed this source yet." } }
+                div.webxdc-empty { h2 { (user.locale.text("ui-webxdc-no-catalog-entries")) } p { (user.locale.text("ui-webxdc-a-moderator-has-not-refreshed-this-source-yet")) } }
             } @else {
                 div.webxdc-library-grid {
                     @for candidate in &candidates {
@@ -1150,18 +1198,18 @@ pub async fn external_catalog(
                                 }
                             }
                             div.webxdc-library-card__body {
-                                div.webxdc-library-card__head { h2 { (&candidate.name) } @if saved.is_some() { span.webxdc-badge { "Saved" } } }
+                                div.webxdc-library-card__head { h2 { (&candidate.name) } @if saved.is_some() { span.webxdc-badge { (user.locale.text("ui-webxdc-saved")) } } }
                                 @if !candidate.summary.is_empty() { p { (&candidate.summary) } }
                                 p.webxdc-card__meta {
                                     @if !candidate.version.is_empty() { (&candidate.version) }
-                                    @if let Some(size) = candidate.advertised_size { " · About " (storage_size(size)) }
+                                    @if let Some(size) = candidate.advertised_size { " " (user.locale.text("ui-webxdc-about")) " " (storage_size(size)) }
                                     @if let Some(category) = &candidate.category { " · " (category) }
                                 }
-                                @if let Some(source_url) = &candidate.source_code_url { a href=(source_url) rel="noopener noreferrer" { "Source listed by catalog" } }
+                                @if let Some(source_url) = &candidate.source_code_url { a href=(source_url) rel="noopener noreferrer" { (user.locale.text("ui-webxdc-source-listed-by-catalog")) } }
                                 form method="post" action={ "/web/webxdc/library/catalog/" (source_id) "/import" } {
                                     input type="hidden" name="csrf" value=(&user.csrf);
                                     input type="hidden" name="external_app_id" value=(&candidate.external_app_id);
-                                    button type="submit" { @if saved.is_some() { "Revalidate / check update" } @else { "Validate and save" } }
+                                    button type="submit" { @if saved.is_some() { (user.locale.text("ui-webxdc-revalidate-check-update")) } @else { (user.locale.text("ui-webxdc-validate-and-save")) } }
                                 }
                             }
                         }
@@ -1205,26 +1253,31 @@ pub struct OpenQuery {
 pub async fn open_page(user: WebUser, Query(query): Query<OpenQuery>) -> Response {
     let body = html! {
         section.column.settings {
-            header.settings__head { h1 { "Open an app invitation" } }
+            header.settings__head { h1 { (user.locale.text("ui-webxdc-open-an-app-invitation")) } }
             div.settings__body {
-                p { "Paste a session link to see the app and join." }
+                p { (user.locale.text("ui-webxdc-paste-a-session-link-to-see-the-app-and-join")) }
                 form.settings-form method="post" action="/web/webxdc/open" {
                     input type="hidden" name="csrf" value=(&user.csrf);
                     fieldset.settings-form__group {
                         label.settings-field {
-                            span.settings-field__label { "Session link" }
+                            span.settings-field__label { (user.locale.text("ui-webxdc-session-link")) }
                             input required type="url" name="url" value=(query.url.as_deref().unwrap_or_default()) placeholder="https://social.example/webxdc/…";
                         }
                     }
                     div.settings-form__actions {
-                        a.settings-button--plain href="/webxdc" { "Cancel" }
-                        button type="submit" { "Continue" }
+                        a.settings-button--plain href="/webxdc" { (user.locale.text("ui-webxdc-cancel")) }
+                        button type="submit" { (user.locale.text("ui-webxdc-continue")) }
                     }
                 }
             }
         }
     };
-    layout::shell("Open remote Webxdc", Some(&user), &body).into_response()
+    layout::shell(
+        &user.locale.text("ui-webxdc-open-an-app-invitation"),
+        Some(&user),
+        &body,
+    )
+    .into_response()
 }
 
 #[derive(Deserialize)]
@@ -1264,31 +1317,31 @@ pub async fn deleted_landing(
     tombstone: &webxdc::Tombstone,
     headers: &HeaderMap,
 ) -> Result<Response, ApiError> {
+    let locale = user
+        .as_ref()
+        .map_or_else(|| Locale::from_headers(headers), |u| u.locale);
     let body = html! {
         section.column.webxdc-page {
             header.webxdc-page__head {
                 div {
-                    p.webxdc-eyebrow { "Webxdc session" }
-                    h1 { "Session deleted" }
-                    p { "The creator deleted this session for everyone." }
+                    p.webxdc-eyebrow { (locale.text("ui-webxdc-webxdc-session")) }
+                    h1 { (locale.text("ui-webxdc-session-deleted")) }
+                    p { (locale.text("ui-webxdc-the-creator-deleted-this-session-for-everyone")) }
                 }
-                span.webxdc-badge.webxdc-badge--ended { "Gone" }
+                span.webxdc-badge.webxdc-badge--ended { (locale.text("ui-webxdc-gone")) }
             }
             section.webxdc-panel {
-                h2 { "Application data removed" }
-                p { "The app package, durable update history, memberships, and guest access have been deleted. This session cannot be reopened." }
-                p.webxdc-muted { "Invitation posts are separate social posts and may still contain this now-inactive link." }
+                h2 { (locale.text("ui-webxdc-application-data-removed")) }
+                p { (locale.text("ui-webxdc-the-app-package-durable-update-history-memberships-and-guest-access")) }
+                p.webxdc-muted { (locale.text("ui-webxdc-invitation-posts-are-separate-social-posts-and-may-still-contain")) }
                 @if user.is_some() {
-                    a.pill-button href="/webxdc" { "Back to Apps" }
+                    a.pill-button href="/webxdc" { (locale.text("ui-webxdc-back-to-apps")) }
                 }
             }
         }
     };
-    let locale = user
-        .as_ref()
-        .map_or_else(|| Locale::from_headers(headers), |user| user.locale);
     let mut response = layout::shell_visitor_localized(
-        "Session deleted",
+        &locale.text("ui-webxdc-session-deleted"),
         user.as_ref(),
         anon_nav(state).await,
         &body,
@@ -1343,94 +1396,97 @@ pub async fn landing(
         .count()
         + guests.iter().filter(|guest| !guest.accepted).count();
     let joined = membership.as_ref().is_some_and(|m| m.accepted);
+    let locale = user
+        .as_ref()
+        .map_or_else(|| Locale::from_headers(headers), |u| u.locale);
     let body = html! {
         section.column.webxdc-page {
-            a.webxdc-back href="/webxdc" { "← Apps" }
+            a.webxdc-back href="/webxdc" { (locale.text("webxdc-back-to-apps")) }
             header.webxdc-page__head {
                 div {
                     h1 { (&session.name) }
                     @if !session.summary.is_empty() { p { (&session.summary) } }
                 }
-                @if session.ended() { span.webxdc-badge.webxdc-badge--ended { "Ended" } }
+                @if session.ended() { span.webxdc-badge.webxdc-badge--ended { (locale.text("ui-webxdc-ended")) } }
             }
             section.webxdc-panel.webxdc-launch {
                 @if session.ended() {
-                    p role="status" { "This session has ended." }
+                    p role="status" { (locale.text("ui-webxdc-this-session-has-ended")) }
                 } @else if let (Some(user), Some(membership)) = (&user, &membership) {
                     @if membership.accepted {
                         div.webxdc-actions {
-                            a.pill-button.webxdc-open href={ "/webxdc/session/" (session.id) "/play" } { "Open app" }
-                            a.pill-button href={ "/compose?webxdc=" (session.id) } { "Invite people" }
+                            a.pill-button.webxdc-open href={ "/webxdc/session/" (session.id) "/play" } { (locale.text("ui-webxdc-open-app")) }
+                            a.pill-button href={ "/compose?webxdc=" (session.id) } { (locale.text("ui-webxdc-invite-people")) }
                         }
                     } @else {
-                        p role="status" { @if session.membership_policy == "approval" { "Waiting for the creator to approve your request." } @else { "Joining the session on its host server…" } }
-                        a href=(local_url(state, session)) { "Check status" }
+                        p role="status" { @if session.membership_policy == "approval" { (locale.text("ui-webxdc-waiting-for-the-creator-to-approve-your-request")) } @else { (locale.text("ui-webxdc-joining-the-session-on-its-host-server")) } }
+                        a href=(local_url(state, session)) { (locale.text("ui-webxdc-check-status")) }
                         form method="post" action={ "/web/webxdc/" (session.id) "/leave" } {
                             input type="hidden" name="csrf" value=(&user.csrf);
-                            button.settings-button--plain type="submit" { "Cancel request" }
+                            button.settings-button--plain type="submit" { (locale.text("ui-webxdc-cancel-request")) }
                         }
                     }
                 } @else if let Some(user) = &user {
-                    p { @if session.membership_policy == "approval" { "The creator approves each join request." } @else { "Anyone with the link can join." } }
+                    p { @if session.membership_policy == "approval" { (locale.text("ui-webxdc-the-creator-approves-each-join-request")) } @else { (locale.text("ui-webxdc-anyone-with-the-link-can-join")) } }
                     form method="post" action={ "/web/webxdc/" (session.id) "/join" } {
                         input type="hidden" name="csrf" value=(&user.csrf);
-                        button type="submit" { @if session.membership_policy == "approval" { "Request to join" } @else { "Join session" } }
+                        button type="submit" { @if session.membership_policy == "approval" { (locale.text("ui-webxdc-request-to-join")) } @else { (locale.text("ui-webxdc-join-session")) } }
                     }
                 } @else if let Some(guest) = &guest {
                     @if guest.guest.accepted {
-                        p.webxdc-muted { "Joining as " strong { (&guest.guest.display_name) } }
-                        a.pill-button.webxdc-open href={ "/webxdc/session/" (session.id) "/play" } { "Open app" }
+                        p.webxdc-muted { (locale.text("ui-webxdc-joining-as")) " " strong { (&guest.guest.display_name) } }
+                        a.pill-button.webxdc-open href={ "/webxdc/session/" (session.id) "/play" } { (locale.text("ui-webxdc-open-app")) }
                     } @else {
-                        p role="status" { @if session.membership_policy == "approval" { "Waiting for the creator to approve your request." } @else { "Joining the session on its host server…" } }
-                        a href=(local_url(state, session)) { "Check status" }
+                        p role="status" { @if session.membership_policy == "approval" { (locale.text("ui-webxdc-waiting-for-the-creator-to-approve-your-request")) } @else { (locale.text("ui-webxdc-joining-the-session-on-its-host-server")) } }
+                        a href=(local_url(state, session)) { (locale.text("ui-webxdc-check-status")) }
                         form method="post" action={ "/web/webxdc/" (session.id) "/guest/leave" } {
                             input type="hidden" name="csrf" value=(&guest.csrf);
-                            button.settings-button--plain type="submit" { "Cancel request" }
+                            button.settings-button--plain type="submit" { (locale.text("ui-webxdc-cancel-request")) }
                         }
                     }
                 } @else if local_session(state, session) {
-                    h2 { "Join as a guest" }
-                    p.webxdc-muted { "No account needed. Your guest access stays in this browser for 30 days." }
+                    h2 { (locale.text("ui-webxdc-join-as-a-guest")) }
+                    p.webxdc-muted { (locale.text("ui-webxdc-no-account-needed-your-guest-access-stays-in-this-browser")) }
                     form.settings-form method="post" action={ "/web/webxdc/" (session.id) "/guest" } {
                         label.settings-field {
-                            span.settings-field__label { "Your name" }
-                            input required name="display_name" maxlength="80" autocomplete="nickname" placeholder="Guest";
+                            span.settings-field__label { (locale.text("ui-webxdc-your-name")) }
+                            input required name="display_name" maxlength="80" autocomplete="nickname" placeholder=(locale.text("ui-webxdc-guest"));
                         }
                         label.webxdc-consent {
                             input required type="checkbox" name="accept_risk" value="yes";
-                            span { "I understand the app can see what I share." }
+                            span { (locale.text("ui-webxdc-i-understand-the-app-can-see-what-i-share")) }
                         }
-                        button type="submit" { "Join as guest" }
+                        button type="submit" { (locale.text("ui-webxdc-join-as-guest")) }
                     }
-                    a href={ "/login?redirect=" (local_url(state, session)) } { "Sign in with an account instead" }
+                    a href={ "/login?redirect=" (local_url(state, session)) } { (locale.text("ui-webxdc-sign-in-with-an-account-instead")) }
                 } @else {
-                    p { "Sign in here, or join as a guest on the host server." }
+                    p { (locale.text("ui-webxdc-sign-in-here-or-join-as-a-guest-on-the")) }
                     div.webxdc-actions {
-                        a.pill-button href={ "/login?redirect=" (local_url(state, session)) } { "Sign in" }
-                        a.pill-button href=(&session.coordinator_uri) rel="noopener" { "Join on host server" }
+                        a.pill-button href={ "/login?redirect=" (local_url(state, session)) } { (locale.text("ui-webxdc-sign-in")) }
+                        a.pill-button href=(&session.coordinator_uri) rel="noopener" { (locale.text("ui-webxdc-join-on-host-server")) }
                     }
                 }
             }
             @if !session.ended() {
                 details.webxdc-details {
-                    summary { "Share link" }
+                    summary { (locale.text("ui-webxdc-share-link")) }
                     div.webxdc-details__body {
                         label.settings-field {
-                            span.settings-field__label { "Session link" }
+                            span.settings-field__label { (locale.text("ui-webxdc-session-link")) }
                             input.webxdc-share-link readonly value=(&session.coordinator_uri);
                         }
                         div.webxdc-actions {
-                            button.pill-button.js-only type="button" data-copy-link=(&session.coordinator_uri) { "Copy link" }
-                            @if joined { a href={ "/compose?webxdc=" (session.id) } { "Write an invitation post" } }
+                            button.pill-button.js-only type="button" data-copy-link=(&session.coordinator_uri) { (locale.text("ui-webxdc-copy-link")) }
+                            @if joined { a href={ "/compose?webxdc=" (session.id) } { (locale.text("ui-webxdc-write-an-invitation-post")) } }
                         }
                     }
                 }
             }
             @if owner {
                 details.webxdc-details open[pending > 0] {
-                    summary { "Participants" @if pending > 0 { " · " (pending) " waiting" } }
+                    summary { (locale.text("ui-webxdc-participants")) @if pending > 0 { " · " (pending) " " (locale.text("webxdc-pending-participants")) } }
                     div.webxdc-details__body {
-                        @if participants.len() <= 1 && guests.is_empty() { p.webxdc-muted { "No one else has joined yet." } }
+                        @if participants.len() <= 1 && guests.is_empty() { p.webxdc-muted { (locale.text("ui-webxdc-no-one-else-has-joined-yet")) } }
                         @for (member, account) in &participants {
                             @if account.id != session.creator_account_id.unwrap_or_default() {
                                 div.webxdc-participant {
@@ -1442,12 +1498,12 @@ pub async fn landing(
                                         @if !member.accepted {
                                             form.webxdc-inline-form method="post" action={ "/web/webxdc/" (session.id) "/approve/" (account.id) } {
                                                 input type="hidden" name="csrf" value=(user.as_ref().unwrap().csrf.as_str());
-                                                button type="submit" { "Approve" }
+                                                button type="submit" { (locale.text("ui-webxdc-approve")) }
                                             }
                                         }
                                         form.webxdc-inline-form method="post" action={ "/web/webxdc/" (session.id) "/remove/" (account.id) } {
                                             input type="hidden" name="csrf" value=(user.as_ref().unwrap().csrf.as_str());
-                                            button.settings-button--plain type="submit" { "Remove" }
+                                            button.settings-button--plain type="submit" { (locale.text("ui-webxdc-remove")) }
                                         }
                                     }
                                 }
@@ -1455,17 +1511,17 @@ pub async fn landing(
                         }
                         @for member in &guests {
                             div.webxdc-participant {
-                                div { strong { (&member.display_name) } p.webxdc-muted { "Guest" } }
+                                div { strong { (&member.display_name) } p.webxdc-muted { (locale.text("ui-webxdc-guest")) } }
                                 div.webxdc-actions {
                                     @if !member.accepted {
                                         form.webxdc-inline-form method="post" action={ "/web/webxdc/" (session.id) "/guest/" (member.id) "/approve" } {
                                             input type="hidden" name="csrf" value=(user.as_ref().unwrap().csrf.as_str());
-                                            button type="submit" { "Approve" }
+                                            button type="submit" { (locale.text("ui-webxdc-approve")) }
                                         }
                                     }
                                     form.webxdc-inline-form method="post" action={ "/web/webxdc/" (session.id) "/guest/" (member.id) "/remove" } {
                                         input type="hidden" name="csrf" value=(user.as_ref().unwrap().csrf.as_str());
-                                        button.settings-button--plain type="submit" { "Remove" }
+                                        button.settings-button--plain type="submit" { (locale.text("ui-webxdc-remove")) }
                                     }
                                 }
                             }
@@ -1474,50 +1530,50 @@ pub async fn landing(
                 }
             }
             details.webxdc-details {
-                summary { "About this session" }
+                summary { (locale.text("ui-webxdc-about-this-session")) }
                 div.webxdc-details__body {
                     dl.webxdc-facts {
-                        div { dt { "App file" } dd { (&session.bundle_name) } }
-                        div { dt { "Host" } dd { (&session.coordinator_uri) } }
-                        div { dt { "Joining" } dd { @if session.membership_policy == "approval" { "Creator approval" } @else { "Anyone with the link" } } }
-                        div { dt { "Saved updates" } dd { (session.last_serial) } }
+                        div { dt { (locale.text("ui-webxdc-app-file")) } dd { (&session.bundle_name) } }
+                        div { dt { (locale.text("ui-webxdc-host")) } dd { (&session.coordinator_uri) } }
+                        div { dt { (locale.text("ui-webxdc-joining")) } dd { @if session.membership_policy == "approval" { (locale.text("ui-webxdc-creator-approval")) } @else { (locale.text("ui-webxdc-anyone-with-the-link")) } } }
+                        div { dt { (locale.text("ui-webxdc-saved-updates")) } dd { (session.last_serial) } }
                     }
                     @if !owner && joined {
                         form method="post" action={ "/web/webxdc/" (session.id) "/leave" } {
                             input type="hidden" name="csrf" value=(user.as_ref().unwrap().csrf.as_str());
-                            button.settings-button--plain type="submit" { "Leave session" }
+                            button.settings-button--plain type="submit" { (locale.text("ui-webxdc-leave-session")) }
                         }
                     }
                     @if let Some(guest) = &guest {
                         form method="post" action={ "/web/webxdc/" (session.id) "/guest/leave" } {
                             input type="hidden" name="csrf" value=(&guest.csrf);
-                            button.settings-button--plain type="submit" { "Leave and forget guest" }
+                            button.settings-button--plain type="submit" { (locale.text("ui-webxdc-leave-and-forget-guest")) }
                         }
                     }
                 }
             }
-            (privacy_details())
+            (privacy_details(locale))
             @if owner {
                 details.webxdc-details {
-                    summary { "Manage session" }
+                    summary { (locale.text("ui-webxdc-manage-session")) }
                     div.webxdc-details__body {
                         @if !session.ended() {
-                            p { "Closing ends the session for everyone. App data is deleted after 30 days." }
+                            p { (locale.text("ui-webxdc-closing-ends-the-session-for-everyone-app-data-is-deleted")) }
                             form method="post" action={ "/web/webxdc/" (session.id) "/close" } {
                                 input type="hidden" name="csrf" value=(user.as_ref().unwrap().csrf.as_str());
-                                button.settings-button--plain type="submit" { "Close session" }
+                                button.settings-button--plain type="submit" { (locale.text("ui-webxdc-close-session")) }
                             }
                         }
                         div.webxdc-danger-zone {
-                            h3 { "Delete session" }
-                            p { "Permanently removes the app, saved updates, and access for everyone. Invitation posts remain." }
+                            h3 { (locale.text("ui-webxdc-delete-session")) }
+                            p { (locale.text("ui-webxdc-permanently-removes-the-app-saved-updates-and-access-for-everyone")) }
                             form.settings-form method="post" action={ "/web/webxdc/" (session.id) "/delete" } {
                                 input type="hidden" name="csrf" value=(user.as_ref().unwrap().csrf.as_str());
                                 label.webxdc-consent {
                                     input required type="checkbox" name="confirm" value="delete";
-                                    span { "I understand this cannot be undone." }
+                                    span { (locale.text("ui-webxdc-i-understand-this-cannot-be-undone")) }
                                 }
-                                button.settings-button--danger type="submit" { "Delete for everyone" }
+                                button.settings-button--danger type="submit" { (locale.text("ui-webxdc-delete-for-everyone")) }
                             }
                         }
                     }
@@ -1525,9 +1581,6 @@ pub async fn landing(
             }
         }
     };
-    let locale = user
-        .as_ref()
-        .map_or_else(|| Locale::from_headers(headers), |user| user.locale);
     Ok(layout::shell_visitor_localized(
         &session.name,
         user.as_ref(),
@@ -1565,23 +1618,28 @@ pub async fn guest_join(
     Form(form): Form<GuestJoinForm>,
 ) -> Result<Response, ApiError> {
     if !crate::auth::same_origin_request(&headers, &state.config.domain) {
-        return Err(ApiError::Forbidden("cross-site guest join refused".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-cross-site-guest-join-refused"),
+        ));
     }
     if form.accept_risk.as_deref() != Some("yes") {
         return Err(ApiError::Unprocessable(
-            "Guest privacy and persistence disclosure must be accepted".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-guest-privacy-and-persistence-disclosure-must-be-accepted"),
         ));
     }
     let display_name = form.display_name.trim();
     if display_name.is_empty() || display_name.chars().count() > 80 {
         return Err(ApiError::Unprocessable(
-            "Guest display name must be between 1 and 80 characters".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-guest-display-name-must-be-between-1-and-80"),
         ));
     }
     let session = get_session(&state, id).await?;
     if !local_session(&state, &session) {
         return Err(ApiError::Forbidden(
-            "Guest mode is available only on the session coordinator".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-guest-mode-is-available-only-on-the-session-coordinator"),
         ));
     }
     if session.ended() {
@@ -1619,11 +1677,16 @@ pub async fn guest_leave(
     headers: HeaderMap,
     Form(form): Form<CsrfForm>,
 ) -> Result<Response, ApiError> {
-    let context = guest_context(&state, id, &headers)
-        .await?
-        .ok_or_else(|| ApiError::Forbidden("No guest identity for this session".into()))?;
+    let context = guest_context(&state, id, &headers).await?.ok_or_else(|| {
+        ApiError::Forbidden(
+            crate::web::i18n::Locale::current()
+                .plain("web-error-no-guest-identity-for-this-session"),
+        )
+    })?;
     if context.csrf != form.csrf {
-        return Err(ApiError::Forbidden("invalid CSRF token".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-csrf-token"),
+        ));
     }
     webxdc::remove_guest(&state.pool, id, context.guest.id).await?;
     state.webxdc_realtime.invalidate(
@@ -1651,7 +1714,8 @@ pub async fn approve_guest(
     let session = get_session(&state, id).await?;
     if session.creator_account_id != Some(user.current.account.id) {
         return Err(ApiError::Forbidden(
-            "Only the session creator can approve guests".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-only-the-session-creator-can-approve-guests"),
         ));
     }
     webxdc::approve_guest(&state.pool, id, guest_id)
@@ -1671,7 +1735,8 @@ pub async fn remove_guest(
     let session = get_session(&state, id).await?;
     if session.creator_account_id != Some(user.current.account.id) {
         return Err(ApiError::Forbidden(
-            "Only the session creator can remove guests".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-only-the-session-creator-can-remove-guests"),
         ));
     }
     if !webxdc::remove_guest(&state.pool, id, guest_id).await? {
@@ -1717,7 +1782,8 @@ pub async fn approve(
     let session = get_session(&state, id).await?;
     if session.creator_account_id != Some(user.current.account.id) {
         return Err(ApiError::Forbidden(
-            "Only the session creator can approve members".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-only-the-session-creator-can-approve-members"),
         ));
     }
     protocol::approve(&state, &session, participant).await?;
@@ -1734,7 +1800,8 @@ pub async fn remove(
     let session = get_session(&state, id).await?;
     if session.creator_account_id != Some(user.current.account.id) {
         return Err(ApiError::Forbidden(
-            "Only the session creator can remove members".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-only-the-session-creator-can-remove-members"),
         ));
     }
     let participant = account::find_by_id(&state.pool, participant)
@@ -1754,7 +1821,8 @@ pub async fn close(
     let session = get_session(&state, id).await?;
     if session.creator_account_id != Some(user.current.account.id) {
         return Err(ApiError::Forbidden(
-            "Only the session creator can close it".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-only-the-session-creator-can-close-it"),
         ));
     }
     protocol::close_local(&state, &session).await?;
@@ -1776,13 +1844,15 @@ pub async fn delete(
     require_csrf(&user, &form.csrf)?;
     if form.confirm.as_deref() != Some("delete") {
         return Err(ApiError::Unprocessable(
-            "Deletion must be explicitly confirmed".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-deletion-must-be-explicitly-confirmed"),
         ));
     }
     let session = get_session(&state, id).await?;
     if session.creator_account_id != Some(user.current.account.id) {
         return Err(ApiError::Forbidden(
-            "Only the session creator can delete it".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-only-the-session-creator-can-delete-it"),
         ));
     }
     protocol::delete_local(&state, &session).await?;
@@ -1800,7 +1870,12 @@ pub async fn play(
         let membership = webxdc::membership(&state.pool, id, user.current.account.id)
             .await?
             .filter(|membership| membership.accepted)
-            .ok_or_else(|| ApiError::Forbidden("Join the session before opening its app".into()))?;
+            .ok_or_else(|| {
+                ApiError::Forbidden(
+                    crate::web::i18n::Locale::current()
+                        .plain("web-error-join-the-session-before-opening-its-app"),
+                )
+            })?;
         let display_name = if user.current.account.display_name.is_empty() {
             user.current.account.username.clone()
         } else {
@@ -1816,10 +1891,16 @@ pub async fn play(
         let guest = guest_context(&state, id, &headers)
             .await?
             .filter(|context| context.guest.accepted)
-            .ok_or_else(|| ApiError::Forbidden("Join the session before opening its app".into()))?;
+            .ok_or_else(|| {
+                ApiError::Forbidden(
+                    crate::web::i18n::Locale::current()
+                        .plain("web-error-join-the-session-before-opening-its-app"),
+                )
+            })?;
         if !local_session(&state, &session) {
             return Err(ApiError::Forbidden(
-                "Guest mode is available only on the session coordinator".into(),
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-guest-mode-is-available-only-on-the-session-coordinator"),
             ));
         }
         (
@@ -1831,7 +1912,8 @@ pub async fn play(
     };
     if !webxdc::has_complete_prefix(&state.pool, id, replay_boundary).await? {
         return Err(ApiError::ServiceUnavailable(
-            "Session history is still synchronizing".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-session-history-is-still-synchronizing"),
         ));
     }
     if session.ended() {
@@ -1841,21 +1923,24 @@ pub async fn play(
     let self_name: String = url::form_urlencoded::byte_serialize(display_name.as_bytes()).collect();
     let runtime_origin = format!("https://{}", state.config.webxdc_session_domain(id));
     let src = format!("{runtime_origin}/index.html?self_addr={addr}&self_name={self_name}");
+    let locale = user
+        .as_ref()
+        .map_or_else(|| Locale::from_headers(&headers), |u| u.locale);
     let body = html! {
         section.column.webxdc-player {
             header.webxdc-player__head {
                 div { h1 { (&session.name) } }
                 div.webxdc-actions {
-                    button.pill-button type="button" data-webxdc-fullscreen hidden aria-pressed="false" { "Fullscreen" }
-                    a.pill-button href=(local_url(&state, &session)) { "Session details" }
+                    button.pill-button type="button" data-webxdc-fullscreen hidden aria-pressed="false" { (locale.text("ui-webxdc-fullscreen")) }
+                    a.pill-button href=(local_url(&state, &session)) { (locale.text("ui-webxdc-session-details")) }
                 }
             }
-            p.webxdc-fullscreen-error role="status" hidden { "Fullscreen could not be opened. Try again or use your browser’s fullscreen control." }
+            p.webxdc-fullscreen-error role="status" hidden { (locale.text("ui-webxdc-fullscreen-could-not-be-opened-try-again-or-use-your")) }
             p.webxdc-player__notice role="status" hidden {}
             iframe src=(src) title=(&session.name) sandbox="allow-scripts allow-same-origin allow-pointer-lock" referrerpolicy="no-referrer"
                 data-webxdc-session=(id) data-webxdc-origin=(runtime_origin) data-webxdc-csrf=(csrf)
                 class="webxdc-frame" {}
-            (privacy_details())
+            (privacy_details(locale))
             script defer src="/assets/webxdc-host.js" {}
         }
     };
@@ -1880,13 +1965,23 @@ pub async fn updates(
         webxdc::membership(&state.pool, id, user.current.account.id)
             .await?
             .filter(|membership| membership.accepted)
-            .ok_or_else(|| ApiError::Forbidden("You have not joined this Webxdc session".into()))?
+            .ok_or_else(|| {
+                ApiError::Forbidden(
+                    crate::web::i18n::Locale::current()
+                        .plain("web-error-you-have-not-joined-this-webxdc-session"),
+                )
+            })?
             .replay_boundary
     } else {
         guest_context(&state, id, &headers)
             .await?
             .filter(|context| context.guest.accepted)
-            .ok_or_else(|| ApiError::Forbidden("You have not joined this Webxdc session".into()))?
+            .ok_or_else(|| {
+                ApiError::Forbidden(
+                    crate::web::i18n::Locale::current()
+                        .plain("web-error-you-have-not-joined-this-webxdc-session"),
+                )
+            })?
             .guest
             .replay_boundary
     };
@@ -1926,9 +2021,16 @@ pub async fn send_update(
         let guest = guest_context(&state, id, &headers)
             .await?
             .filter(|context| context.guest.accepted)
-            .ok_or_else(|| ApiError::Forbidden("You have not joined this Webxdc session".into()))?;
+            .ok_or_else(|| {
+                ApiError::Forbidden(
+                    crate::web::i18n::Locale::current()
+                        .plain("web-error-you-have-not-joined-this-webxdc-session"),
+                )
+            })?;
         if guest.csrf != csrf {
-            return Err(ApiError::Forbidden("invalid CSRF token".into()));
+            return Err(ApiError::Forbidden(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-csrf-token"),
+            ));
         }
         Some(
             protocol::submit_guest_update(&state, &session, &guest.guest, update)
@@ -1958,7 +2060,8 @@ pub async fn realtime(
         != Some(format!("https://{}", state.config.domain).as_str())
     {
         return Err(ApiError::Forbidden(
-            "cross-origin realtime connection refused".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-cross-origin-realtime-connection-refused"),
         ));
     }
     let session = get_session(&state, id).await?;
@@ -1970,7 +2073,10 @@ pub async fn realtime(
             .await?
             .filter(|m| m.accepted)
             .ok_or_else(|| {
-                ApiError::Forbidden("Join the session before opening its channel".into())
+                ApiError::Forbidden(
+                    crate::web::i18n::Locale::current()
+                        .plain("web-error-join-the-session-before-opening-its-channel"),
+                )
             })?;
         crate::webxdc_realtime::Peer::Account(user.current.account.id)
     } else {
@@ -1978,7 +2084,10 @@ pub async fn realtime(
             .await?
             .filter(|g| g.guest.accepted && local_session(&state, &session))
             .ok_or_else(|| {
-                ApiError::Forbidden("Join the session before opening its channel".into())
+                ApiError::Forbidden(
+                    crate::web::i18n::Locale::current()
+                        .plain("web-error-join-the-session-before-opening-its-channel"),
+                )
             })?;
         crate::webxdc_realtime::Peer::Guest(guest.guest.id)
     };
@@ -1990,14 +2099,14 @@ pub async fn realtime(
         }))
 }
 
-fn privacy_details() -> Markup {
+fn privacy_details(locale: crate::web::i18n::Locale) -> Markup {
     html! {
         details.webxdc-details {
-            summary { "App privacy" }
+            summary { (locale.text("ui-webxdc-app-privacy")) }
             div.webxdc-details__body {
-                p { "Apps can see your name and what you share inside the session. Plamenu keeps your account credentials and unrelated data separate." }
-                p { "Browser isolation cannot block every external connection. Only open apps you trust with what you enter or import." }
-                p { "Guest access uses a browser cookie and lasts 30 days. Clearing cookies loses that access. The host can see your IP address and remove participants." }
+                p { (locale.text("ui-webxdc-apps-can-see-your-name-and-what-you-share-inside")) }
+                p { (locale.text("ui-webxdc-browser-isolation-cannot-block-every-external-connection-only-open-apps")) }
+                p { (locale.text("ui-webxdc-guest-access-uses-a-browser-cookie-and-lasts-30-days")) }
             }
         }
     }

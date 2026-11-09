@@ -181,7 +181,9 @@ pub async fn search(
         return Ok(csrf_rejection());
     }
     if !["people", "communities"].contains(&form.view.as_str()) {
-        return Err(ApiError::BadRequest("Invalid discovery view".into()));
+        return Err(ApiError::BadRequest(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-discovery-view"),
+        ));
     }
     let term = service::term(&form.q)?.to_owned();
     let community = form.view == "communities";

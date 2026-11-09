@@ -1,0 +1,15 @@
+{
+  "name": "plamenu-interface-i18n",
+  "private": true,
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@fluent/bundle": "0.19.1",
+    "esbuild": "0.28.2",
+    "cldr-annotations-full": "49.0.0",
+    "cldr-annotations-derived-full": "49.0.0",
+    "emoji-picker-element": "1.29.1",
+    "emoji-picker-element-data": "1.8.0"
+  }
+}

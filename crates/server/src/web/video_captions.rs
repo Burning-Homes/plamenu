@@ -189,11 +189,18 @@ async fn add_inner(
             }
             "caption" => {
                 if body.is_some() {
-                    return Err(ApiError::Unprocessable("Choose one WebVTT file".into()));
+                    return Err(ApiError::Unprocessable(
+                        crate::web::i18n::Locale::current()
+                            .plain("web-error-choose-one-webvtt-file"),
+                    ));
                 }
                 body = Some(videos::bounded_field(part, super::actions::MAX_CAPTION_BYTES).await?);
             }
-            _ => return Err(ApiError::BadRequest("Unexpected caption field".into())),
+            _ => {
+                return Err(ApiError::BadRequest(
+                    crate::web::i18n::Locale::current().plain("web-error-unexpected-caption-field"),
+                ));
+            }
         }
     }
     if !user.csrf_ok(&csrf) {
@@ -201,11 +208,16 @@ async fn add_inner(
     }
     if !video_captions::valid_language(language.as_str()) {
         return Err(ApiError::Unprocessable(
-            "Choose a valid caption language".into(),
+            crate::web::i18n::Locale::current().plain("web-error-choose-a-valid-caption-language"),
         ));
     }
-    let body = super::actions::parse_caption_vtt(body.as_deref().unwrap_or_default())?
-        .ok_or_else(|| ApiError::Unprocessable("Choose a WebVTT caption file".into()))?;
+    let body = super::actions::parse_caption_vtt(body.as_deref().unwrap_or_default())?.ok_or_else(
+        || {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-choose-a-webvtt-caption-file"),
+            )
+        },
+    )?;
     mutate(state, user, id, language.as_str(), Some(&body)).await?;
     Ok(redirect_to(&format!(
         "/videos/{id}/captions#caption-languages"
@@ -269,7 +281,8 @@ async fn mutate(
     };
     if !changed {
         return Err(ApiError::Unprocessable(
-            "The 16 caption languages are full, or this language is not attached".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-the-16-caption-languages-are-full-or-this-language"),
         ));
     }
     let edited_at = time::OffsetDateTime::now_utc();

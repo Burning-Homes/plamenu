@@ -49,11 +49,16 @@ fn rendition_mask(pairs: &[(String, String)]) -> Result<i32, ApiError> {
             "360" => (1, 360),
             "480" => (2, 480),
             "720" => (4, 720),
-            _ => return Err(ApiError::BadRequest("Unknown rendition".into())),
+            _ => {
+                return Err(ApiError::BadRequest(
+                    crate::web::i18n::Locale::current().plain("web-error-unknown-rendition"),
+                ));
+            }
         };
         if ceiling != 0 && height >= ceiling {
             return Err(ApiError::Unprocessable(
-                "Choose additional qualities below the main output".into(),
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-choose-additional-qualities-below-the-main-output"),
             ));
         }
         mask |= flag;
@@ -69,7 +74,12 @@ fn studio_fields(pairs: &[(String, String)]) -> Result<native_live::StudioOption
             .parse()
             .ok()
             .filter(|height| matches!(height, 0 | 480 | 720 | 1080))
-            .ok_or_else(|| ApiError::Unprocessable("Choose a listed video quality".into()))?,
+            .ok_or_else(|| {
+                ApiError::Unprocessable(
+                    crate::web::i18n::Locale::current()
+                        .plain("web-error-choose-a-listed-video-quality"),
+                )
+            })?,
         chat_enabled: field(pairs, "chat") != Some("off"),
         rendition_mask: rendition_mask(pairs)?,
         clips_enabled: field(pairs, "clips") == Some("on"),
@@ -80,22 +90,33 @@ fn playback_fields(pairs: &[(String, String)]) -> Result<native_live::PlaybackOp
     let minutes = field(pairs, "dvr_minutes")
         .unwrap_or("10")
         .parse::<i32>()
-        .map_err(|_| ApiError::Unprocessable("Choose a DVR window".into()))?;
+        .map_err(|_| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-choose-a-dvr-window"),
+            )
+        })?;
     let latency_mode = match field(pairs, "latency").unwrap_or("balanced") {
         "balanced" => 1,
         "resilient" => 2,
         "low" => 3,
-        _ => return Err(ApiError::Unprocessable("Choose a latency mode".into())),
+        _ => {
+            return Err(ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-choose-a-latency-mode"),
+            ));
+        }
     };
     let options = native_live::PlaybackOptions {
-        dvr_window_seconds: minutes
-            .checked_mul(60)
-            .ok_or_else(|| ApiError::Unprocessable("Choose a supported DVR window".into()))?,
+        dvr_window_seconds: minutes.checked_mul(60).ok_or_else(|| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-choose-a-supported-dvr-window"),
+            )
+        })?,
         latency_mode,
     };
     if !options.valid() {
         return Err(ApiError::Unprocessable(
-            "Choose a supported DVR window".into(),
+            crate::web::i18n::Locale::current().plain("web-error-choose-a-supported-dvr-window"),
         ));
     }
     Ok(options)
@@ -528,7 +549,8 @@ async fn create_inner(
         let scheduled_starts = schedule_fields(state, user, &pairs).await?;
         if !(3..=120).contains(&title.chars().count()) {
             return Err(ApiError::Unprocessable(
-                "Give the broadcast a title of 3–120 characters".into(),
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-give-the-broadcast-a-title-of-3-120-characters"),
             ));
         }
         let channel_id = if field(&pairs, "channel") == Some("default") {
@@ -538,7 +560,9 @@ async fn create_inner(
         } else {
             field(&pairs, "channel")
                 .and_then(|value| value.parse::<i64>().ok())
-                .ok_or(ApiError::Unprocessable("Choose a video channel".into()))?
+                .ok_or(ApiError::Unprocessable(
+                    crate::web::i18n::Locale::current().plain("web-error-choose-a-video-channel"),
+                ))?
         };
         let created = crate::native_live::create_with_options(
             state,
@@ -589,13 +613,20 @@ async fn schedule_fields(
         .collect::<Vec<_>>();
     if raw.len() > 16 {
         return Err(ApiError::Unprocessable(
-            "Choose no more than 16 planned starts".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-choose-no-more-than-16-planned-starts"),
         ));
     }
     let mut starts = Vec::with_capacity(raw.len());
     for value in raw {
         starts.push(
-            super::scheduled::resolve_local_instant(state, user, value, "Planned start").await?,
+            super::scheduled::resolve_local_instant(
+                state,
+                user,
+                value,
+                &user.locale.text("live-planned-time-field"),
+            )
+            .await?,
         );
     }
     starts.sort_unstable();
@@ -638,7 +669,9 @@ pub async fn playback_ping(
         != Some(&format!("https://{}", state.config.domain))
         || !crate::routes::native_live_hls::valid_uuid(&ping.token)
     {
-        return Err(ApiError::BadRequest("Invalid playback session".into()));
+        return Err(ApiError::BadRequest(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-playback-session"),
+        ));
     }
     if let Some(value) = crate::video_views::local_playback(&state, media, &ping.token).await? {
         Ok(axum::Json(Some(value)))
@@ -685,7 +718,8 @@ async fn update_schedule_inner(
     let planned = schedule_fields(state, user, &pairs).await?;
     if !native_live::update_schedule(&state.pool, id, user.current.account.id, &planned).await? {
         return Err(ApiError::Conflict(
-            "The planned start can only change while the broadcast is waiting".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-the-planned-start-can-only-change-while-the-broadcast"),
         ));
     }
     if let Err(error) = crate::native_live::federate_state(state, id).await {
@@ -713,7 +747,8 @@ async fn update_playback_inner(
         .await?
     {
         return Err(ApiError::Conflict(
-            "Playback settings can only change while the broadcast is waiting".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-playback-settings-can-only-change-while-the-broadcast-is"),
         ));
     }
     if let Err(error) = crate::native_live::federate_state(state, id).await {
@@ -1071,7 +1106,9 @@ pub async fn browser_publish(
         .and_then(|value| value.to_str().ok())
         != Some(format!("https://{}", state.config.domain).as_str())
     {
-        return Err(ApiError::Forbidden("cross-origin broadcast refused".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-cross-origin-broadcast-refused"),
+        ));
     }
     let broadcast = native_live::owned_by_status(&state.pool, id, user.current.account.id)
         .await?
@@ -1192,7 +1229,7 @@ pub async fn toggle_chat(
         let pairs=form_pairs(&body).map_err(ApiError::BadRequest)?;
         if !user.csrf_ok(field(&pairs,"csrf").unwrap_or_default()){return Ok(csrf_rejection());}
         user.current.require_scope("write:statuses")?;
-        let enabled=match field(&pairs,"enabled"){Some("on")=>true,Some("off")=>false,_=>return Err(ApiError::BadRequest("Choose a chat setting".into()))};
+        let enabled=match field(&pairs,"enabled"){Some("on")=>true,Some("off")=>false,_=>return Err(ApiError::BadRequest(crate::web::i18n::Locale::current().plain("web-error-choose-a-chat-setting")))};
         let mut tx=state.pool.begin().await?;
         let media=sqlx::query_scalar!("SELECT media_id FROM native_live_broadcasts WHERE status_id=$1 AND owner_account_id=$2",id,user.current.account.id)
             .fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
@@ -1324,7 +1361,7 @@ pub async fn update_details(
         native_live::owned_by_status(&state.pool,id,user.current.account.id).await?.ok_or(ApiError::NotFound)?;
         let title=field(&pairs,"title").unwrap_or_default().trim();
         let description=field(&pairs,"description").unwrap_or_default();
-        if !(3..=120).contains(&title.chars().count()) || description.chars().count()>10000{return Err(ApiError::Unprocessable("Check the stream title and description".into()));}
+        if !(3..=120).contains(&title.chars().count()) || description.chars().count()>10000{return Err(ApiError::Unprocessable(crate::web::i18n::Locale::current().plain("web-error-check-the-stream-title-and-description")));}
         crate::actions::edit_status(&state,&user.current.account,id,crate::actions::EditParams{title:Some(title),text:Some(description),..Default::default()}).await?;
         if headers.get(header::ACCEPT).is_some_and(|v|v=="application/json"){
             return Ok(axum::Json(serde_json::json!({"title":title,"message":user.locale.text("studio-details-saved")})).into_response());

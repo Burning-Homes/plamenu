@@ -71,7 +71,9 @@ pub async fn index(
 fn form(user: &WebUser, body: &Bytes) -> Result<Vec<(String, String)>, ApiError> {
     let pairs = settings::form_pairs(body).map_err(ApiError::Unprocessable)?;
     if settings::field(&pairs, "csrf") != Some(user.csrf.as_str()) {
-        return Err(ApiError::Forbidden("Invalid form token".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-form-token"),
+        ));
     }
     user.current.require_scope("write:statuses")?;
     Ok(pairs)
@@ -84,9 +86,11 @@ pub async fn preferences(
     let pairs = form(&user, &body)?;
     let field = |key| settings::field(&pairs, key).unwrap_or_default();
     let number = |key| {
-        field(key)
-            .parse::<i32>()
-            .map_err(|_| ApiError::Unprocessable("Invalid listening threshold".into()))
+        field(key).parse::<i32>().map_err(|_| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-listening-threshold"),
+            )
+        })
     };
     music_listening::set_preferences(
         &state,
@@ -108,7 +112,9 @@ pub async fn erase(
 ) -> Result<Response, ApiError> {
     let pairs = form(&user, &body)?;
     if settings::field(&pairs, "confirm") != Some("true") {
-        return Err(ApiError::Unprocessable("Confirm history erasure".into()));
+        return Err(ApiError::Unprocessable(
+            crate::web::i18n::Locale::current().plain("web-error-confirm-history-erasure"),
+        ));
     }
     music_listening::erase(&state, user.current.account.id).await?;
     Ok(settings::redirect_to("/music/history"))
@@ -154,7 +160,11 @@ pub async fn progress(
     let seconds = settings::field(&pairs, "played_seconds")
         .unwrap_or_default()
         .parse::<f64>()
-        .map_err(|_| ApiError::Unprocessable("Invalid played time".into()))?;
+        .map_err(|_| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-played-time"),
+            )
+        })?;
     let session = music_listening::progress(
         &state,
         user.current.account.id,

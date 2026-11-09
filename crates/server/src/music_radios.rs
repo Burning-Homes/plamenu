@@ -53,7 +53,7 @@ fn validate(input: &New) -> Result<(), ApiError> {
         || !["private", "local", "public"].contains(&input.visibility.as_str())
     {
         return Err(ApiError::Unprocessable(
-            "Invalid radio configuration".into(),
+            crate::web::i18n::Locale::current().plain("radio-error-invalid-radio"),
         ));
     }
     Ok(())
@@ -69,7 +69,9 @@ pub async fn create(state: &AppState, owner: i64, input: &New) -> Result<Radio, 
         .await
         .map_err(DbError::from)?;
     if count >= 100 {
-        return Err(ApiError::Unprocessable("Radio limit reached".into()));
+        return Err(ApiError::Unprocessable(
+            crate::web::i18n::Locale::current().plain("radio-error-radio-limit"),
+        ));
     }
     let radio = sqlx::query_as("INSERT INTO music_radios(id,owner_id,name,description,config,visibility) VALUES($1,$2,$3,$4,$5,$6) RETURNING *")
         .bind(id::next()).bind(owner).bind(input.name.trim()).bind(&input.description)
@@ -104,7 +106,7 @@ pub(crate) async fn for_ids_pool(
     }
     if ids.len() > 100 {
         return Err(ApiError::Unprocessable(
-            "Music station batch is too large".into(),
+            crate::web::i18n::Locale::current().plain("radio-error-music-station"),
         ));
     }
     Ok(sqlx::query_as(concat!(
@@ -138,7 +140,7 @@ pub async fn search(
     let query = query.trim();
     if query.chars().count() > 200 || query.contains('\0') || before.is_some_and(|v| v <= 0) {
         return Err(ApiError::Unprocessable(
-            "Invalid station search or cursor".into(),
+            crate::web::i18n::Locale::current().plain("radio-error-invalid-station"),
         ));
     }
     Ok(sqlx::query_as(concat!("SELECT r.* FROM music_radios r JOIN accounts a ON a.id=r.owner_id WHERE ($1::bigint IS NULL OR r.id<$1) AND ",visible!()," AND (($3 AND r.owner_id=$2) OR (NOT $3 AND r.visibility='public' AND a.silenced_at IS NULL)) AND NOT EXISTS(SELECT 1 FROM mutes m WHERE m.account_id=$2 AND m.target_account_id=r.owner_id AND (m.expires_at IS NULL OR m.expires_at>now())) AND ($4='' OR strpos(lower(r.name || ' ' || r.description),lower($4))>0) ORDER BY r.id DESC LIMIT 51"))
@@ -222,7 +224,7 @@ pub async fn grant(
     if enabled {
         if !music_assets::lock_recipient(&mut tx, member).await? {
             return Err(ApiError::Unprocessable(
-                "Choose an active local member".into(),
+                crate::web::i18n::Locale::current().plain("radio-error-choose-an"),
             ));
         }
         let inserted:Option<i64>=sqlx::query_scalar("INSERT INTO music_radio_grants(radio_id,account_id) VALUES($1,$2) ON CONFLICT DO NOTHING RETURNING id").bind(radio).bind(member).fetch_optional(&mut *tx).await.map_err(DbError::from)?;

@@ -77,7 +77,7 @@ pub(super) fn language_field(
     let selected = (!selected.is_empty()).then_some(selected);
     html! { div.settings-field {
         span.settings-field__label {(locale.text(key))}
-        (super::view::language_combo_optional_with_id("language", &locale.text(key),
+        (super::view::language_combo_optional_with_id(locale, "language", &locale.text(key),
             &crate::languages::enabled(None), selected,
             &locale.text(if required {"studio-language-choose"} else {"videos-unspecified"}),
             &format!("video-{scope}-language-options"), required))
@@ -166,7 +166,9 @@ pub async fn library(
     if query.q.as_ref().is_some_and(|s| s.chars().count() > 200)
         || query.before.is_some_and(|id| id <= 0)
     {
-        return Err(ApiError::BadRequest("Invalid video library filter".into()));
+        return Err(ApiError::BadRequest(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-video-library-filter"),
+        ));
     }
     let selected_channel = if let Some(id) = query.channel {
         if plamenu_db::video_channel_access::role(&state.pool, id, user.current.account.id)

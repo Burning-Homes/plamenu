@@ -82,7 +82,9 @@ fn parse_lines(
     duration: Option<f64>,
 ) -> Result<Vec<video_chapters::Chapter>, ApiError> {
     if source.len() > 32 * 1024 {
-        return Err(ApiError::Unprocessable("Chapter list is too long".into()));
+        return Err(ApiError::Unprocessable(
+            crate::web::i18n::Locale::current().plain("web-error-chapter-list-is-too-long"),
+        ));
     }
     let mut chapters = Vec::new();
     for (index, line) in source.lines().enumerate() {
@@ -91,23 +93,33 @@ fn parse_lines(
             continue;
         }
         let (stamp, title) = line.split_once(char::is_whitespace).ok_or_else(|| {
-            ApiError::Unprocessable(format!("Chapter line {} needs a time and title", index + 1))
+            ApiError::Unprocessable(crate::web::i18n::Locale::current().plain_with(
+                "web-error-chapter-line-needs-a-time-and-title",
+                &[("value", (index + 1).to_string())].into_iter().collect(),
+            ))
         })?;
         let title = title.trim();
         let start = parse_clock(stamp).ok_or_else(|| {
-            ApiError::Unprocessable(format!("Chapter line {} has an invalid time", index + 1))
+            ApiError::Unprocessable(crate::web::i18n::Locale::current().plain_with(
+                "web-error-chapter-line-has-an-invalid-time",
+                &[("value", (index + 1).to_string())].into_iter().collect(),
+            ))
         })?;
         if !video_chapters::valid_chapter(start, title) {
-            return Err(ApiError::Unprocessable(format!(
-                "Chapter line {} needs a title of at most 200 characters and a valid time",
-                index + 1
-            )));
+            return Err(ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain_with(
+                    "web-error-chapter-line-needs-a-title-of-at-most-200",
+                    &[("value", (index + 1).to_string())].into_iter().collect(),
+                ),
+            ));
         }
         if duration.is_some_and(|seconds| seconds > 0.0 && f64::from(start) >= seconds.ceil()) {
-            return Err(ApiError::Unprocessable(format!(
-                "Chapter line {} starts after the video ends",
-                index + 1
-            )));
+            return Err(ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain_with(
+                    "web-error-chapter-line-starts-after-the-video-ends",
+                    &[("value", (index + 1).to_string())].into_iter().collect(),
+                ),
+            ));
         }
         chapters.push(video_chapters::Chapter {
             media_id,
@@ -116,7 +128,8 @@ fn parse_lines(
         });
         if chapters.len() > video_chapters::MAX_CHAPTERS {
             return Err(ApiError::Unprocessable(
-                "A video can have at most 100 chapters".into(),
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-a-video-can-have-at-most-100-chapters"),
             ));
         }
     }
@@ -126,7 +139,8 @@ fn parse_lines(
         .any(|pair| pair[0].start_seconds == pair[1].start_seconds)
     {
         return Err(ApiError::Unprocessable(
-            "Each chapter needs a different start time".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-each-chapter-needs-a-different-start-time"),
         ));
     }
     Ok(chapters)
@@ -156,7 +170,7 @@ pub(super) fn editor(
                 label.settings-field {
                     span.settings-field__label { (locale.text("videos-chapters-lines")) }
                     textarea name="chapters" rows="6" maxlength="32768"
-                        placeholder=("0:00 Opening scene\n1:30 Next scene") { (lines(chapters)) }
+                        placeholder=(locale.text("video-chapter-example")) { (lines(chapters)) }
                 }
                 p role="status" aria-live="polite" data-chapter-status hidden {}
                 ol data-chapter-preview hidden {}

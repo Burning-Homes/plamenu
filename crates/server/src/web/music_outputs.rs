@@ -149,14 +149,20 @@ fn form(user: &WebUser, body: &Bytes) -> Result<Vec<(String, String)>, ApiError>
     user.current.require_scope("write:statuses")?;
     let fields = settings::form_pairs(body).map_err(ApiError::Unprocessable)?;
     if settings::field(&fields, "csrf") != Some(user.csrf.as_str()) {
-        return Err(ApiError::Forbidden("Invalid form token".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-form-token"),
+        ));
     }
     Ok(fields)
 }
 fn revision(fields: &[(String, String)]) -> Result<i64, ApiError> {
     settings::field(fields, "revision")
         .and_then(|value| value.parse().ok())
-        .ok_or_else(|| ApiError::Unprocessable("Invalid HTTP stream revision".into()))
+        .ok_or_else(|| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-http-stream-revision"),
+            )
+        })
 }
 fn input(fields: &[(String, String)]) -> Result<New, ApiError> {
     let value = |key| settings::field(fields, key).unwrap_or_default();
@@ -166,14 +172,16 @@ fn input(fields: &[(String, String)]) -> Result<New, ApiError> {
         description: value("description").into(),
         genre: value("genre").into(),
         format: value("format").into(),
-        bitrate: Some(
-            value("bitrate")
-                .parse()
-                .map_err(|_| ApiError::Unprocessable("Invalid stream bitrate".into()))?,
-        ),
-        sample_rate: value("sample_rate")
-            .parse()
-            .map_err(|_| ApiError::Unprocessable("Invalid sample rate".into()))?,
+        bitrate: Some(value("bitrate").parse().map_err(|_| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-stream-bitrate"),
+            )
+        })?),
+        sample_rate: value("sample_rate").parse().map_err(|_| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-sample-rate"),
+            )
+        })?,
         visibility: value("visibility").into(),
     })
 }

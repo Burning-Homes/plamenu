@@ -90,7 +90,7 @@ impl PageMeta {
     /// The head tags for this metadata. Tag-for-tag what Mastodon's
     /// `_og` partials and `opengraph` helper emit, so preview scrapers that
     /// already understand Mastodon pages understand ours.
-    fn render(&self) -> Markup {
+    fn render(&self, locale: Locale) -> Markup {
         html! {
             @if self.noindex {
                 meta name="robots" content="noindex, noarchive";
@@ -105,10 +105,10 @@ impl PageMeta {
                 link rel="alternate" type="application/json+oembed" href=(endpoint);
             }
             @if let Some(feed) = &self.feed_url {
-                link rel="alternate" type="application/atom+xml" title="Atom feed" href=(feed);
+                link rel="alternate" type="application/atom+xml" title=(locale.text("meta-atom-feed")) href=(feed);
             }
             @if let Some(feed) = &self.rss_feed_url {
-                link rel="alternate" type="application/rss+xml" title="RSS feed" href=(feed);
+                link rel="alternate" type="application/rss+xml" title=(locale.text("meta-rss-feed")) href=(feed);
             }
             @if let Some(description) = &self.description {
                 meta name="description" content=(description);
@@ -161,7 +161,11 @@ impl PageMeta {
 pub(crate) const BOOTSTRAP_SCRIPT: &str = "document.documentElement.className='js'";
 
 /// head so the metadata and cache-busting live in one place.
-fn head(title: &str, meta: &PageMeta) -> Markup {
+pub(super) fn browser_messages(locale: Locale) -> Markup {
+    html! {script defer src={ "/assets/interface/" (locale.tag()) "?v=" (*ASSET_VERSION) } {}}
+}
+
+fn head(title: &str, meta: &PageMeta, locale: Locale) -> Markup {
     html! {
         head {
             // Kept to this one statement — see `BOOTSTRAP_SCRIPT`.
@@ -179,19 +183,20 @@ fn head(title: &str, meta: &PageMeta) -> Markup {
             meta name="theme-color" media="(prefers-color-scheme: light)" content="#f4f6f9";
             meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f1419";
             title { (title) " — Plamenu" }
-            link rel="manifest" href="/manifest.webmanifest";
+            link rel="manifest" href="/manifest.webmanifest" crossorigin="use-credentials";
             link rel="webmention" href="/webmentions";
             link rel="apple-touch-icon" sizes="180x180" href="/pwa/apple-touch-icon.png";
             // The operator's favicon upload; the route serves an embedded
             // brand-mark default until one exists, so this never 404s.
             link rel="icon" type="image/png" sizes="48x48" href="/favicon.ico";
-            (meta.render())
+            (meta.render(locale))
             // Content-hashed URL lets the asset stay `immutable` in cache yet
             // refresh whenever the bundled CSS/JS actually changes.
             link rel="stylesheet" href={ "/assets/app.css?v=" (*ASSET_VERSION) };
             // Operator-supplied overrides from the admin settings; served
             // empty until any are written.
             link rel="stylesheet" href="/custom.css";
+            (browser_messages(locale))
             script defer src={ "/assets/app.js?v=" (*ASSET_VERSION) } {}
         }
     }
@@ -300,7 +305,7 @@ fn render(
     content: &Markup,
     meta: &PageMeta,
 ) -> Markup {
-    let locale = user.map_or_else(Locale::default, |user| user.locale);
+    let locale = user.map_or_else(Locale::current, |user| user.locale);
     render_with_locale(title, user, anon, content, meta, locale)
 }
 
@@ -322,7 +327,7 @@ fn render_with_locale(
         // first paint without a flash. The class is absent entirely when the
         // script is blocked, leaving the no-JS fallbacks in force.
         html lang=(locale.tag()) dir=(locale.direction()) class="no-js" {
-            (head(title, meta))
+            (head(title, meta, locale))
             body data-audio-labels=(audio_labels(locale)) data-live-notifications=(live_notifications)
                 data-p2p-default=[user.map(|user|user.p2p_enabled)]
                 data-p2p-configured=[user.map(|user|user.p2p_configured)]
@@ -357,7 +362,7 @@ fn render_with_locale(
 /// embedded frame — the OAuth consent screen — where app navigation would be
 /// a distraction (or an escape hatch out of the flow).
 pub fn focused_shell(title: &str, content: &Markup) -> Markup {
-    focused_shell_localized(title, content, Locale::default())
+    focused_shell_localized(title, content, Locale::current())
 }
 
 /// [`focused_shell`] with an explicitly negotiated locale.
@@ -382,7 +387,7 @@ pub fn focused_shell_p2p(
         // first paint without a flash. The class is absent entirely when the
         // script is blocked, leaving the no-JS fallbacks in force.
         html lang=(locale.tag()) dir=(locale.direction()) class="no-js" {
-            (head(title, &PageMeta::default()))
+            (head(title, &PageMeta::default(), locale))
             body data-audio-labels=(audio_labels(locale)) data-p2p-default=[p2p] data-p2p-configured=[configured] data-p2p-locked=[locked.then_some("true")] {
                 (lightbox_labels(locale))
                 main.focused-main { (content) }

@@ -58,37 +58,42 @@ async fn render_index(
     let webhooks = webhook::list(&state.pool).await.map_err(api_err)?;
     let csrf = admin.user.csrf.as_str();
     let body = html! {
-        (super::flash_banner(flash, "That webhook change could not be saved."))
+        (super::flash_banner(admin.user.locale, flash, &admin.user.locale.text("staff-that-webhook-change-could-not-be-saved")))
         @if let Some((id, secret)) = revealed {
             section.admin-form {
-                h3 { "Copy this webhook secret now" }
-                p { "Webhook #" (id) " will use this signing secret. It will not be shown again." }
+                h3 { (admin.user.locale.text("staff-copy-this-webhook-secret-now")) }
+                p { (admin.user.locale.text("staff-webhook")) (id) " " (admin.user.locale.text("staff-will-use-this-signing-secret-it-will-not-be-shown")) }
                 samp { (secret) }
             }
         }
         section.admin-form {
-            h3 { "Create webhook" }
+            h3 { (admin.user.locale.text("staff-create-webhook")) }
             p.admin-table__sub {
-                "Webhook targets are operator-trusted infrastructure and may reach private networks. "
-                "Do not place credentials in the URL; authenticate delivered bodies with the signing secret."
+                (admin.user.locale.text("staff-webhook-targets-are-operator-trusted-infrastructure-and-may-reach-private"))
             }
             form method="post" action="/web/admin/webhooks" {
                 input type="hidden" name="csrf" value=(csrf);
                 (webhook_fields(None, admin))
-                button type="submit" { "Create" }
+                button type="submit" { (admin.user.locale.text("staff-create")) }
             }
         }
         section.admin-list {
-            h3 { "Webhooks" }
+            h3 { (admin.user.locale.text("staff-webhooks")) }
             @if webhooks.is_empty() {
-                p.empty { "No webhooks configured." }
+                p.empty { (admin.user.locale.text("staff-no-webhooks-configured")) }
             }
             @for hook in &webhooks {
                 (webhook_row(hook, csrf, admin))
             }
         }
     };
-    Ok(admin_shell(admin, "/admin/webhooks", "Webhooks", &body).into_response())
+    Ok(admin_shell(
+        admin,
+        "/admin/webhooks",
+        &admin.user.locale.text("staff-webhooks"),
+        &body,
+    )
+    .into_response())
 }
 
 fn webhook_row(hook: &Webhook, csrf: &str, admin: &WebAdmin) -> Markup {
@@ -97,38 +102,38 @@ fn webhook_row(hook: &Webhook, csrf: &str, admin: &WebAdmin) -> Markup {
             div.admin-record__head {
                 div {
                     strong { (hook.url) }
-                    span.admin-table__sub { "Secret fingerprint: " samp { (secret_fingerprint(&hook.secret)) } }
+                    span.admin-table__sub { (admin.user.locale.text("staff-secret-fingerprint")) " " samp { (secret_fingerprint(&hook.secret)) } }
                 }
                 div.admin-actions {
                     @if hook.enabled {
-                        span.admin-badge { "Enabled" }
+                        span.admin-badge { (admin.user.locale.text("staff-enabled")) }
                     } @else {
-                        span.admin-badge.is-disabled { "Disabled" }
+                        span.admin-badge.is-disabled { (admin.user.locale.text("staff-disabled")) }
                     }
                 }
             }
             div.admin-actions {
                 @for event in &hook.events {
-                    span.admin-badge { (webhook::event_label(event)) }
+                    span.admin-badge { (admin.user.locale.text(&format!("staff-webhook-{}", event.replace('.',"-")))) }
                 }
             }
             form.admin-form method="post" action=(format!("/web/admin/webhooks/{}/update", hook.id)) {
                 input type="hidden" name="csrf" value=(csrf);
                 (webhook_fields(Some(hook), admin))
                 div.admin-actions {
-                    button type="submit" { "Save" }
+                    button type="submit" { (admin.user.locale.text("staff-save")) }
                 }
             }
             div.admin-actions {
                 @if hook.enabled {
-                    (op_form(hook.id, csrf, "disable", "Disable"))
+                    (op_form(hook.id, csrf, "disable", &admin.user.locale.text("staff-disable")))
                 } @else {
-                    (op_form(hook.id, csrf, "enable", "Enable"))
+                    (op_form(hook.id, csrf, "enable", &admin.user.locale.text("staff-enable")))
                 }
-                (op_form(hook.id, csrf, "rotate", "Rotate secret"))
+                (op_form(hook.id, csrf, "rotate", &admin.user.locale.text("staff-rotate-secret")))
                 form method="post" action=(format!("/web/admin/webhooks/{}/delete", hook.id)) {
                     input type="hidden" name="csrf" value=(csrf);
-                    button.admin-danger type="submit" { "Delete" }
+                    button.admin-danger type="submit" { (admin.user.locale.text("staff-delete")) }
                 }
             }
         }
@@ -140,25 +145,25 @@ fn webhook_fields(hook: Option<&Webhook>, admin: &WebAdmin) -> Markup {
     let template = hook.and_then(|h| h.template.as_deref()).unwrap_or("");
     html! {
         label {
-            "Callback URL"
+            (admin.user.locale.text("staff-callback-url"))
             input type="url" name="url" value=(url) placeholder="https://example.com/webhook" required;
         }
         fieldset.admin-form__group {
-            legend { "Events" }
+            legend { (admin.user.locale.text("staff-events")) }
             div.admin-form__checks {
                 @for event in webhook::EVENTS {
                     @let checked = hook.is_some_and(|h| h.events.iter().any(|selected| selected == *event));
                     @let allowed = webhook::permission_for_event(event).is_some_and(|p| admin.role.can(p));
                     label.admin-check {
                         input type="checkbox" name=(event_field(event)) value="1" checked[checked] disabled[!allowed];
-                        span { (webhook::event_label(event)) }
+                        span { (admin.user.locale.text(&format!("staff-webhook-{}", event.replace('.',"-")))) }
                     }
                 }
             }
         }
         label {
-            "Template"
-            textarea name="template" rows="4" placeholder="Leave empty to deliver the default JSON payload." { (template) }
+            (admin.user.locale.text("staff-template"))
+            textarea name="template" rows="4" placeholder=(admin.user.locale.text("staff-leave-empty-to-deliver-the-default-json-payload")) { (template) }
         }
     }
 }

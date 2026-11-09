@@ -16,7 +16,10 @@ fn internal(error: std::io::Error) -> ApiError {
     ApiError::Internal(Box::new(error))
 }
 fn unavailable() -> ApiError {
-    ApiError::Conflict("Wait for a few more seconds of live video".into())
+    ApiError::Conflict(
+        crate::web::i18n::Locale::current()
+            .plain("web-error-wait-for-a-few-more-seconds-of-live-video"),
+    )
 }
 pub async fn create(
     State(state): State<AppState>,
@@ -66,7 +69,7 @@ pub async fn create(
     video_storage::lock(&mut tx).await?;
     if let Some(existing)=sqlx::query!("SELECT file_name,ready FROM live_clips WHERE media_id=$1 AND session_id=$2 AND last_segment=$3",
         room.media_id,session,last).fetch_optional(&mut *tx).await? {
-        return if existing.ready {Ok(redirect_to(&format!("/media/{}",existing.file_name)))} else {Err(ApiError::Conflict("Clip is processing".into()))};
+        return if existing.ready {Ok(redirect_to(&format!("/media/{}",existing.file_name)))} else {Err(ApiError::Conflict(crate::web::i18n::Locale::current().plain("web-error-clip-is-processing")))};
     }
     let limits=sqlx::query!("SELECT count(*) AS total, count(*) FILTER(WHERE creator_id=$2 AND created_at>now()-interval '30 seconds') AS recent
         FROM live_clips WHERE media_id=$1",room.media_id,viewer).fetch_one(&mut *tx).await?;
@@ -83,7 +86,9 @@ pub async fn create(
     )
     .await?
     {
-        return Err(ApiError::Conflict("Clip storage is full".into()));
+        return Err(ApiError::Conflict(
+            crate::web::i18n::Locale::current().plain("web-error-clip-storage-is-full"),
+        ));
     }
     sqlx::query!("INSERT INTO live_clips(id,media_id,session_id,last_segment,file_name,creator_id,cleanup_job_id)
         VALUES($1,$2,$3,$4,$5,$6,$7)",clip,room.media_id,session,last,key,viewer,id::next()).execute(&mut *tx).await?;

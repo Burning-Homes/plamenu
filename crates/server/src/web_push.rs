@@ -319,35 +319,36 @@ fn build_request(
 
 /// The push title — `notification_mailer.{type}.subject` from Mastodon's
 /// English locale. `None` for kinds Plamenu never emits.
-fn title(kind: &str, name: &str) -> Option<String> {
-    Some(match kind {
-        "mention" => format!("You were mentioned by {name}"),
-        "follow" => format!("{name} is now following you"),
-        "follow_request" => format!("Pending follower: {name}"),
-        "favourite" => format!("{name} favorited your post"),
-        "music.favourite" => format!("{name} saved your track as a music favourite"),
-        "music.share" => format!("{name} shared music with you"),
-        "music.download" => "Your music download is ready".into(),
-        "webmention" => "Your page received a website mention".into(),
-        "reblog" => format!("{name} boosted your post"),
-        "quote" => format!("{name} quoted your post"),
-        "pleroma:emoji_reaction" => format!("{name} reacted to your post"),
-        "update" => format!("{name} edited a post"),
-        "quoted_update" => format!("{name} edited a post you have quoted"),
-        "live" => format!("{name} is live now"),
-        "poll" => format!("A poll by {name} has ended"),
-        "status" => format!("{name} just posted"),
-        "moderation_warning" => "Your account has received a moderation warning".to_owned(),
+fn title(locale: crate::web::i18n::Locale, kind: &str, name: &str) -> Option<String> {
+    let key = match kind {
+        "mention" => "push-title-mention",
+        "follow" => "push-title-follow",
+        "follow_request" => "push-title-follow-request",
+        "favourite" => "push-title-favourite",
+        "music.favourite" => "push-title-music-favourite",
+        "music.share" => "push-title-music-share",
+        "music.download" => "push-title-music-download",
+        "webmention" => "push-title-webmention",
+        "reblog" => "push-title-reblog",
+        "quote" => "push-title-quote",
+        "pleroma:emoji_reaction" => "push-title-pleroma-emoji-reaction",
+        "update" => "push-title-update",
+        "quoted_update" => "push-title-quoted-update",
+        "live" => "push-title-live",
+        "poll" => "push-title-poll",
+        "status" => "push-title-status",
+        "moderation_warning" => "push-title-moderation-warning",
         // Event participation (E-track). Without an arm here `deliver` drops the
         // notification permanently ("kind has no push rendering"), so a kind added
         // to `notifications::TYPES` alone never reaches a subscriber's device.
-        "event.participation" => format!("{name} responded to your event"),
-        "event.accepted" => format!("{name} confirmed your attendance"),
-        "event.rejected" => format!("{name} declined your attendance"),
-        "event.changed" => format!("{name} changed an event you're attending"),
-        "event.invite" => format!("{name} invited you to an event"),
+        "event.participation" => "push-title-event-participation",
+        "event.accepted" => "push-title-event-accepted",
+        "event.rejected" => "push-title-event-rejected",
+        "event.changed" => "push-title-event-changed",
+        "event.invite" => "push-title-event-invite",
         _ => return None,
-    })
+    };
+    Some(locale.plain_with(key, &[("name", name)].into_iter().collect()))
 }
 
 /// Rails `strip_tags`: drops every `<...>` run. Our stored HTML is
@@ -513,6 +514,7 @@ async fn prepare_title(
     push_kind: &str,
     from_account: &account::Account,
     target_status: Option<&status::Status>,
+    locale: crate::web::i18n::Locale,
 ) -> Result<String, AttemptError> {
     let permanent = |reason: &str| AttemptError::Permanent(reason.to_owned());
     if let Some(status) = target_status
@@ -542,7 +544,7 @@ async fn prepare_title(
         .remove(&notification.id)
         .map(|p| p.title)
     } else {
-        title(push_kind, name)
+        title(locale, push_kind, name)
     }
     .ok_or_else(|| permanent("kind has no push rendering"))?;
     Ok(title)
@@ -617,12 +619,18 @@ async fn attempt(
     };
 
     let domain = &state.config.domain;
+    let preferred_locale = user::locale_by_account_id(&state.pool, notification.account_id)
+        .await
+        .map_err(db_err)?
+        .unwrap_or_else(|| "en".to_owned());
+    let locale = crate::web::i18n::Locale::negotiate(Some(&preferred_locale), None);
     let title = prepare_title(
         state,
         &notification,
         push_kind,
         &from_account,
         target_status.as_ref(),
+        locale,
     )
     .await?;
     let body =
@@ -633,10 +641,6 @@ async fn attempt(
         .unwrap_or_else(|| format!("https://{domain}/static/missing.png"));
 
     // Mastodon's `Web::NotificationSerializer` payload.
-    let preferred_locale = user::locale_by_account_id(&state.pool, notification.account_id)
-        .await
-        .map_err(db_err)?
-        .unwrap_or_else(|| "en".to_owned());
     let payload = serde_json::to_vec(&json!({
         "access_token": subscription.access_token,
         "preferred_locale": preferred_locale,
@@ -898,14 +902,26 @@ mod tests {
     #[test]
     fn titles_match_mastodon_subjects() {
         assert_eq!(
-            title("favourite", "Alice").unwrap(),
+            title(crate::web::i18n::Locale::default(), "favourite", "Alice").unwrap(),
             "Alice favorited your post"
         );
         assert_eq!(
-            title("follow_request", "Alice").unwrap(),
+            title(
+                crate::web::i18n::Locale::default(),
+                "follow_request",
+                "Alice"
+            )
+            .unwrap(),
             "Pending follower: Alice"
         );
-        assert!(title("severed_relationships", "Alice").is_none());
+        assert!(
+            title(
+                crate::web::i18n::Locale::default(),
+                "severed_relationships",
+                "Alice"
+            )
+            .is_none()
+        );
     }
 
     /// Every event notification kind must have a push rendering.
@@ -924,7 +940,7 @@ mod tests {
             crate::events::NOTIFY_INVITED,
         ] {
             assert!(
-                title(kind, "Alice").is_some(),
+                title(crate::web::i18n::Locale::default(), kind, "Alice").is_some(),
                 "{kind} would be dropped from web push"
             );
             assert!(

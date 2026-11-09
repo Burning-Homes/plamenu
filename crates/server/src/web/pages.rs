@@ -962,7 +962,9 @@ async fn profile_tab_view_sorted(
     // blank suspended stub, but Mastodon does not serve the interactive HTML
     // profile while the suspension is temporary.
     if account.suspended() {
-        return Err(ApiError::Forbidden("This account is suspended".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-this-account-is-suspended"),
+        ));
     }
     // A silenced author (own silence or a domain silence) gets a stripped-down
     // profile: anonymous visitors see only the handle and a notice; logged-in
@@ -1185,7 +1187,7 @@ async fn profile_tab_view_sorted(
                     (view::standalone_media(&account_live_media, &ctx))
                 }
             }
-            @if let Some(facts) = &facts { (community_panel(facts, account.is_local())) }
+            @if let Some(facts) = &facts { (community_panel(locale, facts, account.is_local())) }
             @if let Some(form) = &group_post_form { (form) }
             @if history_eligible {
                 div data-remote-history-region {
@@ -1453,16 +1455,20 @@ async fn community_facts(
 /// The community panel: NSFW marking, who may post, and the moderator roster.
 /// Rendered for every group profile, so a consumed community reads the way a
 /// hosted one does.
-fn community_panel(facts: &CommunityFacts, hosted: bool) -> Markup {
+fn community_panel(
+    locale: crate::web::i18n::Locale,
+    facts: &CommunityFacts,
+    hosted: bool,
+) -> Markup {
     let posting_note = match (facts.posting, facts.hosted()) {
-        (plamenu_db::group::PostingPolicy::Mods, _) => Some("Only moderators can start threads."),
+        (plamenu_db::group::PostingPolicy::Mods, _) => Some("community-posting-moderators"),
         (plamenu_db::group::PostingPolicy::Members, true) => {
-            Some("Only members can start threads.")
+            Some("community-posting-local-members")
         }
         // A remote members-only policy is the origin's to enforce, and only a
         // peer running this software states it at all.
         (plamenu_db::group::PostingPolicy::Members, false) => {
-            Some("This community accepts threads from its members.")
+            Some("community-posting-remote-members")
         }
         (plamenu_db::group::PostingPolicy::Anyone, _) => None,
     };
@@ -1472,14 +1478,14 @@ fn community_panel(facts: &CommunityFacts, hosted: bool) -> Markup {
     html! {
         section.community-facts {
             @if facts.sensitive {
-                p.community-facts__flag { (view::icon("alert")) " Marked sensitive by its moderators." }
+                p.community-facts__flag { (view::icon("alert")) " " (locale.text("ui-pages-marked-sensitive-by-its-moderators")) }
             }
             @if let Some(note) = posting_note {
-                p.community-facts__note { (note) }
+                p.community-facts__note { (locale.text(note)) }
             }
             @if !hosted && !facts.moderators.is_empty() {
                 details.community-facts__mods {
-                    summary { "Moderators (" (facts.moderators.len()) ")" }
+                    summary { (locale.text("ui-pages-moderators")) (facts.moderators.len()) ")" }
                     ul.relationships-list {
                         @for value in &facts.moderators {
                             li.relationships-list__item {
@@ -3040,6 +3046,7 @@ enum EngagementList {
 
 /// A page of engagement entries (favers, boosters) as account cards.
 async fn engagement_accounts(
+    locale: crate::web::i18n::Locale,
     state: &AppState,
     ids: &[i64],
     viewer: Option<i64>,
@@ -3047,7 +3054,7 @@ async fn engagement_accounts(
     let accounts = render_accounts_by_ids(&state.pool, &state.config.domain, ids, viewer).await?;
     Ok(html! {
         @if accounts.is_empty() {
-            p.empty { "Nobody here yet." }
+            p.empty { (locale.text("ui-pages-nobody-here-yet")) }
         } @else {
             div.account-list data-paged {
                 @for found in &accounts {
@@ -3124,7 +3131,7 @@ pub async fn engagement(
                 .flatten();
             (
                 locale.text("engagement-favourited-by"),
-                engagement_accounts(&state, &ids, viewer_id).await?,
+                engagement_accounts(locale, &state, &ids, viewer_id).await?,
                 next,
             )
         }
@@ -3138,7 +3145,7 @@ pub async fn engagement(
                 .flatten();
             (
                 locale.text("engagement-boosted-by"),
-                engagement_accounts(&state, &ids, viewer_id).await?,
+                engagement_accounts(locale, &state, &ids, viewer_id).await?,
                 next,
             )
         }
@@ -3845,7 +3852,8 @@ pub async fn save_video_settings(
         Some("true") => true,
         _ => {
             return Err(ApiError::Unprocessable(
-                "Choose whether peer sharing is enabled".into(),
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-choose-whether-peer-sharing-is-enabled"),
             ));
         }
     };
@@ -3884,7 +3892,7 @@ async fn status_embed_inner(
 ) -> Result<Response, ApiError> {
     if query.p2p.is_some_and(|value| value > 1) {
         return Err(ApiError::BadRequest(
-            "Use p2p=0 for server-only embeds".into(),
+            crate::web::i18n::Locale::current().plain("web-error-use-p2p-0-for-server-only-embeds"),
         ));
     }
     let focus = status::find_by_id(&state.pool, status_id)
@@ -5043,7 +5051,8 @@ pub async fn compose_page(
             .is_some_and(|target| !view::Status(target).quotable())
     {
         return Err(ApiError::Unprocessable(
-            "Validation failed: Quoting is not allowed for this post".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-validation-failed-quoting-is-not-allowed-for-this-post"),
         ));
     }
     // Resolve an optional group target: a local group the viewer is
@@ -5120,9 +5129,17 @@ pub async fn compose_page(
         ),
         None => None,
     };
-    let invitation_text = invited_session
-        .as_ref()
-        .map(|s| format!("Join me in {}\n\n{}", s.name, s.coordinator_uri));
+    let invitation_text = invited_session.as_ref().map(|s| {
+        user.locale.plain_with(
+            "webxdc-invitation-prefill",
+            &[
+                ("name", s.name.as_str()),
+                ("url", s.coordinator_uri.as_str()),
+            ]
+            .into_iter()
+            .collect(),
+        )
+    });
     let text = query
         .text
         .as_deref()
@@ -5143,11 +5160,10 @@ pub async fn compose_page(
     let invitation = crate::webxdc::invitation_in_text(&state.pool, text)
         .await?
         .map(|(id, uri, name)| {
-            view::webxdc_invitation_card(Some(&crate::webxdc::invitation_entity(
-                Some(id),
-                &uri,
-                &name,
-            )))
+            view::webxdc_invitation_card(
+                user.locale,
+                Some(&crate::webxdc::invitation_entity(Some(id), &uri, &name)),
+            )
         });
     let prefill = view::ComposePrefill {
         available_media: super::compose_media::choices(&state, viewer_id).await?,
@@ -5400,11 +5416,10 @@ pub(crate) async fn render_composer(
     let invitation = crate::webxdc::invitation_in_text(&state.pool, echo.text)
         .await?
         .map(|(id, uri, name)| {
-            view::webxdc_invitation_card(Some(&crate::webxdc::invitation_entity(
-                Some(id),
-                &uri,
-                &name,
-            )))
+            view::webxdc_invitation_card(
+                user.locale,
+                Some(&crate::webxdc::invitation_entity(Some(id), &uri, &name)),
+            )
         });
     let prefill = view::ComposePrefill {
         available_media: super::compose_media::search(

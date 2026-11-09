@@ -26,13 +26,17 @@ impl HistoryQuery {
         match (&self.before, self.before_media) {
             (None, None) => Ok((None, 0)),
             (Some(at), Some(id)) if id > 0 => Ok((
-                Some(
-                    OffsetDateTime::parse(at, &Rfc3339)
-                        .map_err(|_| ApiError::BadRequest("Invalid history cursor".into()))?,
-                ),
+                Some(OffsetDateTime::parse(at, &Rfc3339).map_err(|_| {
+                    ApiError::BadRequest(
+                        crate::web::i18n::Locale::current()
+                            .plain("web-error-invalid-history-cursor"),
+                    )
+                })?),
                 id,
             )),
-            _ => Err(ApiError::BadRequest("Invalid history cursor".into())),
+            _ => Err(ApiError::BadRequest(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-history-cursor"),
+            )),
         }
     }
 }
@@ -101,7 +105,8 @@ pub async fn p2p_action(
         Some("false") => false,
         _ => {
             return Err(ApiError::Unprocessable(
-                "Choose whether peer sharing is enabled".into(),
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-choose-whether-peer-sharing-is-enabled"),
             ));
         }
     };
@@ -161,14 +166,17 @@ pub async fn forget(
     let raw = field(&pairs, "media_id").unwrap_or_default();
     let media = if raw.is_empty() {
         if field(&pairs, "confirm") != Some("1") {
-            return Err(ApiError::Unprocessable("Confirm clearing history".into()));
+            return Err(ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-confirm-clearing-history"),
+            ));
         }
         None
     } else {
-        Some(
-            raw.parse()
-                .map_err(|_| ApiError::Unprocessable("Invalid media id".into()))?,
-        )
+        Some(raw.parse().map_err(|_| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-media-id"),
+            )
+        })?)
     };
     db::forget(&state.pool, user.current.account.id, media).await?;
     Ok(private(redirect_to("/videos/history")))
@@ -187,11 +195,20 @@ pub async fn save(
     let seconds = field(&pairs, "position_seconds")
         .unwrap_or_default()
         .parse()
-        .map_err(|_| ApiError::Unprocessable("Use whole seconds".into()))?;
+        .map_err(|_| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-use-whole-seconds"),
+            )
+        })?;
     let revision = field(&pairs, "content_revision")
         .unwrap_or("0")
         .parse()
-        .map_err(|_| ApiError::Unprocessable("Reload the film to save a position".into()))?;
+        .map_err(|_| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-reload-the-film-to-save-a-position"),
+            )
+        })?;
     let saved = service::save_revision(
         &state,
         user.current.account.id,

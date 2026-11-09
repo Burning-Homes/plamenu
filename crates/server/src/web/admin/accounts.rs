@@ -86,48 +86,48 @@ pub async fn index(
     let username = query.username.clone().unwrap_or_default();
     let search_value = query.q.clone().unwrap_or_default();
     let body = html! {
-        (super::flash_banner(query.flash.as_deref(), "That action could not be completed."))
+        (super::flash_banner(admin.user.locale, query.flash.as_deref(), &admin.user.locale.text("staff-that-action-could-not-be-completed")))
         @if query.flash.as_deref() == Some("bulk") {
             p.admin-flash role="status" {
-                "Bulk rejection finished: "
-                strong { (query.rejected.unwrap_or(0)) " rejected" }
-                ", " (query.skipped.unwrap_or(0)) " skipped, and "
-                (query.failed.unwrap_or(0)) " failed."
+                (admin.user.locale.text("staff-bulk-rejection-finished")) " "
+                strong { (query.rejected.unwrap_or(0)) " " (admin.user.locale.text("staff-bulk-rejected")) }
+                ", " (query.skipped.unwrap_or(0)) " " (admin.user.locale.text("staff-skipped-and")) " "
+                (query.failed.unwrap_or(0)) " " (admin.user.locale.text("staff-bulk-failed"))
             }
         }
         form.admin-filter method="get" action="/admin/accounts" {
             label {
-                "Origin"
+                (admin.user.locale.text("staff-origin"))
                 select name="origin" {
-                    option value="" selected[origin.is_none()] { "Any" }
-                    option value="local" selected[origin.as_deref() == Some("local")] { "Local" }
-                    option value="remote" selected[origin.as_deref() == Some("remote")] { "Remote" }
+                    option value="" selected[origin.is_none()] { (admin.user.locale.text("staff-any")) }
+                    option value="local" selected[origin.as_deref() == Some("local")] { (admin.user.locale.text("staff-local")) }
+                    option value="remote" selected[origin.as_deref() == Some("remote")] { (admin.user.locale.text("staff-remote")) }
                 }
             }
             label {
-                "Status"
+                (admin.user.locale.text("staff-status"))
                 select name="status" {
                     @let opts = ["", "active", "pending", "disabled", "silenced", "suspended", "sensitized"];
                     @for opt in opts {
                         option value=(opt) selected[status.as_deref().unwrap_or("") == opt] {
-                            (if opt.is_empty() { "Any" } else { opt })
+                            (admin.user.locale.text(match opt {"active" => "staff-active", "pending" => "staff-pending", "disabled" => "staff-disabled", "silenced" => "staff-limited", "suspended" => "staff-suspended", "sensitized" => "staff-marked-sensitive", _ => "staff-any" }))
                         }
                     }
                 }
             }
             label {
-                "Username"
-                input type="text" name="username" value=(username) placeholder="prefix";
+                (admin.user.locale.text("staff-username"))
+                input type="text" name="username" value=(username) placeholder=(admin.user.locale.text("staff-prefix"));
             }
             label {
-                "Domain"
-                input type="text" name="domain" value=(domain.as_deref().unwrap_or_default()) placeholder="exact";
+                (admin.user.locale.text("staff-domain"))
+                input type="text" name="domain" value=(domain.as_deref().unwrap_or_default()) placeholder=(admin.user.locale.text("staff-exact"));
             }
             label.admin-filter__search {
-                "Search registration data"
-                input type="search" name="q" value=(search_value) placeholder="reason, name, e-mail, IP, or app";
+                (admin.user.locale.text("staff-search-registration-data"))
+                input type="search" name="q" value=(search_value) placeholder=(admin.user.locale.text("staff-reason-name-e-mail-ip-or-app"));
             }
-            button type="submit" { "Filter" }
+            button type="submit" { (admin.user.locale.text("staff-filter")) }
         }
         form.admin-bulk method="post" action="/web/admin/accounts/bulk/confirm" {
             input type="hidden" name="csrf" value=(admin.user.csrf.as_str());
@@ -139,16 +139,16 @@ pub async fn index(
             }
             (crate::web::view::data_table(&html! {
                 thead { tr {
-                    @if pending_queue { th.is-check scope="col" { span.visually-hidden { "Select" } } }
-                    th scope="col" { "Account" }
-                    th scope="col" { "Registration" }
-                    th scope="col" { "Origin" }
-                    th scope="col" { "Status" }
-                    th scope="col" { "Role" }
+                    @if pending_queue { th.is-check scope="col" { span.visually-hidden { (admin.user.locale.text("staff-select")) } } }
+                    th scope="col" { (admin.user.locale.text("staff-account")) }
+                    th scope="col" { (admin.user.locale.text("staff-registration")) }
+                    th scope="col" { (admin.user.locale.text("staff-origin")) }
+                    th scope="col" { (admin.user.locale.text("staff-status")) }
+                    th scope="col" { (admin.user.locale.text("staff-role")) }
                 } }
                 tbody data-paged {
                     @if views.is_empty() {
-                        tr { td colspan=(if pending_queue { "6" } else { "5" }) { "No accounts match." } }
+                        tr { td colspan=(if pending_queue { "6" } else { "5" }) { (admin.user.locale.text("staff-no-accounts-match")) } }
                     }
                     @for view in &views {
                         tr {
@@ -156,7 +156,7 @@ pub async fn index(
                                 td.is-check {
                                     label {
                                         input type="checkbox" name="account_id" value=(view.account.id) data-bulk-row;
-                                        span.visually-hidden { "Select " (account_handle(&view.account, view.portable)) }
+                                        span.visually-hidden { (admin.user.locale.text("staff-select")) " "  (account_handle(&view.account, view.portable)) }
                                     }
                                 }
                             }
@@ -168,27 +168,27 @@ pub async fn index(
                                             (account_handle(&view.account, view.portable))
                                         }
                                         @if view.portable {
-                                            " " span.admin-badge { "Portable" }
+                                            " " span.admin-badge { (admin.user.locale.text("staff-portable")) }
                                         }
                                         @if let Some(kind) = special_kind(&view.account) {
-                                            " " span.admin-badge { (kind) }
+                                            " " span.admin-badge { (admin.user.locale.text(kind)) }
                                         }
                                         @if !view.account.display_name.is_empty() {
                                             span.admin-table__sub { (view.account.display_name) }
                                         }
                                         span.admin-table__links {
-                                            a href=(account_profile_path(&view.account, view.portable)) { "Profile" }
+                                            a href=(account_profile_path(&view.account, view.portable)) { (admin.user.locale.text("staff-profile")) }
                                             @if let Some(url) = origin_url(&view.account) {
                                                 " · "
-                                                a href=(url) rel="noopener noreferrer" { "Origin" }
+                                                a href=(url) rel="noopener noreferrer" { (admin.user.locale.text("staff-origin")) }
                                             }
                                         }
                                     }
                                 }
                             }
-                            td.admin-registration { (registration_summary(view)) }
-                            td.is-tight { (if view.portable { "Portable" } else if view.account.is_local() { "Local" } else { "Remote" }) }
-                            td.is-tight { (status_badge(view)) }
+                            td.admin-registration { (registration_summary(admin.user.locale, view)) }
+                            td.is-tight { (if view.portable { admin.user.locale.text("staff-portable") } else if view.account.is_local() { admin.user.locale.text("staff-local") } else { admin.user.locale.text("staff-remote") }) }
+                            td.is-tight { (status_badge(admin.user.locale, view)) }
                             td.is-tight { (view.role.as_ref().map_or("—", |r| r.name.as_str())) }
                         }
                     }
@@ -196,39 +196,48 @@ pub async fn index(
             }))
             @if pending_queue && !views.is_empty() {
                 fieldset.admin-bulk__controls {
-                    legend { "Bulk selection" }
+                    legend { (admin.user.locale.text("staff-bulk-selection")) }
                     label.admin-check {
                         input type="checkbox" data-bulk-page;
-                        "Select all currently loaded applications"
+                        (admin.user.locale.text("staff-select-all-currently-loaded-applications"))
                     }
                     @if matching_count > i64::try_from(views.len()).unwrap_or(i64::MAX) {
                         label.admin-check {
                             input type="checkbox" name="all_matching" value="1" data-bulk-matching;
-                            "Select all " (matching_count) " matching applications across every result page"
+                            (admin.user.locale.text("staff-select-all")) " " (matching_count) " " (admin.user.locale.text("staff-matching-applications-across-every-result-page"))
                         }
                     }
-                    button.admin-danger type="submit" { "Reject selected" }
+                    button.admin-danger type="submit" { (admin.user.locale.text("staff-reject-selected")) }
                 }
             }
         }
         @if let Some(max) = next_max {
             p.admin-pager {
                 a href=(format!("/admin/accounts?max_id={max}{}", carry(origin.as_deref(), status.as_deref(), &username, domain.as_deref(), query.q.as_deref()))) {
-                    "Older →"
+                    (admin.user.locale.text("staff-older"))
                 }
             }
         }
     };
-    Ok(admin_shell(&admin, "/admin/accounts", "Accounts", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/accounts",
+        &admin.user.locale.text("staff-accounts"),
+        &body,
+    )
+    .into_response())
 }
 
 /// URL-encoded fields shared by the two bulk-rejection POSTs. A vector is used
 /// because HTML checkboxes submit the same `account_id` name more than once.
-fn form_pairs(body: &[u8]) -> Result<Vec<(String, String)>, Response> {
+fn form_pairs(
+    locale: crate::web::i18n::Locale,
+    body: &[u8],
+) -> Result<Vec<(String, String)>, Response> {
     serde_urlencoded::from_bytes(body).map_err(|_| {
         (
             StatusCode::BAD_REQUEST,
-            "The bulk-selection form could not be read.",
+            locale.text("staff-the-bulk-selection-form-could-not-be-read"),
         )
             .into_response()
     })
@@ -292,7 +301,7 @@ pub async fn bulk_confirm(
     body: Bytes,
 ) -> Result<Response, Response> {
     admin.require(permission::MANAGE_USERS)?;
-    let pairs = form_pairs(&body)?;
+    let pairs = form_pairs(admin.user.locale, &body)?;
     if !admin.user.csrf_ok(pair(&pairs, "csrf").unwrap_or_default()) {
         return Err(csrf_rejection());
     }
@@ -345,29 +354,30 @@ pub async fn bulk_confirm(
         ));
     }
     let body = html! {
-        p.admin-back { a href="/admin/accounts?origin=local&status=pending" { "← Back to applications" } }
+        p.admin-back { a href="/admin/accounts?origin=local&status=pending" { (admin.user.locale.text("staff-back-to-applications")) } }
         section.admin-bulk-confirm {
-            h3 { "Reject " (count) " selected " (if count == 1 { "application" } else { "applications" }) "?" }
-            p {
-                "Rejection permanently deletes "
-                strong { (count) " pending " (if count == 1 { "account" } else { "accounts" }) }
-                ". This cannot be undone."
-            }
+            h3 { (admin.user.locale.plain_with("staff-reject-selected-count", &[("count", count)].into_iter().collect())) }
+            p { (admin.user.locale.markup("staff-reject-warning", &[("accounts", html! {strong { (admin.user.locale.plain_with("staff-reject-consequence", &[("count", count)].into_iter().collect())) }})])) }
             p.admin-table__sub {
-                "Only this snapshotted set is included. Applications received after selection are not included. "
-                "Targets are checked again when the action runs; changed or unauthorized accounts are skipped."
+                (admin.user.locale.text("staff-only-this-snapshotted-set-is-included-applications-received-after-selection"))
             }
             form method="post" action="/web/admin/accounts/bulk/reject" {
                 input type="hidden" name="csrf" value=(admin.user.csrf.as_str());
                 input type="hidden" name="selection" value=(&token);
                 div.admin-actions {
-                    button.admin-danger type="submit" { "Reject " (count) }
-                    a.pill-button href="/admin/accounts?origin=local&status=pending" { "Cancel" }
+                    button.admin-danger type="submit" { (admin.user.locale.text("staff-reject")) " " (count) }
+                    a.pill-button href="/admin/accounts?origin=local&status=pending" { (admin.user.locale.text("staff-cancel")) }
                 }
             }
         }
     };
-    Ok(admin_shell(&admin, "/admin/accounts", "Confirm rejection", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/accounts",
+        &admin.user.locale.text("staff-confirm-rejection"),
+        &body,
+    )
+    .into_response())
 }
 
 /// `POST /web/admin/accounts/bulk/reject` — executes the confirmed snapshot.
@@ -380,7 +390,7 @@ pub async fn bulk_reject(
     body: Bytes,
 ) -> Result<Response, Response> {
     admin.require(permission::MANAGE_USERS)?;
-    let pairs = form_pairs(&body)?;
+    let pairs = form_pairs(admin.user.locale, &body)?;
     if !admin.user.csrf_ok(pair(&pairs, "csrf").unwrap_or_default()) {
         return Err(csrf_rejection());
     }
@@ -450,17 +460,17 @@ pub async fn bulk_reject(
         let completed = selection_stats.total - selection_stats.pending;
         let body = html! {
             section.admin-bulk-confirm aria-live="polite" {
-                h3 { "Rejecting selected applications" }
-                progress value=(completed) max=(selection_stats.total) { (completed) " of " (selection_stats.total) }
+                h3 { (admin.user.locale.text("staff-rejecting-selected-applications")) }
+                progress value=(completed) max=(selection_stats.total) { (completed) " " (admin.user.locale.text("staff-of")) " " (selection_stats.total) }
                 p {
-                    (completed) " of " (selection_stats.total) " processed — "
-                    (selection_stats.rejected) " rejected, " (selection_stats.skipped) " skipped, "
-                    (selection_stats.failed) " failed."
+                    (completed) " " (admin.user.locale.text("staff-of")) " " (selection_stats.total) " " (admin.user.locale.text("staff-processed")) " "
+                    (selection_stats.rejected) " " (admin.user.locale.text("staff-bulk-rejected-summary")) " " (selection_stats.skipped) " " (admin.user.locale.text("staff-skipped")) " "
+                    (selection_stats.failed) " " (admin.user.locale.text("staff-bulk-failed"))
                 }
                 form method="post" action="/web/admin/accounts/bulk/reject" data-bulk-continue {
                     input type="hidden" name="csrf" value=(admin.user.csrf.as_str());
                     input type="hidden" name="selection" value=(token);
-                    button type="submit" { "Continue with the next batch" }
+                    button type="submit" { (admin.user.locale.text("staff-continue-with-the-next-batch")) }
                 }
             }
         };
@@ -549,8 +559,8 @@ pub async fn show(
     };
 
     let body = html! {
-        (super::flash_banner(query.flash.as_deref(), "That action could not be completed."))
-        p.admin-back { a href="/admin/accounts" { "← Back to accounts" } }
+        (super::flash_banner(admin.user.locale, query.flash.as_deref(), &admin.user.locale.text("staff-that-action-could-not-be-completed")))
+        p.admin-back { a href="/admin/accounts" { (admin.user.locale.text("staff-back-to-accounts")) } }
         div.admin-detail {
             div.admin-detail__identity {
                 img.admin-detail__avatar src=(avatar_src(&state.config.domain, acct)) alt="" width="48" height="48";
@@ -560,48 +570,48 @@ pub async fn show(
                 }
             }
             dl.admin-detail__grid {
-                dt { "Status" } dd { (status_badge(&view)) }
-                dt { "Origin" } dd { (if view.portable { "Portable (client-owned identity)" } else if acct.is_local() { "Local" } else { "Remote" }) }
-                dt { "Type" } dd { (actor_kind(acct)) }
+                dt { (admin.user.locale.text("staff-status")) } dd { (status_badge(admin.user.locale, &view)) }
+                dt { (admin.user.locale.text("staff-origin")) } dd { (if view.portable { admin.user.locale.text("staff-portable-client-owned-identity") } else if acct.is_local() { admin.user.locale.text("staff-local") } else { admin.user.locale.text("staff-remote") }) }
+                dt { (admin.user.locale.text("staff-type")) } dd { (admin.user.locale.text(actor_kind(acct))) }
                 @if acct.is_local() {
-                    dt { "Approved" } dd { (yes_no(view.approved)) }
+                    dt { (admin.user.locale.text("staff-approved")) } dd { (admin.user.locale.text(yes_no(view.approved))) }
                 }
-                dt { "Role" } dd { (view.role.as_ref().map_or("—", |r| r.name.as_str())) }
-                dt { "Created" } dd { (admin.clock().element_date(acct.created_at)) }
+                dt { (admin.user.locale.text("staff-role")) } dd { (view.role.as_ref().map_or("—", |r| r.name.as_str())) }
+                dt { (admin.user.locale.text("staff-created")) } dd { (admin.clock().element_date(acct.created_at)) }
                 @let path = account_profile_path(acct, view.portable);
-                dt { "Profile" } dd { a href=(path.clone()) { (path) } }
+                dt { (admin.user.locale.text("staff-profile")) } dd { a href=(path.clone()) { (path) } }
                 @if let Some(url) = origin_url(acct) {
-                    dt { "Origin page" } dd { a href=(url) rel="noopener noreferrer" { (url) } }
+                    dt { (admin.user.locale.text("staff-origin-page")) } dd { a href=(url) rel="noopener noreferrer" { (url) } }
                 }
             }
         }
 
         @if local_user {
             section.admin-signup {
-                h3 { "Registration" }
+                h3 { (admin.user.locale.text("staff-registration")) }
                 dl.admin-detail__grid {
-                    dt { "E-mail" }
-                    dd { (view.email.as_deref().unwrap_or("Not provided")) }
-                    dt { "Sign-up reason" }
+                    dt { (admin.user.locale.text("staff-e-mail")) }
+                    dd { (view.email.as_deref().unwrap_or(&admin.user.locale.text("staff-not-provided"))) }
+                    dt { (admin.user.locale.text("staff-sign-up-reason")) }
                     dd.admin-signup__reason {
-                        (view.invite_request_text.as_deref().unwrap_or("Not provided"))
+                        (view.invite_request_text.as_deref().unwrap_or(&admin.user.locale.text("staff-not-provided")))
                     }
-                    dt { "Sign-up IP" }
-                    dd { (view.sign_up_ip.as_deref().unwrap_or("Unavailable")) }
-                    dt { "Application" }
-                    dd { (view.sign_up_application.as_deref().unwrap_or("Unavailable")) }
-                    dt { "Locale" }
-                    dd { (view.locale.as_deref().unwrap_or("Server default")) }
-                    dt { "Time zone" }
-                    dd { (view.time_zone.as_deref().unwrap_or("Server default")) }
+                    dt { (admin.user.locale.text("staff-sign-up-ip")) }
+                    dd { (view.sign_up_ip.as_deref().unwrap_or(&admin.user.locale.text("staff-unavailable"))) }
+                    dt { (admin.user.locale.text("staff-application")) }
+                    dd { (view.sign_up_application.as_deref().unwrap_or(&admin.user.locale.text("staff-unavailable"))) }
+                    dt { (admin.user.locale.text("staff-locale")) }
+                    dd { (view.locale.as_deref().unwrap_or(&admin.user.locale.text("staff-server-default"))) }
+                    dt { (admin.user.locale.text("staff-time-zone")) }
+                    dd { (view.time_zone.as_deref().unwrap_or(&admin.user.locale.text("staff-server-default"))) }
                     @if let Some(invite) = &view.sign_up_invite {
-                        dt { "Invite" }
+                        dt { (admin.user.locale.text("staff-invite")) }
                         dd {
                             code { (&invite.code) }
                             @if let (Some(inviter_id), Some(inviter)) =
                                 (invite.inviter_account_id, invite.inviter_username.as_deref())
                             {
-                                " from "
+                                " " (admin.user.locale.text("staff-from")) " "
                                 a href=(format!("/admin/accounts/{inviter_id}")) {
                                     "@" (inviter)
                                 }
@@ -609,23 +619,23 @@ pub async fn show(
                         }
                     }
                     @if let Some(verified_at) = view.age_verified_at {
-                        dt { "Minimum age verified" }
+                        dt { (admin.user.locale.text("staff-minimum-age-verified")) }
                         dd { (admin.clock().element_date(verified_at)) }
                     }
-                    dt { "Confirmed" }
-                    dd { (yes_no(view.confirmed_at.is_some())) }
-                    dt { "Confirmation e-mail" }
+                    dt { (admin.user.locale.text("staff-confirmed")) }
+                    dd { (admin.user.locale.text(yes_no(view.confirmed_at.is_some()))) }
+                    dt { (admin.user.locale.text("staff-confirmation-e-mail")) }
                     dd {
                         @if let Some(sent_at) = view.confirmation_sent_at {
-                            "Sent " (admin.clock().element_date(sent_at))
+                            (admin.user.locale.text("staff-sent")) " " (admin.clock().element_date(sent_at))
                         } @else if view.confirmed_at.is_some() {
-                            "Not required"
+                            (admin.user.locale.text("staff-not-required"))
                         } @else {
-                            "Not sent"
+                            (admin.user.locale.text("staff-not-sent"))
                         }
                     }
                     @if let Some(confirmed_at) = view.confirmed_at {
-                        dt { "Confirmed at" }
+                        dt { (admin.user.locale.text("staff-confirmed-at")) }
                         dd { (admin.clock().element_date(confirmed_at)) }
                     }
                 }
@@ -635,7 +645,7 @@ pub async fn show(
         @if local_user && admin.role.can(permission::MANAGE_CUSTOM_EMOJIS) {
             p.admin-actions {
                 a.pill-button href=(format!("/admin/custom-emojis/users/{id}")) {
-                    "Moderate this user's custom emoji"
+                    (admin.user.locale.text("staff-moderate-this-user-s-custom-emoji"))
                 }
             }
         }
@@ -648,7 +658,7 @@ pub async fn show(
                     form method="post" action=(format!("/web/admin/accounts/{id}/op")) {
                         input type="hidden" name="csrf" value=(csrf);
                         input type="hidden" name="op" value=(op);
-                        button type="submit" { (label) }
+                        button type="submit" { (admin.user.locale.text(label)) }
                     }
                 }
             }
@@ -656,7 +666,7 @@ pub async fn show(
 
         // ---- One-off user-access ops -------------------------------------
         @if local_user && admin.role.can(permission::MANAGE_USER_ACCESS) {
-            (user_access_section(id, csrf, crate::mailer::enabled(&state)))
+            (user_access_section(admin.user.locale, id, csrf, crate::mailer::enabled(&state)))
         }
 
         // ---- Role assignment (Mastodon's `UserRolePolicy`: only visible
@@ -670,7 +680,7 @@ pub async fn show(
                 .iter()
                 .filter(|r| r.position < admin.role.position)
                 .collect();
-            (role_section(id, csrf, &assignable, view.role.as_ref()))
+            (role_section(admin.user.locale, id, csrf, &assignable, view.role.as_ref()))
         }
 
         // ---- Apply a moderation action ----------------------------------
@@ -678,13 +688,13 @@ pub async fn show(
         // the same accounts the `action` handler now refuses.
         @if can_moderate {
         details.admin-form open {
-            summary { "Take action" }
+            summary { (admin.user.locale.text("staff-take-action")) }
             @if let Some(report) = &cited_report {
                 p.admin-report__hint {
-                    "Acting on "
-                    a href=(format!("/admin/reports/{}", report.id)) { "report #" (report.id) }
-                    " — the action will cite it"
-                    @if report.action_taken_at.is_none() { " and mark it resolved" }
+                    (admin.user.locale.text("staff-acting-on")) " "
+                    a href=(format!("/admin/reports/{}", report.id)) { (admin.user.locale.text("staff-action-report-number")) (report.id) }
+                    " " (admin.user.locale.text("staff-the-action-will-cite-it"))
+                    @if report.action_taken_at.is_none() { " " (admin.user.locale.text("staff-and-mark-it-resolved")) }
                     "."
                 }
             }
@@ -694,20 +704,20 @@ pub async fn show(
                     input type="hidden" name="report_id" value=(report.id);
                 }
                 label {
-                    "Action"
+                    (admin.user.locale.text("staff-action"))
                     select name="type" {
-                        option value="none" { "Warn (no change)" }
-                        @if local_user { option value="disable" { "Disable login" } }
-                        option value="sensitive" { "Force-sensitive" }
-                        option value="silence" { "Silence (limit)" }
-                        option value="suspend" { "Suspend" }
+                        option value="none" { (admin.user.locale.text("staff-warn-no-change")) }
+                        @if local_user { option value="disable" { (admin.user.locale.text("staff-disable-login")) } }
+                        option value="sensitive" { (admin.user.locale.text("staff-force-sensitive")) }
+                        option value="silence" { (admin.user.locale.text("staff-silence-limit")) }
+                        option value="suspend" { (admin.user.locale.text("staff-suspend")) }
                     }
                 }
                 @if !presets.is_empty() {
                     label {
-                        "Preset"
+                        (admin.user.locale.text("staff-preset"))
                         select name="preset" {
-                            option value="" { "None" }
+                            option value="" { (admin.user.locale.text("staff-none")) }
                             @for preset in &presets {
                                 option value=(preset.id) { (preset.title) }
                             }
@@ -715,10 +725,10 @@ pub async fn show(
                     }
                 }
                 label {
-                    "Note to record"
-                    textarea name="text" rows="3" placeholder="Reason (optional; a chosen preset fills this when left empty)" {}
+                    (admin.user.locale.text("staff-note-to-record"))
+                    textarea name="text" rows="3" placeholder=(admin.user.locale.text("staff-reason-optional-a-chosen-preset-fills-this-when-left-empty")) {}
                 }
-                button type="submit" { "Apply" }
+                button type="submit" { (admin.user.locale.text("staff-apply")) }
             }
         }
         }
@@ -740,7 +750,7 @@ pub async fn show(
             crate::moderation::ActionKind::Destroy,
         )
         .is_ok() {
-            (danger_section(id, csrf, &display_handle))
+            (danger_section(admin.user.locale, id, csrf, &display_handle))
         }
     };
     Ok(admin_shell(&admin, "/admin/accounts", &display_handle, &body).into_response())
@@ -750,23 +760,21 @@ pub async fn show(
 /// `DELETE /api/v1/admin/accounts/{id}`. Guarded by re-typing the handle
 /// (checked server-side, so it works without JS) and never offered on the
 /// moderator's own account.
-fn danger_section(id: i64, csrf: &str, handle: &str) -> Markup {
+fn danger_section(locale: crate::web::i18n::Locale, id: i64, csrf: &str, handle: &str) -> Markup {
     html! {
         details.admin-form {
-            summary { "Delete account permanently" }
+            summary { (locale.text("staff-delete-account-permanently")) }
             p.admin-report__hint {
-                "This permanently purges the suspended account's data, keeps "
-                "its username reserved, and cannot be undone. Local actors "
-                "are notified with Delete before the purge."
+                (locale.text("staff-this-permanently-purges-the-suspended-account-s-data-keeps-its"))
             }
             form method="post" action=(format!("/web/admin/accounts/{id}/op")) {
                 input type="hidden" name="csrf" value=(csrf);
                 input type="hidden" name="op" value="destroy";
                 label {
-                    "Type " (handle) " to confirm"
+                    (locale.text_with("staff-confirm-by-handle", &[("handle", handle)].into_iter().collect()))
                     input type="text" name="confirm" placeholder=(handle);
                 }
-                button.admin-danger type="submit" { "Delete permanently" }
+                button.admin-danger type="submit" { (locale.text("staff-delete-permanently")) }
             }
         }
     }
@@ -776,48 +784,51 @@ fn danger_section(id: i64, csrf: &str, handle: &str) -> Markup {
 /// disable 2FA and the change-email form, all posting to `user_op`. The two
 /// mail-dependent verbs only render when SMTP is configured; the generated
 /// one-time password (A6) is the mail-less path and always renders.
-fn user_access_section(id: i64, csrf: &str, mailer_enabled: bool) -> Markup {
+fn user_access_section(
+    locale: crate::web::i18n::Locale,
+    id: i64,
+    csrf: &str,
+    mailer_enabled: bool,
+) -> Markup {
     html! {
         details.admin-form {
-            summary { "User access" }
+            summary { (locale.text("staff-user-access")) }
             div.admin-actions {
                 @let mail_ops: &[(&str, &str)] = if mailer_enabled {
                     &[
-                        ("reset_password", "Reset password"),
-                        ("resend_confirmation", "Resend confirmation e-mail"),
+                        ("reset_password", "staff-reset-password"),
+                        ("resend_confirmation", "staff-resend-confirmation-e-mail"),
                     ]
                 } else {
                     &[]
                 };
-                @for (op, label) in mail_ops.iter().chain(&[("disable_2fa", "Disable two-factor auth")]) {
+                @for (op, label) in mail_ops.iter().chain(&[("disable_2fa", "staff-disable-two-factor-auth")]) {
                     form method="post" action=(format!("/web/admin/accounts/{id}/user-op")) {
                         input type="hidden" name="csrf" value=(csrf);
                         input type="hidden" name="op" value=(op);
-                        button type="submit" { (label) }
+                        button type="submit" { (locale.text(label)) }
                     }
                 }
             }
             form method="post" action=(format!("/web/admin/accounts/{id}/user-op")) {
                 input type="hidden" name="csrf" value=(csrf);
                 input type="hidden" name="op" value="set_password";
-                button type="submit" { "Generate a new password" }
+                button type="submit" { (locale.text("staff-generate-a-new-password")) }
             }
             p.admin-report__hint {
                 @if !mailer_enabled {
-                    "E-mail is not configured on this server, so reset links "
-                    "cannot be sent. "
+                    (locale.text("staff-e-mail-is-not-configured-on-this-server-so-reset")) " "
                 }
-                "Generating a password signs the user out everywhere and "
-                "shows the new password once, for you to hand over."
+                (locale.text("staff-generating-a-password-signs-the-user-out-everywhere-and-shows"))
             }
             form.admin-form method="post" action=(format!("/web/admin/accounts/{id}/user-op")) {
                 input type="hidden" name="csrf" value=(csrf);
                 input type="hidden" name="op" value="change_email";
                 label {
-                    "Change e-mail address"
+                    (locale.text("staff-change-e-mail-address"))
                     input type="email" name="email" placeholder="new-address@example.com";
                 }
-                button type="submit" { "Change e-mail" }
+                button type="submit" { (locale.text("staff-change-e-mail")) }
             }
         }
     }
@@ -825,17 +836,23 @@ fn user_access_section(id: i64, csrf: &str, mailer_enabled: bool) -> Markup {
 
 /// The role-assignment form: a select of the roles the moderator may grant
 /// (strictly below their own position), plus "None" to clear.
-fn role_section(id: i64, csrf: &str, assignable: &[&Role], current: Option<&Role>) -> Markup {
+fn role_section(
+    locale: crate::web::i18n::Locale,
+    id: i64,
+    csrf: &str,
+    assignable: &[&Role],
+    current: Option<&Role>,
+) -> Markup {
     let current_id = current.map(|r| r.id);
     html! {
         details.admin-form {
-            summary { "Change role" }
+            summary { (locale.text("staff-change-role")) }
             form method="post" action=(format!("/web/admin/accounts/{id}/role")) {
                 input type="hidden" name="csrf" value=(csrf);
                 label {
-                    "Role"
+                    (locale.text("staff-role"))
                     select name="role_id" {
-                        option value="" selected[current_id.is_none()] { "None" }
+                        option value="" selected[current_id.is_none()] { (locale.text("staff-none")) }
                         @for role in assignable {
                             option value=(role.id) selected[current_id == Some(role.id)] {
                                 (role.name)
@@ -843,7 +860,7 @@ fn role_section(id: i64, csrf: &str, assignable: &[&Role], current: Option<&Role
                         }
                     }
                 }
-                button type="submit" { "Change role" }
+                button type="submit" { (locale.text("staff-change-role")) }
             }
         }
     }
@@ -859,9 +876,9 @@ fn notes_section(
 ) -> Markup {
     html! {
         section.admin-notes {
-            h3 { "Moderator notes" }
+            h3 { (clock.locale().text("staff-moderator-notes")) }
             @if notes.is_empty() {
-                p.admin-notes__empty { "No notes yet." }
+                p.admin-notes__empty { (clock.locale().text("staff-no-notes-yet")) }
             }
             ul.admin-notes__list {
                 @for note in notes {
@@ -871,7 +888,7 @@ fn notes_section(
                             span { (clock.element_date(note.created_at)) }
                             form method="post" action=(format!("/web/admin/accounts/{id}/note/{}/delete", note.id)) {
                                 input type="hidden" name="csrf" value=(csrf);
-                                button.admin-note__delete type="submit" { "Delete" }
+                                button.admin-note__delete type="submit" { (clock.locale().text("staff-delete")) }
                             }
                         }
                     }
@@ -879,8 +896,8 @@ fn notes_section(
             }
             form.admin-form method="post" action=(format!("/web/admin/accounts/{id}/note")) {
                 input type="hidden" name="csrf" value=(csrf);
-                textarea name="content" rows="2" placeholder="Add a note…" required {}
-                button type="submit" { "Add note" }
+                textarea name="content" rows="2" placeholder=(clock.locale().text("staff-add-a-note")) required {}
+                button type="submit" { (clock.locale().text("staff-add-note")) }
             }
         }
     }
@@ -890,9 +907,9 @@ fn notes_section(
 fn strikes_section(warnings: &[account_warning::AccountWarning], clock: &ViewerClock) -> Markup {
     html! {
         section.admin-strikes {
-            h3 { "Strike history" }
+            h3 { (clock.locale().text("staff-strike-history")) }
             @if warnings.is_empty() {
-                p { "No recorded actions." }
+                p { (clock.locale().text("staff-no-recorded-actions")) }
             }
             ul.admin-strikes__list {
                 @for w in warnings {
@@ -1352,16 +1369,20 @@ fn generate_one_time_password() -> String {
 fn one_time_password_page(admin: &WebAdmin, id: i64, handle: &str, password: &str) -> Response {
     let body = html! {
         p.admin-back {
-            a href=(format!("/admin/accounts/{id}")) { "← Back to " (handle) }
+            a href=(format!("/admin/accounts/{id}")) { (admin.user.locale.text("staff-back-to")) " " (handle) }
         }
         p {
-            "A new password has been set for " strong { (handle) } ". Every "
-            "session and app token has been signed out. Copy it now — it is "
-            "shown only this once:"
+            (admin.user.locale.text("staff-a-new-password-has-been-set-for")) " " strong { (handle) } (admin.user.locale.text("staff-every-session-and-app-token-has-been-signed-out-copy"))
         }
         p { code { (password) } }
     };
-    admin_shell(admin, "/admin/accounts", "New password", &body).into_response()
+    admin_shell(
+        admin,
+        "/admin/accounts",
+        &admin.user.locale.text("staff-new-password"),
+        &body,
+    )
+    .into_response()
 }
 
 /// Scrambles the password (revoking every session and token), then sends
@@ -1519,20 +1540,20 @@ pub async fn delete_note(
 fn available_lifts(view: &AdminAccountView, local_user: bool) -> Vec<(&'static str, &'static str)> {
     let mut lifts = Vec::new();
     if view.account.suspended() {
-        lifts.push(("unsuspend", "Unsuspend"));
+        lifts.push(("unsuspend", "staff-unsuspend"));
     }
     if view.account.silenced() {
-        lifts.push(("unsilence", "Unsilence"));
+        lifts.push(("unsilence", "staff-unsilence"));
     }
     if view.account.sensitized() {
-        lifts.push(("unsensitive", "Remove sensitive"));
+        lifts.push(("unsensitive", "staff-remove-sensitive"));
     }
     if local_user && view.disabled {
-        lifts.push(("enable", "Enable login"));
+        lifts.push(("enable", "staff-enable-login"));
     }
     if local_user && !view.approved {
-        lifts.push(("approve", "Approve"));
-        lifts.push(("reject", "Reject"));
+        lifts.push(("approve", "ui-webxdc-approve"));
+        lifts.push(("reject", "staff-reject"));
     }
     lifts
 }
@@ -1585,18 +1606,18 @@ pub(super) fn origin_url(account: &Account) -> Option<&str> {
 /// or the local bot flag), `Organization`, else `Person`.
 pub(super) fn actor_kind(account: &Account) -> &'static str {
     if account.is_group() {
-        "Group"
+        "staff-group"
     } else if account.is_bot
         || matches!(
             account.actor_type.as_deref(),
             Some("Service" | "Application")
         )
     {
-        "Bot"
+        "staff-bot"
     } else if account.actor_type.as_deref() == Some("Organization") {
-        "Organization"
+        "staff-organization"
     } else {
-        "Person"
+        "staff-person"
     }
 }
 
@@ -1604,50 +1625,50 @@ pub(super) fn actor_kind(account: &Account) -> &'static str {
 /// unadorned.
 pub(super) fn special_kind(account: &Account) -> Option<&'static str> {
     match actor_kind(account) {
-        "Person" => None,
+        "staff-person" => None,
         kind => Some(kind),
     }
 }
 
 /// A short status label mirroring Mastodon's account-state precedence.
-fn status_badge(view: &AdminAccountView) -> Markup {
+fn status_badge(locale: crate::web::i18n::Locale, view: &AdminAccountView) -> Markup {
     let (label, class) = if view.account.suspended() {
-        ("Suspended", "is-suspended")
+        (&locale.text("staff-suspended"), "is-suspended")
     } else if view.disabled {
-        ("Disabled", "is-disabled")
+        (&locale.text("staff-disabled"), "is-disabled")
     } else if view.account.is_local() && view.has_user && !view.approved {
-        ("Pending", "is-pending")
+        (&locale.text("staff-pending"), "is-pending")
     } else if view.account.silenced() {
-        ("Limited", "is-silenced")
+        (&locale.text("staff-limited"), "is-silenced")
     } else {
-        ("Active", "is-active")
+        (&locale.text("staff-active"), "is-active")
     };
     html! { span.admin-badge class=(format!("admin-badge {class}")) { (label) } }
 }
 
 /// Compact registration context for list review. Raw values remain inside the
 /// existing admin permission boundary and are never copied into logs.
-fn registration_summary(view: &AdminAccountView) -> Markup {
+fn registration_summary(locale: crate::web::i18n::Locale, view: &AdminAccountView) -> Markup {
     if !view.has_user {
-        return html! { span.admin-table__sub { "Not a local registration" } };
+        return html! { span.admin-table__sub { (locale.text("staff-not-a-local-registration")) } };
     }
     html! {
         @if let Some(reason) = view.invite_request_text.as_deref().filter(|value| !value.is_empty()) {
             p.admin-registration__reason title=(reason) { (reason) }
         } @else {
-            p.admin-registration__reason.admin-table__sub { "No sign-up reason" }
+            p.admin-registration__reason.admin-table__sub { (locale.text("staff-no-sign-up-reason")) }
         }
         dl.admin-registration__meta {
-            @if let Some(email) = &view.email { dt { "E-mail" } dd { (email) } }
-            @if let Some(ip) = &view.sign_up_ip { dt { "IP" } dd { (ip) } }
-            @if let Some(app) = &view.sign_up_application { dt { "App" } dd { (app) } }
-            @if let Some(locale) = &view.locale { dt { "Locale" } dd { (locale) } }
+            @if let Some(email) = &view.email { dt { (locale.text("staff-e-mail")) } dd { (email) } }
+            @if let Some(ip) = &view.sign_up_ip { dt { (locale.text("staff-ip")) } dd { (ip) } }
+            @if let Some(app) = &view.sign_up_application { dt { (locale.text("staff-app")) } dd { (app) } }
+            @if let Some(preference) = &view.locale { dt { (locale.text("staff-locale")) } dd { (preference) } }
         }
     }
 }
 
 fn yes_no(value: bool) -> &'static str {
-    if value { "Yes" } else { "No" }
+    if value { "staff-yes" } else { "staff-no" }
 }
 
 /// Empties a blank query value to `None`.
@@ -1702,10 +1723,15 @@ fn redirect_to(path: &str) -> Response {
 }
 
 fn not_found(admin: &WebAdmin) -> Response {
-    let body = html! { p { "That account no longer exists." } };
+    let body = html! { p { (admin.user.locale.text("staff-that-account-no-longer-exists")) } };
     (
         StatusCode::NOT_FOUND,
-        admin_shell(admin, "/admin/accounts", "Not found", &body),
+        admin_shell(
+            admin,
+            "/admin/accounts",
+            &admin.user.locale.text("staff-not-found"),
+            &body,
+        ),
     )
         .into_response()
 }

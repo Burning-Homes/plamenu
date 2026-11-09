@@ -129,137 +129,137 @@ struct Section {
 const SECTIONS: &[Section] = &[
     Section {
         href: "/admin",
-        label: "Overview",
+        label: "staff-nav-overview",
         permissions: &[],
     },
     Section {
         href: "/admin/storage",
-        label: "Storage",
+        label: "staff-nav-storage",
         permissions: &[permission::VIEW_DEVOPS, permission::MANAGE_UPLOADS],
     },
     Section {
         href: "/admin/music/jobs",
-        label: "Music jobs",
+        label: "staff-nav-music-jobs",
         permissions: &[permission::VIEW_DEVOPS],
     },
     Section {
         href: "/admin/accounts",
-        label: "Accounts",
+        label: "staff-nav-accounts",
         permissions: &[permission::MANAGE_USERS],
     },
     Section {
         href: "/admin/reports",
-        label: "Reports",
+        label: "staff-nav-reports",
         permissions: &[permission::MANAGE_REPORTS],
     },
     Section {
         href: "/admin/appeals",
-        label: "Appeals",
+        label: "staff-nav-appeals",
         permissions: &[permission::MANAGE_APPEALS],
     },
     Section {
         href: "/admin/webxdc",
-        label: "Webxdc",
+        label: "staff-nav-webxdc",
         permissions: &[permission::MANAGE_WEBXDC],
     },
     Section {
         href: "/admin/groups",
-        label: "Groups",
+        label: "staff-nav-groups",
         permissions: &[permission::MANAGE_GROUPS],
     },
     Section {
         href: "/admin/instance-policy",
-        label: "Policy",
+        label: "staff-nav-policy",
         permissions: &[permission::MANAGE_FEDERATION, permission::MANAGE_BLOCKS],
     },
     Section {
         href: "/admin/username-blocks",
-        label: "Usernames",
+        label: "staff-nav-usernames",
         permissions: &[permission::MANAGE_BLOCKS],
     },
     Section {
         href: "/admin/instances",
-        label: "Instances",
+        label: "staff-nav-instances",
         permissions: &[permission::MANAGE_FEDERATION],
     },
     Section {
         href: "/admin/relays",
-        label: "Relays",
+        label: "staff-nav-relays",
         permissions: &[permission::MANAGE_FEDERATION],
     },
     Section {
         href: "/admin/federation-debug",
-        label: "Debug",
+        label: "staff-nav-debug",
         permissions: &[permission::MANAGE_FEDERATION],
     },
     Section {
         href: "/admin/discovery",
-        label: "Discover",
+        label: "staff-nav-discover",
         permissions: &[permission::MANAGE_FEDERATION],
     },
     Section {
         href: "/admin/remote-history",
-        label: "History",
+        label: "staff-nav-history",
         permissions: &[permission::MANAGE_FEDERATION],
     },
     Section {
         href: "/admin/trends",
-        label: "Trends",
+        label: "staff-nav-trends",
         permissions: &[permission::MANAGE_TAXONOMIES],
     },
     Section {
         href: "/admin/tags",
-        label: "Hashtags",
+        label: "staff-nav-hashtags",
         permissions: &[permission::MANAGE_TAXONOMIES],
     },
     Section {
         href: "/admin/invites",
-        label: "Invites",
+        label: "staff-nav-invites",
         permissions: &[permission::MANAGE_INVITES],
     },
     Section {
         href: "/admin/rules",
-        label: "Rules",
+        label: "staff-nav-rules",
         permissions: &[permission::MANAGE_RULES],
     },
     Section {
         href: "/admin/announcements",
-        label: "Announcements",
+        label: "staff-nav-announcements",
         permissions: &[permission::MANAGE_ANNOUNCEMENTS],
     },
     Section {
         href: "/admin/custom-emojis",
-        label: "Custom emoji",
+        label: "staff-nav-custom-emoji",
         permissions: &[permission::MANAGE_CUSTOM_EMOJIS],
     },
     Section {
         href: "/admin/webhooks",
-        label: "Webhooks",
+        label: "staff-nav-webhooks",
         permissions: &[permission::MANAGE_WEBHOOKS],
     },
     Section {
         href: "/admin/roles",
-        label: "Roles",
+        label: "staff-nav-roles",
         permissions: &[permission::MANAGE_ROLES],
     },
     Section {
         href: "/admin/warning-presets",
-        label: "Warnings",
+        label: "staff-nav-warnings",
         permissions: &[permission::MANAGE_SETTINGS],
     },
     Section {
         href: "/admin/terms-of-service",
-        label: "Terms",
+        label: "staff-nav-terms",
         permissions: &[permission::MANAGE_SETTINGS],
     },
     Section {
         href: "/admin/settings",
-        label: "Settings",
+        label: "staff-nav-settings",
         permissions: &[permission::MANAGE_SETTINGS],
     },
     Section {
         href: "/admin/audit-log",
-        label: "Audit log",
+        label: "staff-nav-audit-log",
         permissions: &[permission::VIEW_AUDIT_LOG],
     },
 ];
@@ -300,16 +300,12 @@ pub(super) fn admin_shell(admin: &WebAdmin, current: &str, title: &str, body: &M
     let content = html! {
         section.column.admin {
             header.admin__head {
-                h1 { (icon("shield")) " Administration" }
+                h1 { (icon("shield")) " " (admin.user.locale.text("staff-administration")) }
             }
-            @let music_jobs_title=admin.user.locale.text("music-jobs-title");
-            @let discovery_title=admin.user.locale.text("discovery-title");
-            @let tabs: Vec<view::Tab> = SECTIONS
-                .iter()
-                .filter(|section| can_section(admin, section))
-                .map(|section| view::Tab::new(section.href, if section.href=="/admin/music/jobs"{&music_jobs_title}else if section.href=="/admin/discovery"{&discovery_title}else{section.label}, current == section.href))
-                .collect();
-            (view::tab_strip("Admin sections", &tabs))
+            @let sections: Vec<_> = SECTIONS.iter().filter(|section| can_section(admin, section))
+                .map(|section| (section.href, admin.user.locale.text(section.label))).collect();
+            @let tabs: Vec<_> = sections.iter().map(|(href, label)| view::Tab::new(href, label, current == *href)).collect();
+            (view::tab_strip(&admin.user.locale.text("staff-admin-sections"), &tabs))
             div.admin__body {
                 h2.admin__title { (title) }
                 (body)
@@ -323,10 +319,10 @@ pub(super) fn admin_shell(admin: &WebAdmin, current: &str, title: &str, body: &M
 /// a "Done." confirmation, `error` renders the page's own `error` message.
 /// Pages with extra flash codes keep a local wrapper that matches those codes
 /// first and falls through to this helper.
-fn flash_banner(flash: Option<&str>, error: &str) -> Markup {
+fn flash_banner(locale: crate::web::i18n::Locale, flash: Option<&str>, error: &str) -> Markup {
     html! {
         @match flash {
-            Some("applied") => p.admin-flash role="status" { "Done." }
+            Some("applied") => p.admin-flash role="status" { (locale.text("staff-done")) }
             Some("error") => p.admin-flash.is-error role="alert" { (error) }
             _ => {}
         }
@@ -339,15 +335,19 @@ fn forbidden_page(user: &WebUser) -> impl IntoResponse {
     let content = html! {
         section.column.admin {
             div.admin__body {
-                h1.admin__title { "Access denied" }
-                p { "Your account does not have permission to view this page." }
-                p { a href="/" { "Return home" } }
+                h1.admin__title { (user.locale.text("staff-access-denied")) }
+                p { (user.locale.text("staff-your-account-does-not-have-permission-to-view-this-page")) }
+                p { a href="/" { (user.locale.text("staff-return-home")) } }
             }
         }
     };
     (
         axum::http::StatusCode::FORBIDDEN,
-        layout::shell("Access denied", Some(user), &content),
+        layout::shell(
+            &user.locale.text("staff-access-denied"),
+            Some(user),
+            &content,
+        ),
     )
 }
 
@@ -375,7 +375,7 @@ async fn overview(State(state): State<AppState>, admin: WebAdmin) -> Markup {
         None
     };
     let dashboard = if admin.role.can(permission::VIEW_DASHBOARD) {
-        dashboard_metrics(&state).await
+        dashboard_metrics(admin.user.locale, &state).await
     } else {
         None
     };
@@ -390,7 +390,7 @@ async fn overview(State(state): State<AppState>, admin: WebAdmin) -> Markup {
     // The delivery-queue + circuit-breaker roll-up (O1/O2), for whoever can
     // work the instances pages the card links into.
     let federation = if admin.role.can(permission::MANAGE_FEDERATION) {
-        federation_summary(&state).await
+        federation_summary(admin.user.locale, &state).await
     } else {
         None
     };
@@ -425,41 +425,40 @@ async fn overview(State(state): State<AppState>, admin: WebAdmin) -> Markup {
         @if let Some((initiated_at, progress)) = self_destruct {
             div.admin-update.admin-update--urgent {
                 span.admin-update__label {
-                    "This server is winding down (self-destruct armed"
+                    (admin.user.locale.text("staff-this-server-is-winding-down-self-destruct-armed"))
                     @if let Some(at) = initiated_at {
-                        " on " (clock.element(at))
+                        " " (admin.user.locale.text("staff-on")) " " (clock.element(at))
                     }
                     "): "
-                    (progress.pending_accounts) " account deletion notice(s) and "
-                    (progress.pending_deliveries) " delivery(ies) still pending. "
-                    "When both reach zero the remaining data can be dropped."
+                    (progress.pending_accounts) " " (admin.user.locale.text("staff-account-deletion-notice-s-and")) " "
+                    (progress.pending_deliveries) " " (admin.user.locale.text("staff-delivery-ies-still-pending-when-both-reach-zero-the-remaining"))
                 }
             }
         }
-        (software_update_banner(&updates))
+        (software_update_banner(admin.user.locale, &updates))
         @if let Some(closed_at) = auto_closed {
             div.admin-update {
                 span.admin-update__label {
-                    "Open registration was switched to approval mode on "
+                    (admin.user.locale.text("staff-open-registration-was-switched-to-approval-mode-on")) " "
                     (clock.element(closed_at))
-                    " because no moderator had been active for a week."
+                    " " (admin.user.locale.text("staff-because-no-moderator-had-been-active-for-a-week"))
                 }
                 a.admin-update__link href="/admin/settings?open=registrations" {
-                    "Registration settings"
+                    (admin.user.locale.text("staff-registration-settings"))
                 }
             }
         }
-        p.admin__lead { "Moderation and server administration for this instance." }
+        p.admin__lead { (admin.user.locale.text("staff-moderation-and-server-administration-for-this-instance")) }
         div.admin__stats {
             @if can_manage_users {
                 a.admin-stat.admin-stat--link href="/admin/accounts?origin=local" {
                     span.admin-stat__value { (accounts) }
-                    span.admin-stat__label { "Local accounts" }
+                    span.admin-stat__label { (admin.user.locale.text("staff-local-accounts")) }
                 }
             } @else {
                 div.admin-stat {
                     span.admin-stat__value { (accounts) }
-                    span.admin-stat__label { "Local accounts" }
+                    span.admin-stat__label { (admin.user.locale.text("staff-local-accounts")) }
                 }
             }
             // Only when something is actually waiting — an empty queue (the
@@ -467,13 +466,13 @@ async fn overview(State(state): State<AppState>, admin: WebAdmin) -> Markup {
             @if pending > 0 {
                 a.admin-stat.admin-stat--link href="/admin/accounts?origin=local&status=pending" {
                     span.admin-stat__value { (pending) }
-                    span.admin-stat__label { "Pending review" }
+                    span.admin-stat__label { (admin.user.locale.text("staff-pending-review")) }
                 }
             }
             @if let Some(open) = open_reports {
                 a.admin-stat.admin-stat--link href="/admin/reports" {
                     span.admin-stat__value { (open) }
-                    span.admin-stat__label { "Open reports" }
+                    span.admin-stat__label { (admin.user.locale.text("staff-open-reports")) }
                 }
             }
         }
@@ -487,7 +486,12 @@ async fn overview(State(state): State<AppState>, admin: WebAdmin) -> Markup {
             (dashboard)
         }
     };
-    admin_shell(&admin, "/admin", "Overview", &body)
+    admin_shell(
+        &admin,
+        "/admin",
+        &admin.user.locale.text("staff-overview"),
+        &body,
+    )
 }
 
 /// The retention-sweep observability card: when each retention
@@ -518,22 +522,22 @@ async fn retention_summary(state: &AppState, clock: &super::clock::ViewerClock) 
         _ => None,
     };
     Some(html! {
-        h3.admin-dashboard__heading { "Retention sweeps" }
+        h3.admin-dashboard__heading { (clock.locale().text("staff-retention-sweeps")) }
         div.admin__stats {
             @for sweep in &statuses {
                 div.admin-stat {
                     span.admin-stat__value { (sweep.last_swept) }
                     span.admin-stat__label {
-                        (sweep.name) " swept — last ran " (clock.element(sweep.last_success_at))
+                        (sweep.name) " " (clock.locale().text("staff-swept-last-ran")) " " (clock.element(sweep.last_success_at))
                     }
                     @if sweep.last_retained > 0 {
                         span.admin-stat__delta {
-                            (sweep.last_retained) " kept to retry a failed file delete"
+                            (sweep.last_retained) " " (clock.locale().text("staff-kept-to-retry-a-failed-file-delete"))
                         }
                     }
                     @if let Some(age) = oldest_for(&sweep.name) {
                         span.admin-stat__delta {
-                            "oldest retained: "
+                            (clock.locale().text("staff-oldest-retained")) " "
                             // Clamped through u32 (~136 years in seconds), so
                             // the f64 conversion is lossless.
                             (human_secs(f64::from(
@@ -552,34 +556,34 @@ async fn retention_summary(state: &AppState, clock: &super::clock::ViewerClock) 
 /// federation queue inspect` / `federation reachability`). The detail tables
 /// live on the instances page the card links to. Best-effort like the
 /// metrics: a query failure drops the section.
-async fn federation_summary(state: &AppState) -> Option<Markup> {
+async fn federation_summary(locale: crate::web::i18n::Locale, state: &AppState) -> Option<Markup> {
     let queued = job::pending_count(&state.pool).await.ok()?;
     let due = job::due_count(&state.pool).await.ok()?;
     let next = job::next_due_delay(&state.pool).await.ok()?;
     let unreachable = reachability::unreachable_hosts(&state.pool).await.ok()?;
     Some(html! {
-        h3.admin-dashboard__heading { "Federation delivery" }
+        h3.admin-dashboard__heading { (locale.text("staff-federation-delivery")) }
         div.admin__stats {
             a.admin-stat.admin-stat--link href="/admin/instances#delivery-health" {
                 span.admin-stat__value { (queued) }
-                span.admin-stat__label { "Queued deliveries" }
+                span.admin-stat__label { (locale.text("staff-queued-deliveries")) }
                 @match next {
                     Some(delay) if delay.is_zero() => {
-                        span.admin-stat__delta { "next due now" }
+                        span.admin-stat__delta { (locale.text("staff-next-due-now")) }
                     }
                     Some(delay) => {
-                        span.admin-stat__delta { "next due in " (human_secs(delay.as_secs_f64())) }
+                        span.admin-stat__delta { (locale.text("staff-next-due-in")) " " (human_secs(delay.as_secs_f64())) }
                     }
                     None => {}
                 }
             }
             div.admin-stat {
                 span.admin-stat__value { (due) }
-                span.admin-stat__label { "Due now" }
+                span.admin-stat__label { (locale.text("staff-deliveries-due")) }
             }
             a.admin-stat.admin-stat--link href="/admin/instances#delivery-health" {
                 span.admin-stat__value { (unreachable.len()) }
-                span.admin-stat__label { "Unreachable hosts" }
+                span.admin-stat__label { (locale.text("staff-unreachable-hosts")) }
             }
         }
     })
@@ -602,7 +606,10 @@ pub(super) fn human_secs(secs: f64) -> String {
 /// the check is disabled, else a banner naming the newest available version. An
 /// `urgent` (security) release styles the banner as a warning, matching
 /// Mastodon's dashboard update notice.
-fn software_update_banner(updates: &[software_update::SoftwareUpdate]) -> Markup {
+fn software_update_banner(
+    locale: crate::web::i18n::Locale,
+    updates: &[software_update::SoftwareUpdate],
+) -> Markup {
     let Some(newest) = updates.first() else {
         return html! {};
     };
@@ -615,11 +622,11 @@ fn software_update_banner(updates: &[software_update::SoftwareUpdate]) -> Markup
     html! {
         div.(class) {
             span.admin-update__label {
-                @if urgent { "Security update available: " } @else { "Update available: " }
-                "version " (newest.version)
+                @if urgent { (locale.text("staff-security-update-available")) " " } @else { (locale.text("staff-update-available")) " " }
+                (locale.text("staff-version")) " " (newest.version)
             }
             @if !newest.release_notes.is_empty() {
-                a.admin-update__link href=(newest.release_notes) rel="noopener" { "Release notes" }
+                a.admin-update__link href=(newest.release_notes) rel="noopener" { (locale.text("staff-release-notes")) }
             }
         }
     }
@@ -627,16 +634,28 @@ fn software_update_banner(updates: &[software_update::SoftwareUpdate]) -> Markup
 
 /// A measure tile: headline total for the window plus the change against the
 /// previous window, in plain ink (a rise in "reports opened" is not "good").
-fn measure_tile(label: &str, measure: &metrics::Measurement) -> Markup {
+fn measure_tile(
+    locale: crate::web::i18n::Locale,
+    label: &str,
+    measure: &metrics::Measurement,
+) -> Markup {
     let delta = measure.previous_total.map(|previous| {
         let diff = measure.total - previous;
         match (diff, previous) {
-            (0, _) => "no change".to_owned(),
-            (d, 0) => format!("{d:+} vs previous 30 days"),
+            (0, _) => locale.text("staff-metrics-no-change"),
+            (d, 0) => locale.plain_with(
+                "staff-metrics-change",
+                &[("delta", format!("{d:+}"))].into_iter().collect(),
+            ),
             (d, p) => {
                 #[allow(clippy::cast_precision_loss)]
                 let pct = (d as f64 / p as f64) * 100.0;
-                format!("{d:+} ({pct:+.0}%) vs previous 30 days")
+                locale.plain_with(
+                    "staff-metrics-change-percent",
+                    &[("delta", format!("{d:+}")), ("pct", format!("{pct:+.0}"))]
+                        .into_iter()
+                        .collect(),
+                )
             }
         }
     });
@@ -652,12 +671,16 @@ fn measure_tile(label: &str, measure: &metrics::Measurement) -> Markup {
 }
 
 /// A dimension table: top rows for the window (sign-up sources, languages).
-fn dimension_table(title: &str, rows: &[(String, i64)]) -> Markup {
+fn dimension_table(
+    locale: crate::web::i18n::Locale,
+    title: &str,
+    rows: &[(String, i64)],
+) -> Markup {
     html! {
         section.admin-dimension {
             h3 { (title) }
             @if rows.is_empty() {
-                p.empty { "No data for this period." }
+                p.empty { (locale.text("staff-no-data-for-this-period")) }
             } @else {
                 (crate::web::view::data_table(&html! {
                     tbody {
@@ -676,7 +699,7 @@ fn dimension_table(title: &str, rows: &[(String, i64)]) -> Markup {
 
 /// The trailing-30-day measure tiles and dimension tables. Metric queries are
 /// best-effort: a failure drops the section rather than failing the page.
-async fn dashboard_metrics(state: &AppState) -> Option<Markup> {
+async fn dashboard_metrics(locale: crate::web::i18n::Locale, state: &AppState) -> Option<Markup> {
     let end = time::OffsetDateTime::now_utc();
     let start = end - time::Duration::days(30);
 
@@ -709,14 +732,14 @@ async fn dashboard_metrics(state: &AppState) -> Option<Markup> {
     )
     .await
     .ok()?;
-    let server = server_section(state).await?;
+    let server = server_section(locale, state).await?;
 
     let source_rows: Vec<(String, i64)> = sources
         .iter()
         .map(|row| {
             let name = match row.key.as_deref() {
                 Some(name) if !name.is_empty() => name.to_owned(),
-                _ => "Website".to_owned(),
+                _ => locale.text("staff-website"),
             };
             (name, row.value)
         })
@@ -725,7 +748,13 @@ async fn dashboard_metrics(state: &AppState) -> Option<Markup> {
         .iter()
         .map(|row| {
             let code = row.key.as_deref().unwrap_or("und");
-            (crate::entities::locale_name(code), row.value)
+            (
+                crate::languages::find(code).map_or_else(
+                    || crate::entities::locale_name(code),
+                    |lang| lang.display_name(locale),
+                ),
+                row.value,
+            )
         })
         .collect();
     // A NULL domain is this server itself (local statuses).
@@ -740,32 +769,50 @@ async fn dashboard_metrics(state: &AppState) -> Option<Markup> {
         })
         .collect();
     Some(html! {
-        h3.admin-dashboard__heading { "Last 30 days" }
+        h3.admin-dashboard__heading { (locale.text("staff-last-30-days")) }
         // Deliberately *not* the admin's zone (TZ §4.4): UTC days keep the
         // series identical for every moderator and match what
         // `/api/v1/admin/measures` reports. Saying so beats silently
         // disagreeing with the timestamps elsewhere on the page.
-        p.admin__lead { "Daily figures are counted in UTC days." }
+        p.admin__lead { (locale.text("staff-daily-figures-are-counted-in-utc-days")) }
         div.admin__stats {
-            (measure_tile("New users", &new_users))
-            (measure_tile("Active users", &active_users))
-            (measure_tile("Interactions", &interactions))
-            (measure_tile("Reports opened", &opened))
-            (measure_tile("Reports resolved", &resolved))
+            (measure_tile(locale, &locale.text("staff-new-users"), &new_users))
+            (measure_tile(locale, &locale.text("staff-active-users"), &active_users))
+            (measure_tile(locale, &locale.text("staff-interactions"), &interactions))
+            (measure_tile(locale, &locale.text("staff-reports-opened"), &opened))
+            (measure_tile(locale, &locale.text("staff-reports-resolved"), &resolved))
         }
         div.admin-dashboard__dimensions {
-            (dimension_table("Sign-up sources", &source_rows))
-            (dimension_table("Top languages", &language_rows))
-            (dimension_table("Most active servers", &server_rows))
+            (dimension_table(locale, &locale.text("staff-sign-up-sources"), &source_rows))
+            (dimension_table(locale, &locale.text("staff-top-languages"), &language_rows))
+            (dimension_table(locale, &locale.text("staff-most-active-servers"), &server_rows))
         }
-        (retention_table(&retention))
+        (retention_table(locale, &retention))
         (server)
     })
 }
 
 /// The storage and software-version cards (the API's `space_usage` and
 /// `software_versions` dimensions).
-async fn server_section(state: &AppState) -> Option<Markup> {
+fn dashboard_size(locale: crate::web::i18n::Locale, bytes: i64) -> String {
+    let size = crate::entities::human_size(bytes);
+    let Some((number, unit)) = size.split_once(' ') else {
+        return size;
+    };
+    let key = match unit {
+        "Bytes" => "staff-bytes",
+        "KB" => "size-kilobytes",
+        "MB" => "size-megabytes",
+        "GB" => "staff-gigabytes",
+        "TB" => "staff-terabytes",
+        "PB" => "staff-petabytes",
+        "EB" => "staff-exabytes",
+        _ => return size,
+    };
+    locale.plain_with(key, &[("size", number)].into_iter().collect())
+}
+
+async fn server_section(locale: crate::web::i18n::Locale, state: &AppState) -> Option<Markup> {
     let db_size = metrics::pg_database_size(&state.pool).await.ok()?;
     let media_bytes = metrics::media_storage_bytes(&state.pool).await.ok()?;
     let pg_version = metrics::pg_version(&state.pool).await.ok();
@@ -774,28 +821,25 @@ async fn server_section(state: &AppState) -> Option<Markup> {
     let versions: Vec<(&str, String)> = [
         ("Plamenu", Some(build.version.to_owned())),
         (
-            "Build",
+            "staff-build",
             Some(build.build_number.unwrap_or("local").to_owned()),
         ),
-        ("Revision", Some(build.revision.to_owned())),
-        ("Channel", Some(build.channel.as_str().to_owned())),
-        ("Profile", Some(build.profile.to_owned())),
-        ("Target", Some(build.target.to_owned())),
-        ("Architecture", Some(build.architecture.to_owned())),
+        ("staff-revision", Some(build.revision.to_owned())),
+        ("staff-channel", Some(build.channel.as_str().to_owned())),
+        ("staff-profile", Some(build.profile.to_owned())),
+        ("staff-target", Some(build.target.to_owned())),
+        ("staff-architecture", Some(build.architecture.to_owned())),
         (
-            "Debug assertions",
-            Some(
-                if build.debug_assertions {
-                    "enabled"
-                } else {
-                    "disabled"
-                }
-                .to_owned(),
-            ),
+            "staff-debug-assertions",
+            Some(locale.text(if build.debug_assertions {
+                "staff-enabled"
+            } else {
+                "staff-disabled"
+            })),
         ),
         (
-            "Dirty source",
-            Some(if build.dirty { "yes" } else { "no" }.to_owned()),
+            "staff-dirty-source",
+            Some(locale.text(if build.dirty { "staff-yes" } else { "staff-no" })),
         ),
         ("PostgreSQL", pg_version),
         ("FFmpeg", ffmpeg_version),
@@ -807,19 +851,19 @@ async fn server_section(state: &AppState) -> Option<Markup> {
     // a git revision, a target triple ("x86_64-unknown-linux-musl") or a bare
     // "yes"/"no" looks broken rendered as a big number.
     Some(html! {
-        h3.admin-dashboard__heading { "Server" }
+        h3.admin-dashboard__heading { (locale.text("staff-server")) }
         dl.admin-meta {
             div.admin-meta__row {
-                dt { "Database size" }
-                dd { (crate::entities::human_size(db_size)) }
+                dt { (locale.text("staff-database-size")) }
+                dd { (dashboard_size(locale, db_size)) }
             }
             div.admin-meta__row {
-                dt { "Media storage" }
-                dd { (crate::entities::human_size(media_bytes)) }
+                dt { (locale.text("staff-media-storage")) }
+                dd { (dashboard_size(locale, media_bytes)) }
             }
             @for (name, version) in &versions {
                 div.admin-meta__row {
-                    dt { (name) }
+                    dt { (if name.starts_with("staff-") { locale.text(name) } else { (*name).to_owned() }) }
                     dd { (version) }
                 }
             }
@@ -830,7 +874,7 @@ async fn server_section(state: &AppState) -> Option<Markup> {
 /// The monthly retention cohorts as a table: one row per sign-up month, one
 /// column per month since sign-up, each cell the share of that cohort still
 /// signing in (raw user count in the cell's tooltip).
-fn retention_table(cells: &[metrics::RetentionCell]) -> Markup {
+fn retention_table(locale: crate::web::i18n::Locale, cells: &[metrics::RetentionCell]) -> Markup {
     // Cells arrive ordered by cohort then period; group into rows.
     let mut cohorts: Vec<(time::Date, Vec<&metrics::RetentionCell>)> = Vec::new();
     for cell in cells {
@@ -842,18 +886,18 @@ fn retention_table(cells: &[metrics::RetentionCell]) -> Markup {
     let max_periods = cohorts.iter().map(|(_, b)| b.len()).max().unwrap_or(0);
     html! {
         section.admin-dimension {
-            h3 { "Retention by sign-up month" }
+            h3 { (locale.text("staff-retention-by-sign-up-month")) }
             @if cohorts.is_empty() {
-                p.empty { "No data for this period." }
+                p.empty { (locale.text("staff-no-data-for-this-period")) }
             } @else {
                 // Seven nowrap columns can't fit a phone: the table scrolls
                 // inside its own box instead of crushing the cohort labels.
                 (crate::web::view::data_table(&html! {
                     thead {
                         tr {
-                            th.is-tight scope="col" { "Signed up" }
+                            th.is-tight scope="col" { (locale.text("staff-signed-up")) }
                             @for offset in 0..max_periods {
-                                th.is-tight scope="col" { "+" (offset) " mo" }
+                                th.is-tight scope="col" { (locale.plain_with("staff-retention-month", &[("offset",offset.to_string())].into_iter().collect())) }
                             }
                         }
                     }
@@ -863,7 +907,7 @@ fn retention_table(cells: &[metrics::RetentionCell]) -> Markup {
                                 td.is-tight { (format!("{}-{:02}", period.year(), u8::from(period.month()))) }
                                 @for cell in bucket {
                                     td.is-tight.admin-dimension__value
-                                        title=(format!("{} user(s)", cell.value)) {
+                                        title=(locale.plain_with("staff-cohort-users", &[("count",cell.value)].into_iter().collect())) {
                                         (format!("{:.0}%", cell.rate * 100.0))
                                     }
                                 }

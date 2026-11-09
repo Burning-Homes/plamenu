@@ -43,30 +43,34 @@ pub async fn index(
 
     let csrf = admin.user.csrf.as_str();
     let body = html! {
-        (super::flash_banner(query.flash.as_deref(), "That tag could not be saved."))
+        (super::flash_banner(admin.user.locale, query.flash.as_deref(), &admin.user.locale.text("staff-that-tag-could-not-be-saved")))
         p.admin__lead {
-            "The moderation registry for hashtags: whether each can be used in "
-            "posts, listed on public timelines, and allowed to trend. Saving "
-            "marks the tag as reviewed."
+            (admin.user.locale.text("staff-the-moderation-registry-for-hashtags-whether-each-can-be-used"))
         }
         section.admin-list data-paged {
             @if tags.is_empty() {
-                p.empty { "No hashtags have been used yet." }
+                p.empty { (admin.user.locale.text("staff-no-hashtags-have-been-used-yet")) }
             }
             @for tag in &tags {
-                (tag_row(tag, csrf))
+                (tag_row(admin.user.locale, tag, csrf))
             }
         }
         @if let Some(max) = next_max {
             p.admin-pager {
-                a href=(format!("/admin/tags?max_id={max}")) { "Older →" }
+                a href=(format!("/admin/tags?max_id={max}")) { (admin.user.locale.text("staff-older")) }
             }
         }
     };
-    Ok(admin_shell(&admin, "/admin/tags", "Hashtags", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/tags",
+        &admin.user.locale.text("staff-hashtags"),
+        &body,
+    )
+    .into_response())
 }
 
-fn tag_row(tag: &AdminTag, csrf: &str) -> Markup {
+fn tag_row(locale: crate::web::i18n::Locale, tag: &AdminTag, csrf: &str) -> Markup {
     html! {
         article.admin-record {
             form.admin-form method="post" action=(format!("/web/admin/tags/{}/update", tag.id)) {
@@ -74,13 +78,13 @@ fn tag_row(tag: &AdminTag, csrf: &str) -> Markup {
                 div.admin-record__head {
                     strong { "#" (tag.display()) }
                     @if tag.reviewed_at.is_some() {
-                        span.admin-badge.is-active { "Reviewed" }
+                        span.admin-badge.is-active { (locale.text("staff-reviewed")) }
                     } @else {
-                        span.admin-badge.is-pending { "Unreviewed" }
+                        span.admin-badge.is-pending { (locale.text("staff-unreviewed")) }
                     }
                 }
                 label {
-                    "Display name"
+                    (locale.text("staff-display-name"))
                     input type="text" name="display_name"
                         value=(tag.display_name.as_deref().unwrap_or(""))
                         placeholder=(tag.name);
@@ -89,21 +93,21 @@ fn tag_row(tag: &AdminTag, csrf: &str) -> Markup {
                     label.admin-check {
                         input type="checkbox" name="usable" value="1"
                             checked[tag.usable.unwrap_or(true)];
-                        span { "Allow in posts" }
+                        span { (locale.text("staff-allow-in-posts")) }
                     }
                     label.admin-check {
                         input type="checkbox" name="listable" value="1"
                             checked[tag.listable.unwrap_or(true)];
-                        span { "Show on public timelines and in search" }
+                        span { (locale.text("staff-show-on-public-timelines-and-in-search")) }
                     }
                     label.admin-check {
                         input type="checkbox" name="trendable" value="1"
                             checked[tag.trendable.unwrap_or(false)];
-                        span { "Allow to trend" }
+                        span { (locale.text("staff-allow-to-trend")) }
                     }
                 }
                 div.admin-actions {
-                    button type="submit" { "Save" }
+                    button type="submit" { (locale.text("staff-save")) }
                 }
             }
         }

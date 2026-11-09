@@ -76,6 +76,7 @@ impl Identity {
     }
 }
 struct Ticket {
+    locale: super::i18n::Locale,
     uuid: String,
     identity: Identity,
     issued: Instant,
@@ -153,11 +154,12 @@ pub fn router() -> Router<AppState> {
         .route("/assets/chat-profile/{key}", get(profile::serve_image))
 }
 
-fn document(uuid: &str, overlay: bool) -> Markup {
+fn document(uuid: &str, overlay: bool, locale: super::i18n::Locale) -> Markup {
     let mode = if overlay { "overlay" } else { "interactive" };
-    html! { (DOCTYPE) html lang="en" { head {
+    html! { (DOCTYPE) html lang=(locale.tag()) dir=(locale.direction()) { head {
+        (super::layout::browser_messages(locale))
         meta charset="utf-8"; meta name="viewport" content="width=device-width,initial-scale=1";
-        title {"Live chat"}
+        title {(locale.text("chat-page-title"))}
         link rel="stylesheet" href="/assets/chat/palette.css";
         link rel="stylesheet" href="/assets/chat/images/style.css";
         link rel="stylesheet" href="/assets/chat/images/standalone.css";
@@ -170,18 +172,28 @@ fn document(uuid: &str, overlay: bool) -> Markup {
 async fn page(
     State(state): State<AppState>,
     Path(uuid): Path<String>,
-    _: MaybeWebUser,
+    MaybeWebUser(user): MaybeWebUser,
+    request_locale: super::i18n::Locale,
 ) -> Result<Markup, ApiError> {
     room(&state, &uuid).await?;
-    Ok(document(&uuid, false))
+    Ok(document(
+        &uuid,
+        false,
+        user.as_ref().map_or(request_locale, |u| u.locale),
+    ))
 }
 async fn overlay(
     State(state): State<AppState>,
-    _: MaybeWebUser,
+    MaybeWebUser(user): MaybeWebUser,
+    request_locale: super::i18n::Locale,
     Path(uuid): Path<String>,
 ) -> Result<Markup, ApiError> {
     room(&state, &uuid).await?;
-    Ok(document(&uuid, true))
+    Ok(document(
+        &uuid,
+        true,
+        user.as_ref().map_or(request_locale, |u| u.locale),
+    ))
 }
 async fn info(
     State(state): State<AppState>,
@@ -201,7 +213,9 @@ fn same_origin(state: &AppState, headers: &HeaderMap) -> Result<(), ApiError> {
     {
         Ok(())
     } else {
-        Err(ApiError::Forbidden("Invalid chat origin".into()))
+        Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-chat-origin"),
+        ))
     }
 }
 fn clean_name(name: &str) -> String {
@@ -219,7 +233,7 @@ fn guest_mac(state: &AppState, value: &str) -> Result<Hmac<sha2::Sha256>, ApiErr
         .encryption_secret
         .as_ref()
         .ok_or(ApiError::ServiceUnavailable(
-            "Guest sign-in unavailable".into(),
+            crate::web::i18n::Locale::current().plain("web-error-guest-sign-in-unavailable"),
         ))?;
     let mut mac =
         Hmac::new_from_slice(secret.expose().as_bytes()).expect("HMAC accepts any key length");
@@ -236,7 +250,8 @@ async fn guest(
     let name = clean_name(body["displayName"].as_str().unwrap_or(""));
     if name.chars().count() < 2 {
         return Err(ApiError::BadRequest(
-            "Enter a name with at least two characters".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-enter-a-name-with-at-least-two-characters"),
         ));
     }
     let id = generate_secret();
@@ -378,8 +393,11 @@ async fn ticket(
             }
             identity
         } else if let Some(token) = body["guestToken"].as_str() {
-            guest_identity(&state, token, body["guestName"].as_str().unwrap_or(""))
-                .ok_or(ApiError::Unauthorized("Guest session expired".into()))?
+            guest_identity(&state, token, body["guestName"].as_str().unwrap_or("")).ok_or(
+                ApiError::Unauthorized(
+                    crate::web::i18n::Locale::current().plain("web-error-guest-session-expired"),
+                ),
+            )?
         } else {
             Identity::new("viewer", &generate_secret(), "Viewer")
         }
@@ -394,6 +412,7 @@ async fn ticket(
     tickets.insert(
         hash_secret(&key),
         Ticket {
+            locale: super::i18n::Locale::current(),
             uuid: room.uuid,
             identity,
             issued: Instant::now(),
@@ -419,12 +438,18 @@ async fn socket(
         .await
         .remove(&hash_secret(&key))
         .filter(|p| p.issued.elapsed() < Duration::from_secs(30))
-        .ok_or(ApiError::Unauthorized("Chat ticket expired".into()))?;
+        .ok_or(ApiError::Unauthorized(
+            crate::web::i18n::Locale::current().plain("web-error-chat-ticket-expired"),
+        ))?;
     let room = room(&state, &pass.uuid).await?;
     Ok(ws
         .max_message_size(16384)
         .max_frame_size(16384)
-        .on_upgrade(move |socket| session(state, room, pass.identity, socket)))
+        .on_upgrade(move |socket| async move {
+            pass.locale
+                .scope(session(state, room, pass.identity, socket))
+                .await;
+        }))
 }
 async fn send(socket: &mut WebSocket, payload: &Value) -> bool {
     matches!(
@@ -459,9 +484,12 @@ async fn session(state: AppState, room: Room, mut identity: Identity, mut socket
     {
         return;
     }
-    let Ok(history) = commands::history(&state, room.media_id).await else {
+    let Ok(mut history) = commands::history(&state, room.media_id).await else {
         return;
     };
+    for item in &mut history {
+        commands::localize_notice(item, super::i18n::Locale::current());
+    }
     let Ok(settings) = commands::settings(&state, room.channel_id).await else {
         return;
     };
@@ -483,7 +511,9 @@ async fn session(state: AppState, room: Room, mut identity: Identity, mut socket
                 &state,
                 &room,
                 &channel,
-                &format!("{} joined.", identity.display_name),
+                commands::Notice::Joined {
+                    name: identity.display_name.clone(),
+                },
             )
             .await;
         }
@@ -497,14 +527,15 @@ async fn session(state: AppState, room: Room, mut identity: Identity, mut socket
                     if socket.send(Message::Ping(axum::body::Bytes::new())).await.is_err(){break;}
                 }
                 event=events.recv()=> {
-                    let Ok(event)=event else {break};
+                    let Ok(mut event)=event else {break};
                     if event.media.is_none_or(|media|media==room.media_id) {
                         if matches!(event.payload["type"].as_str(),Some("settings"|"role"|"access_changed")) {
                             if commands::authorize(&state,&room,&mut identity).await.is_err(){break;}
                             if let Some((_,member))=channel.members.lock().await.get_mut(&id){*member=identity.clone();}
                             if !send(&mut socket,&json!({"type":"self","self":identity})).await {break;}
                         }
-                        if !send(&mut socket,&event.payload).await {break;}
+                        if event.payload["type"]=="system" {commands::localize_notice(&mut event.payload["message"], super::i18n::Locale::current());}
+                    if !send(&mut socket,&event.payload).await {break;}
                     }
                 }
                 input=socket.recv()=>{
@@ -537,7 +568,9 @@ async fn session(state: AppState, room: Room, mut identity: Identity, mut socket
             &state,
             &room,
             &channel,
-            &format!("{} left.", identity.display_name),
+            commands::Notice::Left {
+                name: identity.display_name.clone(),
+            },
         )
         .await;
     }
@@ -563,6 +596,14 @@ async fn asset(Path(path): Path<String>) -> Result<Response, ApiError> {
         "images/chevron.svg" => (
             "image/svg+xml",
             include_bytes!("assets/chat/images/chevron.svg"),
+        ),
+        "images/emoji-picker/ru.js" => (
+            "text/javascript",
+            include_bytes!("assets/chat/images/emoji-picker/ru.js"),
+        ),
+        "images/emoji-picker/data-ru.json" => (
+            "application/json",
+            include_bytes!("assets/chat/images/emoji-picker/data-ru.json"),
         ),
         "images/emoji-picker/data.json" => (
             "application/json",
@@ -644,5 +685,29 @@ pub(super) fn panel(url: &str, locale: super::i18n::Locale) -> Markup {
             template { iframe title=(locale.text("studio-chat")) src=(url) referrerpolicy="no-referrer"
                 sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" {} }
         }
+    }
+}
+
+#[cfg(test)]
+mod localization_tests {
+    use super::*;
+    use crate::web::i18n::Locale;
+
+    #[test]
+    fn russian_chat_localizes_the_page_and_system_history_without_changing_member_text() {
+        let ru = Locale::negotiate(None, Some("ru-RU"));
+        let page = document("room", false, ru).into_string();
+        assert!(page.contains(r#"lang="ru""#) && page.contains("Чат трансляции"));
+        assert!(page.contains("/assets/interface/ru?"));
+        let event = serde_json::to_string(&commands::Notice::Joined {
+            name: "Alice".into(),
+        })
+        .unwrap();
+        let mut system = json!({"messageType":"system", "body":event});
+        let mut ordinary = json!({"messageType":"chat", "body":event});
+        commands::localize_notice(&mut system, ru);
+        commands::localize_notice(&mut ordinary, ru);
+        assert_eq!(system["body"], "Вход в чат: Alice.");
+        assert_eq!(ordinary["body"], event);
     }
 }

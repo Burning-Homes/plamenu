@@ -32,59 +32,64 @@ pub async fn index(
     let presets = warning_preset::list(&state.pool).await.map_err(api_err)?;
     let csrf = admin.user.csrf.as_str();
     let body = html! {
-        (super::flash_banner(query.flash.as_deref(), "That preset could not be saved."))
+        (super::flash_banner(admin.user.locale, query.flash.as_deref(), &admin.user.locale.text("staff-that-preset-could-not-be-saved")))
         p.admin-table__sub {
-            "Presets pre-fill the text of a moderation action; the moderator "
-            "picks one from the dropdown in the account \"Take action\" form."
+            (admin.user.locale.text("staff-presets-pre-fill-the-text-of-a-moderation-action-the"))
         }
         section.admin-form {
-            h3 { "Add preset" }
+            h3 { (admin.user.locale.text("staff-add-preset")) }
             form method="post" action="/web/admin/warning-presets" {
                 input type="hidden" name="csrf" value=(csrf);
                 label {
-                    "Title"
-                    input type="text" name="title" placeholder="Spam" required;
+                    (admin.user.locale.text("staff-title"))
+                    input type="text" name="title" placeholder=(admin.user.locale.text("staff-spam")) required;
                 }
                 label {
-                    "Text"
+                    (admin.user.locale.text("staff-text"))
                     textarea name="text" rows="3" required {}
                 }
-                button type="submit" { "Add preset" }
+                button type="submit" { (admin.user.locale.text("staff-add-preset")) }
             }
         }
         section.admin-list {
-            h3 { "Presets" }
+            h3 { (admin.user.locale.text("staff-presets")) }
             @if presets.is_empty() {
-                p.empty { "No warning presets yet." }
+                p.empty { (admin.user.locale.text("staff-no-warning-presets-yet")) }
             }
             @for preset in &presets {
-                (preset_row(preset, csrf))
+                (preset_row(admin.user.locale, preset, csrf))
             }
         }
     };
-    Ok(admin_shell(&admin, "/admin/warning-presets", "Warning presets", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/warning-presets",
+        &admin.user.locale.text("staff-warning-presets"),
+        &body,
+    )
+    .into_response())
 }
 
-fn preset_row(preset: &WarningPreset, csrf: &str) -> Markup {
+fn preset_row(locale: crate::web::i18n::Locale, preset: &WarningPreset, csrf: &str) -> Markup {
     html! {
         article.admin-record {
             form.admin-form method="post" action=(format!("/web/admin/warning-presets/{}/update", preset.id)) {
                 input type="hidden" name="csrf" value=(csrf);
                 label {
-                    "Title"
+                    (locale.text("staff-title"))
                     input type="text" name="title" value=(preset.title) required;
                 }
                 label {
-                    "Text"
+                    (locale.text("staff-text"))
                     textarea name="text" rows="3" required { (preset.text) }
                 }
                 div.admin-actions {
-                    button type="submit" { "Save" }
+                    button type="submit" { (locale.text("staff-save")) }
                 }
             }
             form method="post" action=(format!("/web/admin/warning-presets/{}/delete", preset.id)) {
                 input type="hidden" name="csrf" value=(csrf);
-                button.admin-danger type="submit" { "Delete" }
+                button.admin-danger type="submit" { (locale.text("staff-delete")) }
             }
         }
     }

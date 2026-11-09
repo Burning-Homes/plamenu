@@ -39,22 +39,22 @@ pub async fn index(
         .map_err(api_err)?;
     let csrf = admin.user.csrf.as_str();
     let body = html! {
-        (super::flash_banner(
+        (super::flash_banner(admin.user.locale,
             query.flash.as_deref(),
-            "That appeal could not be resolved (it may already be decided).",
+            &admin.user.locale.text("staff-that-appeal-could-not-be-resolved-it-may-already-be"),
         ))
         nav.admin-filter {
             @if pending_only {
-                strong { "Pending" } " · " a href="/admin/appeals?status=resolved" { "Resolved" }
+                strong { (admin.user.locale.text("staff-pending")) } " · " a href="/admin/appeals?status=resolved" { (admin.user.locale.text("staff-resolved")) }
             } @else {
-                a href="/admin/appeals" { "Pending" } " · " strong { "Resolved" }
+                a href="/admin/appeals" { (admin.user.locale.text("staff-pending")) } " · " strong { (admin.user.locale.text("staff-resolved")) }
             }
         }
         section.admin-list {
             @if appeals.is_empty() {
                 p.empty {
-                    @if pending_only { "No appeals are waiting for review." }
-                    @else { "No appeals have been resolved." }
+                    @if pending_only { (admin.user.locale.text("staff-no-appeals-are-waiting-for-review")) }
+                    @else { (admin.user.locale.text("staff-no-appeals-have-been-resolved")) }
                 }
             }
             @for item in &appeals {
@@ -62,7 +62,13 @@ pub async fn index(
             }
         }
     };
-    Ok(admin_shell(&admin, "/admin/appeals", "Appeals", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/appeals",
+        &admin.user.locale.text("staff-appeals"),
+        &body,
+    )
+    .into_response())
 }
 
 fn appeal_row(
@@ -75,28 +81,28 @@ fn appeal_row(
         article.admin-record {
             div.admin-record__head {
                 strong {
-                    "@" (item.username) " appeals a " (item.strike_action) " strike"
+                    "@" (item.username) " " (clock.locale().text("staff-appeals-a")) " " (item.strike_action) " " (clock.locale().text("staff-strike"))
                 }
                 span.admin-table__sub { (clock.element_date(item.appeal.created_at)) }
             }
             @if !item.strike_text.is_empty() {
-                p.admin-table__sub { "Strike reason: " (item.strike_text) }
+                p.admin-table__sub { (clock.locale().text("staff-strike-reason")) " " (item.strike_text) }
             }
             p.admin-note__body { (item.appeal.text) }
             @if pending {
                 div.admin-actions {
                     form method="post" action=(format!("/web/admin/appeals/{}/approve", item.appeal.id)) {
                         input type="hidden" name="csrf" value=(csrf);
-                        button type="submit" { "Approve (reverse the action)" }
+                        button type="submit" { (clock.locale().text("staff-approve-reverse-the-action")) }
                     }
                     form method="post" action=(format!("/web/admin/appeals/{}/reject", item.appeal.id)) {
                         input type="hidden" name="csrf" value=(csrf);
-                        button.admin-danger type="submit" { "Reject" }
+                        button.admin-danger type="submit" { (clock.locale().text("staff-reject")) }
                     }
                 }
             } @else {
                 p.admin-table__sub {
-                    @if item.appeal.approved_at.is_some() { "Approved" } @else { "Rejected" }
+                    @if item.appeal.approved_at.is_some() { (clock.locale().text("staff-approved")) } @else { (clock.locale().text("staff-rejected")) }
                 }
             }
         }

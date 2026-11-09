@@ -84,7 +84,9 @@ pub async fn index(
     q.q = Some(term_owned.clone());
     q.topic = None;
     if term.len() > 512 || term.contains('\0') {
-        return Err(ApiError::BadRequest("Invalid discovery query".into()));
+        return Err(ApiError::BadRequest(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-discovery-query"),
+        ));
     }
     let settings = db::settings(&state.pool).await?;
     let enabled = settings.enabled

@@ -89,30 +89,30 @@ pub async fn index(
         .collect();
 
     let body = html! {
-        (super::flash_banner(query.flash.as_deref(), "That action could not be completed."))
+        (super::flash_banner(admin.user.locale, query.flash.as_deref(), &admin.user.locale.text("staff-that-action-could-not-be-completed")))
         (zone_chip(admin.clock()))
         form.admin-filter method="get" action="/admin/reports" {
             label {
-                "Show"
+                (admin.user.locale.text("staff-show"))
                 select name="status" {
-                    @let opts = [("open", "Open"), ("resolved", "Resolved"), ("all", "All")];
+                    @let opts = [("open", &admin.user.locale.text("staff-open")), ("resolved", &admin.user.locale.text("staff-resolved")), ("all", &admin.user.locale.text("staff-all"))];
                     @for (val, label) in opts {
                         option value=(val) selected[scope == val] { (label) }
                     }
                 }
             }
-            button type="submit" { "Filter" }
+            button type="submit" { (admin.user.locale.text("staff-filter")) }
         }
         (crate::web::view::data_table(&html! {
             thead {
                 tr {
-                    th scope="col" { "#" } th scope="col" { "Target" } th scope="col" { "Reporter" }
-                    th scope="col" { "Category" } th scope="col" { "State" }
+                    th scope="col" { "#" } th scope="col" { (admin.user.locale.text("staff-target")) } th scope="col" { (admin.user.locale.text("staff-reporter")) }
+                    th scope="col" { (admin.user.locale.text("ui-webxdc-category")) } th scope="col" { (admin.user.locale.text("staff-state")) }
                 }
             }
             tbody data-paged {
                 @if rows.is_empty() {
-                    tr { td colspan="5" { "No reports match." } }
+                    tr { td colspan="5" { (admin.user.locale.text("staff-no-reports-match")) } }
                 }
                 @for (report, reporter, target) in &rows {
                     tr {
@@ -122,18 +122,24 @@ pub async fn index(
                         td { (party(target.as_ref())) }
                         td { (party(reporter.as_ref())) }
                         td { (report.category) }
-                        td { (state_badge(report)) }
+                        td { (state_badge(admin.user.locale, report)) }
                     }
                 }
             }
         }))
         @if let Some(max) = next_max {
             p.admin-pager {
-                a href=(format!("/admin/reports?status={scope}&max_id={max}")) { "Older →" }
+                a href=(format!("/admin/reports?status={scope}&max_id={max}")) { (admin.user.locale.text("staff-older")) }
             }
         }
     };
-    Ok(admin_shell(&admin, "/admin/reports", "Reports", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/reports",
+        &admin.user.locale.text("staff-reports"),
+        &body,
+    )
+    .into_response())
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -185,63 +191,72 @@ pub async fn show(
     let assigned_to_me = report.assigned_account_id == Some(admin.user.current.account.id);
 
     let body = html! {
-        (super::flash_banner(query.flash.as_deref(), "That action could not be completed."))
-        p.admin-back { a href="/admin/reports" { "← Back to reports" } }
+        (super::flash_banner(admin.user.locale, query.flash.as_deref(), &admin.user.locale.text("staff-that-action-could-not-be-completed")))
+        p.admin-back { a href="/admin/reports" { (admin.user.locale.text("staff-back-to-reports")) } }
         div.admin-detail {
-            h3 { "Report #" (report.id) }
+            h3 { (admin.user.locale.text("staff-report")) (report.id) }
             dl.admin-detail__grid {
-                dt { "Target" }
+                dt { (admin.user.locale.text("staff-target")) }
                 dd { (party_link(target.as_ref())) }
-                dt { "Reporter" } dd { (party(reporter.as_ref())) }
-                dt { "Category" } dd { (report.category) }
-                dt { "State" } dd { (state_badge(&report)) }
-                dt { "Forwarded" } dd { (yes_no(report.forwarded.unwrap_or(false))) }
-                dt { "Assigned" } dd { (assigned.as_deref().unwrap_or("—")) }
+                dt { (admin.user.locale.text("staff-reporter")) } dd { (party(reporter.as_ref())) }
+                dt { (admin.user.locale.text("staff-category")) } dd { (report.category) }
+                dt { (admin.user.locale.text("staff-state")) } dd { (state_badge(admin.user.locale, &report)) }
+                dt { (admin.user.locale.text("staff-forwarded")) } dd { (admin.user.locale.text(yes_no(report.forwarded.unwrap_or(false)))) }
+                dt { (admin.user.locale.text("staff-assigned")) } dd { (assigned.as_deref().unwrap_or("—")) }
                 @if resolved {
-                    dt { "Resolved by" } dd { (acted_by.as_deref().unwrap_or("—")) }
+                    dt { (admin.user.locale.text("staff-resolved-by")) } dd { (acted_by.as_deref().unwrap_or("—")) }
                 }
-                dt { "Filed" } dd { (admin.clock().element_date(report.created_at)) }
+                dt { (admin.user.locale.text("staff-filed")) } dd { (admin.clock().element_date(report.created_at)) }
             }
             @if !report.comment.is_empty() {
                 div.admin-report__comment {
-                    h4 { "Comment" }
+                    h4 { (admin.user.locale.text("staff-comment")) }
                     p { (report.comment) }
                 }
             }
         }
 
-        (cited_section(&rules, &statuses))
+        (cited_section(admin.user.locale, &rules, &statuses))
 
-        (edit_section(&report, csrf, &all_rules))
+        (edit_section(admin.user.locale, &report, csrf, &all_rules))
 
         // ---- Assign / resolve verbs -------------------------------------
         div.admin-actions {
             @if !assigned_to_me {
-                (op_form(id, csrf, "assign", "Assign to me"))
+                (op_form(id, csrf, "assign", &admin.user.locale.text("staff-assign-to-me")))
             } @else {
-                (op_form(id, csrf, "unassign", "Unassign"))
+                (op_form(id, csrf, "unassign", &admin.user.locale.text("staff-unassign")))
             }
             @if resolved {
-                (op_form(id, csrf, "reopen", "Reopen"))
+                (op_form(id, csrf, "reopen", &admin.user.locale.text("staff-reopen")))
             } @else {
-                (op_form(id, csrf, "resolve", "Mark resolved"))
+                (op_form(id, csrf, "resolve", &admin.user.locale.text("staff-mark-resolved")))
             }
         }
         p.admin-report__hint {
             @match target.as_ref() {
                 Some(target_account) => {
                     a href=(format!("/admin/accounts/{}?report_id={}", target_account.id, report.id)) {
-                        "Take action against " (handle(target_account)) " →"
+                        (admin.user.locale.text("staff-take-action-against")) " " (handle(target_account)) " →"
                     }
-                    " A moderation action applied there will cite this report and resolve it."
+                    " " (admin.user.locale.text("staff-a-moderation-action-applied-there-will-cite-this-report-and"))
                 }
-                None => "The target account no longer exists.",
+                None => (admin.user.locale.text("staff-the-target-account-no-longer-exists")),
             }
         }
 
         (notes_section(id, csrf, &notes, admin.clock()))
     };
-    Ok(admin_shell(&admin, "/admin/reports", &format!("Report #{id}"), &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/reports",
+        &admin.user.locale.plain_with(
+            "staff-report-title",
+            &[("id", id.to_string())].into_iter().collect(),
+        ),
+        &body,
+    )
+    .into_response())
 }
 
 /// The report categories Mastodon's `Report` model accepts.
@@ -250,15 +265,20 @@ const CATEGORIES: [&str; 4] = ["other", "spam", "legal", "violation"];
 /// The category/rules edit form (the web face of `PUT
 /// /api/v1/admin/reports/{id}`). Collapsed by default — most reports are
 /// worked, not reclassified.
-fn edit_section(report: &Report, csrf: &str, all_rules: &[rule::Rule]) -> Markup {
+fn edit_section(
+    locale: crate::web::i18n::Locale,
+    report: &Report,
+    csrf: &str,
+    all_rules: &[rule::Rule],
+) -> Markup {
     let cited: &[i64] = report.rule_ids.as_deref().unwrap_or(&[]);
     html! {
         details.admin-form {
-            summary { "Edit category" }
+            summary { (locale.text("staff-edit-category")) }
             form method="post" action=(format!("/web/admin/reports/{}/update", report.id)) {
                 input type="hidden" name="csrf" value=(csrf);
                 label {
-                    "Category"
+                    (locale.text("staff-category"))
                     select name="category" {
                         @for category in CATEGORIES {
                             option value=(category) selected[report.category == category] {
@@ -269,7 +289,7 @@ fn edit_section(report: &Report, csrf: &str, all_rules: &[rule::Rule]) -> Markup
                 }
                 @if !all_rules.is_empty() {
                     fieldset.admin-form__group {
-                        legend { "Violated rules" }
+                        legend { (locale.text("staff-violated-rules")) }
                         div.admin-form__checks {
                             @for rule in all_rules {
                                 label.admin-check {
@@ -281,7 +301,7 @@ fn edit_section(report: &Report, csrf: &str, all_rules: &[rule::Rule]) -> Markup
                         }
                     }
                 }
-                button type="submit" { "Save" }
+                button type="submit" { (locale.text("staff-save")) }
             }
         }
     }
@@ -289,11 +309,15 @@ fn edit_section(report: &Report, csrf: &str, all_rules: &[rule::Rule]) -> Markup
 
 /// The cited rules and reported posts, the report's evidence. Each is omitted
 /// when empty (inbound reports often carry neither).
-fn cited_section(rules: &[rule::Rule], statuses: &[status::Status]) -> Markup {
+fn cited_section(
+    locale: crate::web::i18n::Locale,
+    rules: &[rule::Rule],
+    statuses: &[status::Status],
+) -> Markup {
     html! {
         @if !rules.is_empty() {
             section.admin-report__rules {
-                h3 { "Cited rules" }
+                h3 { (locale.text("staff-cited-rules")) }
                 ul {
                     @for r in rules {
                         li { (r.text) }
@@ -303,13 +327,13 @@ fn cited_section(rules: &[rule::Rule], statuses: &[status::Status]) -> Markup {
         }
         @if !statuses.is_empty() {
             section.admin-report__statuses {
-                h3 { "Reported posts" }
+                h3 { (locale.text("staff-reported-posts")) }
                 @for s in statuses {
                     article.admin-report__status {
                         @if !s.spoiler_text.is_empty() { p.admin-report__cw { (s.spoiler_text) } }
                         div.status__content { (PreEscaped(s.content.clone())) }
                         @if let Some(url) = &s.url {
-                            p.admin-report__statuslink { a href=(url) { "View source" } }
+                            p.admin-report__statuslink { a href=(url) { (locale.text("staff-view-source")) } }
                         }
                     }
                 }
@@ -328,9 +352,9 @@ fn notes_section(
 ) -> Markup {
     html! {
         section.admin-notes {
-            h3 { "Notes" }
+            h3 { (clock.locale().text("staff-notes")) }
             @if notes.is_empty() {
-                p.admin-notes__empty { "No notes yet." }
+                p.admin-notes__empty { (clock.locale().text("staff-no-notes-yet")) }
             }
             ul.admin-notes__list {
                 @for note in notes {
@@ -340,7 +364,7 @@ fn notes_section(
                             span { (clock.element_date(note.created_at)) }
                             form method="post" action=(format!("/web/admin/reports/{id}/note/{}/delete", note.id)) {
                                 input type="hidden" name="csrf" value=(csrf);
-                                button.admin-note__delete type="submit" { "Delete" }
+                                button.admin-note__delete type="submit" { (clock.locale().text("staff-delete")) }
                             }
                         }
                     }
@@ -348,8 +372,8 @@ fn notes_section(
             }
             form.admin-form method="post" action=(format!("/web/admin/reports/{id}/note")) {
                 input type="hidden" name="csrf" value=(csrf);
-                textarea name="content" rows="2" placeholder="Add a note…" required {}
-                button type="submit" { "Add note" }
+                textarea name="content" rows="2" placeholder=(clock.locale().text("staff-add-a-note")) required {}
+                button type="submit" { (clock.locale().text("staff-add-note")) }
             }
         }
     }
@@ -552,17 +576,17 @@ fn party_link(account: Option<&Account>) -> Markup {
 }
 
 /// Open vs resolved badge.
-fn state_badge(report: &Report) -> Markup {
+fn state_badge(locale: crate::web::i18n::Locale, report: &Report) -> Markup {
     let (label, class) = if report.action_taken_at.is_some() {
-        ("Resolved", "is-active")
+        (&locale.text("staff-resolved"), "is-active")
     } else {
-        ("Open", "is-pending")
+        (&locale.text("staff-open"), "is-pending")
     };
     html! { span.admin-badge class=(format!("admin-badge {class}")) { (label) } }
 }
 
 fn yes_no(value: bool) -> &'static str {
-    if value { "Yes" } else { "No" }
+    if value { "staff-yes" } else { "staff-no" }
 }
 
 fn redirect_show(id: i64, flash: &str) -> Response {
@@ -574,10 +598,15 @@ fn redirect_to(path: &str) -> Response {
 }
 
 fn not_found(admin: &WebAdmin) -> Response {
-    let body = html! { p { "That report no longer exists." } };
+    let body = html! { p { (admin.user.locale.text("staff-that-report-no-longer-exists")) } };
     (
         StatusCode::NOT_FOUND,
-        admin_shell(admin, "/admin/reports", "Not found", &body),
+        admin_shell(
+            admin,
+            "/admin/reports",
+            &admin.user.locale.text("staff-not-found"),
+            &body,
+        ),
     )
         .into_response()
 }

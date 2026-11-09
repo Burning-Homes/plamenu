@@ -71,7 +71,9 @@ pub async fn create(
     user.current.require_scope("read:statuses")?;
     let pairs = settings::form_pairs(&body).map_err(ApiError::Unprocessable)?;
     if settings::field(&pairs, "csrf") != Some(user.csrf.as_str()) {
-        return Err(ApiError::Forbidden("Invalid form token".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-form-token"),
+        ));
     }
     let input = Request {
         label: settings::field(&pairs, "label").unwrap_or_default().into(),
@@ -98,7 +100,9 @@ pub async fn revoke(
     user.current.require_scope("write:accounts")?;
     let pairs = settings::form_pairs(&body).map_err(ApiError::Unprocessable)?;
     if settings::field(&pairs, "csrf") != Some(user.csrf.as_str()) {
-        return Err(ApiError::Forbidden("Invalid form token".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-form-token"),
+        ));
     }
     music_clients::revoke(&state, user.current.account.id, key).await?;
     Ok(settings::redirect_to("/music/clients"))

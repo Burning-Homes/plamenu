@@ -112,35 +112,45 @@ pub async fn index(
 
     let csrf = admin.user.csrf.as_str();
     let body = html! {
-        (super::flash_banner(query.flash.as_deref(), "That policy change could not be saved."))
+        (super::flash_banner(admin.user.locale, query.flash.as_deref(), &admin.user.locale.text("staff-that-policy-change-could-not-be-saved")))
         @if can_federation {
-            (domain_blocks_section(csrf, &domain_blocks))
+            (domain_blocks_section(admin.user.locale, csrf, &domain_blocks))
             (domain_allows_section(csrf, &domain_allows, admin.clock()))
         }
         @if can_blocks {
-            (email_blocks_section(csrf, &email_blocks))
+            (email_blocks_section(admin.user.locale, csrf, &email_blocks))
             (ip_blocks_section(csrf, &ip_blocks, admin.clock()))
             (canonical_blocks_section(csrf, &canonical_blocks, canonical_test.as_ref(), admin.clock()))
         }
     };
-    Ok(admin_shell(&admin, "/admin/instance-policy", "Instance policy", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/instance-policy",
+        &admin.user.locale.text("staff-instance-policy"),
+        &body,
+    )
+    .into_response())
 }
 
-fn domain_blocks_section(csrf: &str, blocks: &[DomainBlock]) -> Markup {
+fn domain_blocks_section(
+    locale: crate::web::i18n::Locale,
+    csrf: &str,
+    blocks: &[DomainBlock],
+) -> Markup {
     html! {
         section.admin-list {
-            h3 { "Domain blocks" }
+            h3 { (locale.text("staff-domain-blocks")) }
             details.admin-form open {
-                summary { "Add domain block" }
+                summary { (locale.text("staff-add-domain-block")) }
                 form method="post" action="/web/admin/instance-policy/domain-blocks" {
                     input type="hidden" name="csrf" value=(csrf);
-                    label { "Domain" input type="text" name="domain" required; }
-                    (domain_block_fields(None))
-                    button type="submit" { "Add block" }
+                    label { (locale.text("staff-domain")) input type="text" name="domain" required; }
+                    (domain_block_fields(locale, None))
+                    button type="submit" { (locale.text("staff-add-block")) }
                 }
             }
             @if blocks.is_empty() {
-                p.empty { "No domain blocks." }
+                p.empty { (locale.text("staff-no-domain-blocks")) }
             }
             @for block in blocks {
                 article.admin-record {
@@ -148,19 +158,22 @@ fn domain_blocks_section(csrf: &str, blocks: &[DomainBlock]) -> Markup {
                         input type="hidden" name="csrf" value=(csrf);
                         div.admin-record__head {
                             strong { (block.domain) }
-                            (policy_badge(&block.severity))
+                            (policy_badge(locale,&block.severity))
                         }
-                        (domain_block_fields(Some(block)))
-                        div.admin-actions { button type="submit" { "Save" } }
+                        (domain_block_fields(locale, Some(block)))
+                        div.admin-actions { button type="submit" { (locale.text("staff-save")) } }
                     }
-                    (delete_form(&format!("/web/admin/instance-policy/domain-blocks/{}/delete", block.id), csrf))
+                    (delete_form(locale, &format!("/web/admin/instance-policy/domain-blocks/{}/delete", block.id), csrf))
                 }
             }
         }
     }
 }
 
-pub(super) fn domain_block_fields(block: Option<&DomainBlock>) -> Markup {
+pub(super) fn domain_block_fields(
+    locale: crate::web::i18n::Locale,
+    block: Option<&DomainBlock>,
+) -> Markup {
     let severity = block.map_or("silence", |b| b.severity.as_str());
     let private_comment = block
         .and_then(|b| b.private_comment.as_deref())
@@ -173,50 +186,50 @@ pub(super) fn domain_block_fields(block: Option<&DomainBlock>) -> Markup {
     let obfuscate = block.is_some_and(|b| b.obfuscate);
     html! {
         label {
-            "Severity"
+            (locale.text("staff-severity"))
             select name="severity" {
                 @for opt in ["silence", "suspend", "noop"] {
-                    option value=(opt) selected[severity == opt] { (opt) }
+                    option value=(opt) selected[severity == opt] { (policy_label(locale,opt)) }
                 }
             }
         }
         label.admin-check {
             input type="checkbox" name="reject_media" value="1" checked[reject_media];
-            span { "Reject media" }
+            span { (locale.text("staff-reject-media")) }
         }
         label.admin-check {
             input type="checkbox" name="reject_reports" value="1" checked[reject_reports];
-            span { "Reject reports" }
+            span { (locale.text("staff-reject-reports")) }
         }
         label.admin-check {
             input type="checkbox" name="obfuscate" value="1" checked[obfuscate];
-            span { "Obfuscate" }
+            span { (locale.text("staff-obfuscate")) }
         }
-        label { "Private comment" textarea name="private_comment" rows="2" { (private_comment) } }
-        label { "Public comment" textarea name="public_comment" rows="2" { (public_comment) } }
+        label { (locale.text("staff-private-comment")) textarea name="private_comment" rows="2" { (private_comment) } }
+        label { (locale.text("staff-public-comment")) textarea name="public_comment" rows="2" { (public_comment) } }
     }
 }
 
 fn domain_allows_section(csrf: &str, allows: &[DomainAllow], clock: &ViewerClock) -> Markup {
     html! {
         section.admin-list {
-            h3 { "Domain allows" }
+            h3 { (clock.locale().text("staff-domain-allows")) }
             form.admin-filter method="post" action="/web/admin/instance-policy/domain-allows" {
                 input type="hidden" name="csrf" value=(csrf);
-                label { "Domain" input type="text" name="domain" required; }
-                button type="submit" { "Allow domain" }
+                label { (clock.locale().text("staff-domain")) input type="text" name="domain" required; }
+                button type="submit" { (clock.locale().text("staff-allow-domain")) }
             }
             (crate::web::view::data_table(&html! {
-                thead { tr { th scope="col" { "Domain" } th scope="col" { "Created" } th scope="col" {} } }
+                thead { tr { th scope="col" { (clock.locale().text("staff-domain")) } th scope="col" { (clock.locale().text("ui-webxdc-created")) } th scope="col" {} } }
                 tbody {
                     @if allows.is_empty() {
-                        tr { td colspan="3" { "No allowed domains." } }
+                        tr { td colspan="3" { (clock.locale().text("staff-no-allowed-domains")) } }
                     }
                     @for allow in allows {
                         tr {
                             td { (allow.domain) }
                             td { (clock.element_date(allow.created_at)) }
-                            td { (delete_form(&format!("/web/admin/instance-policy/domain-allows/{}/delete", allow.id), csrf)) }
+                            td { (delete_form(clock.locale(), &format!("/web/admin/instance-policy/domain-allows/{}/delete", allow.id), csrf)) }
                         }
                     }
                 }
@@ -225,30 +238,34 @@ fn domain_allows_section(csrf: &str, allows: &[DomainAllow], clock: &ViewerClock
     }
 }
 
-fn email_blocks_section(csrf: &str, blocks: &[EmailDomainBlock]) -> Markup {
+fn email_blocks_section(
+    locale: crate::web::i18n::Locale,
+    csrf: &str,
+    blocks: &[EmailDomainBlock],
+) -> Markup {
     html! {
         section.admin-list {
-            h3 { "E-mail domain blocks" }
+            h3 { (locale.text("staff-e-mail-domain-blocks")) }
             form.admin-filter method="post" action="/web/admin/instance-policy/email-domain-blocks" {
                 input type="hidden" name="csrf" value=(csrf);
-                label { "Domain" input type="text" name="domain" required; }
+                label { (locale.text("staff-domain")) input type="text" name="domain" required; }
                 label.admin-check {
                     input type="checkbox" name="allow_with_approval" value="1";
-                    span { "Allow with approval" }
+                    span { (locale.text("staff-allow-with-approval")) }
                 }
-                button type="submit" { "Block e-mail domain" }
+                button type="submit" { (locale.text("staff-block-e-mail-domain")) }
             }
             (crate::web::view::data_table(&html! {
-                thead { tr { th scope="col" { "Domain" } th scope="col" { "Approval" } th scope="col" {} } }
+                thead { tr { th scope="col" { (locale.text("staff-domain")) } th scope="col" { (locale.text("staff-approval")) } th scope="col" {} } }
                 tbody {
                     @if blocks.is_empty() {
-                        tr { td colspan="3" { "No e-mail domain blocks." } }
+                        tr { td colspan="3" { (locale.text("staff-no-e-mail-domain-blocks")) } }
                     }
                     @for block in blocks {
                         tr {
                             td { (block.domain) }
-                            td { (if block.allow_with_approval { "Required" } else { "Blocked" }) }
-                            td { (delete_form(&format!("/web/admin/instance-policy/email-domain-blocks/{}/delete", block.id), csrf)) }
+                            td { (if block.allow_with_approval { locale.text("staff-required") } else { locale.text("staff-blocked") }) }
+                            td { (delete_form(locale, &format!("/web/admin/instance-policy/email-domain-blocks/{}/delete", block.id), csrf)) }
                         }
                     }
                 }
@@ -260,17 +277,17 @@ fn email_blocks_section(csrf: &str, blocks: &[EmailDomainBlock]) -> Markup {
 fn ip_blocks_section(csrf: &str, blocks: &[IpBlock], clock: &ViewerClock) -> Markup {
     html! {
         section.admin-list {
-            h3 { "IP blocks" }
+            h3 { (clock.locale().text("staff-ip-blocks")) }
             details.admin-form {
-                summary { "Add IP block" }
+                summary { (clock.locale().text("staff-add-ip-block")) }
                 form method="post" action="/web/admin/instance-policy/ip-blocks" {
                     input type="hidden" name="csrf" value=(csrf);
-                    (ip_block_fields(None))
-                    button type="submit" { "Add IP block" }
+                    (ip_block_fields(clock.locale(), None))
+                    button type="submit" { (clock.locale().text("staff-add-ip-block")) }
                 }
             }
             @if blocks.is_empty() {
-                p.empty { "No IP blocks." }
+                p.empty { (clock.locale().text("staff-no-ip-blocks")) }
             }
             @for block in blocks {
                 article.admin-record {
@@ -278,42 +295,42 @@ fn ip_blocks_section(csrf: &str, blocks: &[IpBlock], clock: &ViewerClock) -> Mar
                         input type="hidden" name="csrf" value=(csrf);
                         div.admin-record__head {
                             strong { (block.ip) }
-                            (policy_badge(&block.severity))
+                            (policy_badge(clock.locale(),&block.severity))
                         }
                         // The form takes a *duration* ("expires in N seconds");
                         // echo the instant it lands on, in the admin's zone, so
                         // the rule's actual end is legible without arithmetic.
                         @if let Some(expires) = block.expires_at {
                             span.admin-table__sub {
-                                "Expires " (clock.element(expires))
+                                (clock.locale().text("staff-expires")) " " (clock.element(expires))
                             }
                         }
-                        (ip_block_fields(Some(block)))
-                        div.admin-actions { button type="submit" { "Save" } }
+                        (ip_block_fields(clock.locale(), Some(block)))
+                        div.admin-actions { button type="submit" { (clock.locale().text("staff-save")) } }
                     }
-                    (delete_form(&format!("/web/admin/instance-policy/ip-blocks/{}/delete", block.id), csrf))
+                    (delete_form(clock.locale(), &format!("/web/admin/instance-policy/ip-blocks/{}/delete", block.id), csrf))
                 }
             }
         }
     }
 }
 
-fn ip_block_fields(block: Option<&IpBlock>) -> Markup {
+fn ip_block_fields(locale: crate::web::i18n::Locale, block: Option<&IpBlock>) -> Markup {
     let ip = block.map_or("", |b| b.ip.as_str());
     let severity = block.map_or("sign_up_block", |b| b.severity.as_str());
     let comment = block.map_or("", |b| b.comment.as_str());
     html! {
-        label { "IP/CIDR" input type="text" name="ip" value=(ip) placeholder="192.0.2.0/24" required; }
+        label { (locale.text("staff-ip-cidr")) input type="text" name="ip" value=(ip) placeholder="192.0.2.0/24" required; }
         label {
-            "Severity"
+            (locale.text("staff-severity"))
             select name="severity" {
                 @for opt in ["sign_up_requires_approval", "sign_up_block", "no_access"] {
-                    option value=(opt) selected[severity == opt] { (opt) }
+                    option value=(opt) selected[severity == opt] { (policy_label(locale,opt)) }
                 }
             }
         }
-        label { "Comment" textarea name="comment" rows="2" { (comment) } }
-        label { "Expires in seconds" input type="number" name="expires_in" min="0" placeholder="0"; }
+        label { (locale.text("staff-comment")) textarea name="comment" rows="2" { (comment) } }
+        label { (locale.text("staff-expires-in-seconds")) input type="number" name="expires_in" min="0" placeholder="0"; }
     }
 }
 
@@ -333,37 +350,37 @@ fn canonical_blocks_section(
 ) -> Markup {
     html! {
         section.admin-list {
-            h3 { "Canonical e-mail blocks" }
+            h3 { (clock.locale().text("staff-canonical-e-mail-blocks")) }
             form.admin-filter method="post" action="/web/admin/instance-policy/canonical-email-blocks" {
                 input type="hidden" name="csrf" value=(csrf);
-                label { "E-mail" input type="email" name="email" placeholder="user@example.com"; }
-                label { "Hash" input type="text" name="canonical_email_hash" placeholder="sha256"; }
-                button type="submit" { "Block e-mail" }
+                label { (clock.locale().text("staff-e-mail")) input type="email" name="email" placeholder="user@example.com"; }
+                label { (clock.locale().text("staff-hash")) input type="text" name="canonical_email_hash" placeholder="sha256"; }
+                button type="submit" { (clock.locale().text("staff-block-e-mail")) }
             }
             form.admin-filter method="get" action="/admin/instance-policy" {
                 label {
-                    "Test an address"
+                    (clock.locale().text("staff-test-an-address"))
                     input type="email" name="test_email"
                         value=(test.map(|t| t.email.as_str()).unwrap_or_default())
                         placeholder="user@example.com";
                 }
-                button type="submit" { "Test" }
+                button type="submit" { (clock.locale().text("staff-test")) }
             }
             @if let Some(test) = test {
                 @if test.invalid {
                     p.admin-flash.is-error role="alert" {
-                        (test.email) " is not a valid e-mail address."
+                        (test.email) " " (clock.locale().text("staff-is-not-a-valid-e-mail-address"))
                     }
                 } @else if test.matches.is_empty() {
                     p.admin-flash role="status" {
-                        "No canonical e-mail block matches " (test.email) "."
+                        (clock.locale().text("staff-no-canonical-e-mail-block-matches")) " " (test.email) "."
                     }
                 } @else {
                     p.admin-flash role="status" {
-                        (test.email) " is blocked by "
+                        (test.email) " " (clock.locale().text("staff-is-blocked-by")) " "
                         (test.matches.len())
-                        @if test.matches.len() == 1 { " canonical e-mail block:" }
-                        @else { " canonical e-mail blocks:" }
+                        @if test.matches.len() == 1 { " " (clock.locale().text("staff-canonical-e-mail-block")) }
+                        @else { " " (clock.locale().text("staff-canonical-email-matches")) }
                         @for block in &test.matches {
                             " " code { (block.canonical_email_hash) }
                         }
@@ -371,16 +388,16 @@ fn canonical_blocks_section(
                 }
             }
             (crate::web::view::data_table(&html! {
-                thead { tr { th scope="col" { "Canonical hash" } th scope="col" { "Created" } th scope="col" {} } }
+                thead { tr { th scope="col" { (clock.locale().text("staff-canonical-hash")) } th scope="col" { (clock.locale().text("ui-webxdc-created")) } th scope="col" {} } }
                 tbody {
                     @if blocks.is_empty() {
-                        tr { td colspan="3" { "No canonical e-mail blocks." } }
+                        tr { td colspan="3" { (clock.locale().text("staff-no-canonical-e-mail-blocks")) } }
                     }
                     @for block in blocks {
                         tr {
                             td { code { (block.canonical_email_hash) } }
                             td { (clock.element_date(block.created_at)) }
-                            td { (delete_form(&format!("/web/admin/instance-policy/canonical-email-blocks/{}/delete", block.id), csrf)) }
+                            td { (delete_form(clock.locale(), &format!("/web/admin/instance-policy/canonical-email-blocks/{}/delete", block.id), csrf)) }
                         }
                     }
                 }
@@ -885,11 +902,11 @@ async fn log_policy(
     Ok(())
 }
 
-fn delete_form(action: &str, csrf: &str) -> Markup {
+fn delete_form(locale: crate::web::i18n::Locale, action: &str, csrf: &str) -> Markup {
     html! {
         form method="post" action=(action) {
             input type="hidden" name="csrf" value=(csrf);
-            button.admin-danger type="submit" { "Delete" }
+            button.admin-danger type="submit" { (locale.text("staff-delete")) }
         }
     }
 }
@@ -958,8 +975,20 @@ fn blank_none(value: &str) -> Option<&str> {
     (!trimmed.is_empty()).then_some(trimmed)
 }
 
-pub(super) fn policy_badge(label: &str) -> Markup {
-    html! { span.admin-badge { (label) } }
+fn policy_label(locale: crate::web::i18n::Locale, value: &str) -> String {
+    match value {
+        "silence" => locale.text("staff-policy-silence"),
+        "suspend" => locale.text("staff-policy-suspend"),
+        "noop" => locale.text("staff-policy-noop"),
+        "sign_up_requires_approval" => locale.text("staff-policy-sign-up-requires-approval"),
+        "sign_up_block" => locale.text("staff-policy-sign-up-block"),
+        "no_access" => locale.text("staff-policy-no-access"),
+        other => other.to_owned(),
+    }
+}
+
+pub(super) fn policy_badge(locale: crate::web::i18n::Locale, label: &str) -> Markup {
+    html! {span.admin-badge {(policy_label(locale,label))}}
 }
 
 fn redirect_policy(flash: &str) -> Response {

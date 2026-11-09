@@ -117,7 +117,9 @@ pub async fn albums(
 fn form(user: &WebUser, body: &Bytes) -> Result<Vec<(String, String)>, ApiError> {
     let form = settings::form_pairs(body).map_err(ApiError::Unprocessable)?;
     if settings::field(&form, "csrf") != Some(user.csrf.as_str()) {
-        return Err(ApiError::Forbidden("Invalid form token".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-form-token"),
+        ));
     }
     user.current.require_scope("write:media")?;
     Ok(form)

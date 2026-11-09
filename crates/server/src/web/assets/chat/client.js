@@ -169,7 +169,7 @@ class ChatClient {
   renderShell () {
     this.applyPreferences()
     this.applyPanelWidth()
-    this.status = element('span', { className: 'xxivchat__status', textContent: 'Connecting…' })
+    this.status = element('span', { className: 'xxivchat__status', textContent: window.plamenuText("chat-connecting") })
     this.roleMark = element('span', { className: 'xxivchat__role-mark', hidden: true })
     this.messagesElement = element('ol', { className: 'xxivchat__messages', ariaLive: 'polite' })
     this.messagesElement.addEventListener('scroll', () => this.onMessageScroll(), { passive: true })
@@ -181,7 +181,7 @@ class ChatClient {
     }, true)
     this.jumpLatestButton = this.overlay
       ? element('span', { hidden: true })
-      : button('↓ Latest', 'Jump to latest messages', () => this.scrollToBottom())
+      : button(window.plamenuText("chat-latest"), window.plamenuText("chat-jump-to-latest-messages"), () => this.scrollToBottom())
     if (!this.overlay) this.jumpLatestButton.className = 'xxivchat__jump-latest'
     this.jumpLatestButton.hidden = true
     this.content = element('div', { className: 'xxivchat__content' }, [this.messagesElement, this.jumpLatestButton])
@@ -201,38 +201,38 @@ class ChatClient {
     }
 
     this.onlineCount = element('span', { className: 'xxivchat__online-count', textContent: '0' })
-    this.usersButton = button('', 'Show users in chat', () => this.toggleUsersPanel())
+    this.usersButton = button('', window.plamenuText("chat-show-users-in-chat"), () => this.toggleUsersPanel())
     this.usersButton.className = 'xxivchat__icon-button xxivchat__users-button'
     this.usersButton.append(this.icon('users'), this.onlineCount)
 
-    this.moderationButton = button('', 'Channel moderation', () => this.toggleModerationPanel())
+    this.moderationButton = button('', window.plamenuText("chat-channel-moderation"), () => this.toggleModerationPanel())
     this.moderationButton.className = 'xxivchat__icon-button xxivchat__moderation-button'
     this.moderationButton.append(this.icon('shield'))
     this.moderationButton.hidden = true
 
-    this.preferencesButton = button('', 'Chat display settings', () => this.togglePreferencesPanel())
+    this.preferencesButton = button('', window.plamenuText("chat-chat-display-settings"), () => this.togglePreferencesPanel())
     this.preferencesButton.className = 'xxivchat__icon-button xxivchat__preferences-button'
     this.preferencesButton.append(this.icon('settings'))
 
-    this.presentationButton = button('', 'Overlay chat on video', () => this.togglePresentation())
+    this.presentationButton = button('', window.plamenuText("chat-overlay-chat-on-video"), () => this.togglePresentation())
     this.presentationButton.className = 'xxivchat__icon-button xxivchat__presentation-button'
     this.presentationButton.hidden = true
-    this.presentationButton.append(this.icon('overlay', 'Overlay chat'))
+    this.presentationButton.append(this.icon('overlay', window.plamenuText("chat-overlay-chat")))
 
-    this.signOutButton = button('', 'Leave chat identity', () => this.signOut())
+    this.signOutButton = button('', window.plamenuText("chat-leave-chat-identity"), () => this.signOut())
     this.signOutButton.className = 'xxivchat__icon-button xxivchat__signout-button'
-    this.signOutButton.append(this.icon('logout', 'Leave chat identity'))
+    this.signOutButton.append(this.icon('logout', window.plamenuText("chat-leave-chat-identity")))
     this.signOutButton.hidden = true
 
-    this.collapseButton = button('', 'Collapse chat', () => this.toggleCollapse())
+    this.collapseButton = button('', window.plamenuText("chat-collapse-chat"), () => this.toggleCollapse())
     this.collapseButton.className = 'xxivchat__icon-button xxivchat__collapse-button'
     this.collapseButton.append(
       this.icon('chevron'),
-      element('span', { className: 'xxivchat__collapse-label', textContent: 'Chat' })
+      element('span', { className: 'xxivchat__collapse-label', textContent: window.plamenuText("chat-chat") })
     )
     this.updateCollapseButton(false)
 
-    this.panelResizeButton = button('', 'Resize chat width', event => event.preventDefault())
+    this.panelResizeButton = button('', window.plamenuText("chat-resize-chat-width"), event => event.preventDefault())
     this.panelResizeButton.className = 'xxivchat__panel-resize'
     this.panelResizeButton.setAttribute('aria-orientation', 'vertical')
     this.panelResizeButton.setAttribute('role', 'separator')
@@ -287,8 +287,8 @@ class ChatClient {
   }
 
   updateCollapseButton (collapsed) {
-    this.collapseButton.ariaLabel = collapsed ? 'Expand chat' : 'Collapse chat'
-    this.collapseButton.title = collapsed ? 'Expand chat' : 'Collapse chat'
+    this.collapseButton.ariaLabel = collapsed ? window.plamenuText("chat-expand-chat") : window.plamenuText("chat-collapse-chat")
+    this.collapseButton.title = collapsed ? window.plamenuText("chat-expand-chat") : window.plamenuText("chat-collapse-chat")
   }
 
   applyPanelWidth () {
@@ -382,7 +382,7 @@ class ChatClient {
     }
 
     controlBar.querySelector('.vjs-xxivchat-control')?.remove()
-    this.playerChatButton = button('', 'Hide chat', () => {
+    this.playerChatButton = button('', window.plamenuText("chat-hide-chat"), () => {
       if (this.fullscreenActive) this.setFullscreenChatVisible(!this.fullscreenChatVisible)
       else this.toggleCollapse()
     })
@@ -505,7 +505,7 @@ class ChatClient {
       document.body.classList.toggle('xxivchat-framed-overlay', overlay)
       this.container.classList.toggle('xxivchat--player-overlay', overlay)
       this.presentationButton.hidden = false
-      this.presentationButton.title = overlay ? 'Use sidebar chat' : 'Overlay chat on video'
+      this.presentationButton.title = overlay ? window.plamenuText("chat-use-sidebar-chat") : window.plamenuText("chat-overlay-chat-on-video")
       this.presentationButton.setAttribute('aria-label', this.presentationButton.title)
       this.presentationButton.setAttribute('aria-pressed', String(overlay))
       window.parent.postMessage({ type: 'xxivchat:presentation', overlay, width: this.panelWidth }, this.frameHost)
@@ -528,8 +528,8 @@ class ChatClient {
     if (!this.presentationButton) return
     this.presentationButton.hidden = false
     const label = this.fullscreenActive
-      ? (overlay ? 'Use fullscreen sidebar chat' : 'Overlay chat in fullscreen')
-      : (overlay ? 'Use normal chat layout' : 'Overlay chat on video')
+      ? (overlay ? window.plamenuText("chat-use-fullscreen-sidebar-chat") : window.plamenuText("chat-overlay-chat-in-fullscreen"))
+      : (overlay ? window.plamenuText("chat-use-normal-chat-layout") : window.plamenuText("chat-overlay-chat-on-video"))
     this.presentationButton.ariaLabel = label
     this.presentationButton.title = label
     this.presentationButton.setAttribute('aria-pressed', String(overlay))
@@ -564,7 +564,7 @@ class ChatClient {
     const visible = this.fullscreenActive
       ? this.fullscreenChatVisible
       : !this.container.classList.contains('xxivchat--collapsed')
-    const label = visible ? 'Hide chat' : 'Show chat'
+    const label = visible ? window.plamenuText("chat-hide-chat") : window.plamenuText("chat-show-chat")
     this.playerChatButton.ariaLabel = label
     this.playerChatButton.title = label
     this.playerChatButton.setAttribute('aria-pressed', String(visible))
@@ -581,7 +581,7 @@ class ChatClient {
     this.viewerOnly = viewerOnly
     this.connectionReady = false
     this.pendingSocketPayloads = []
-    this.status.textContent = 'Connecting…'
+    this.status.textContent = window.plamenuText("chat-connecting")
     const guest = viewerOnly ? null : loadGuest()
     this.connectionAbortController?.abort()
     const abortController = new AbortController()
@@ -603,7 +603,7 @@ class ChatClient {
       })
     } catch (error) {
       if (this.destroyed || attempt !== this.connectionAttempt) return
-      if (abortController.signal.aborted) throw new Error('Connection attempt timed out.')
+      if (abortController.signal.aborted) throw new Error(window.plamenuText("chat-connection-attempt-timed-out"))
       throw error
     } finally {
       window.clearTimeout(requestTimeout)
@@ -613,7 +613,7 @@ class ChatClient {
     }
     if (this.destroyed || attempt !== this.connectionAttempt) return
     if (typeof result?.websocketPath !== 'string' || !result.websocketPath) {
-      throw new Error('The chat service is not ready yet.')
+      throw new Error(window.plamenuText("chat-the-chat-service-is-not-ready-yet"))
     }
 
     const websocketUrl = new URL(result.websocketPath, window.location.origin)
@@ -626,13 +626,13 @@ class ChatClient {
     socket.addEventListener('message', event => this.onSocketMessage(event, socket))
     socket.addEventListener('close', event => this.onClose(event))
     socket.addEventListener('error', () => {
-      if (socket === this.socket) this.status.textContent = 'Connection error'
+      if (socket === this.socket) this.status.textContent = window.plamenuText("chat-connection-error")
     })
     this.connectionWatchdogTimer = window.setTimeout(() => {
       if (this.destroyed || socket !== this.socket || this.connectionReady) return
       this.socket = null
       socket.close()
-      this.handleConnectionFailure(new Error('The chat connection timed out.'))
+      this.handleConnectionFailure(new Error(window.plamenuText("chat-the-chat-connection-timed-out")))
     }, CONNECTION_TIMEOUT_MS)
   }
 
@@ -731,7 +731,7 @@ class ChatClient {
     this.roleMark.replaceChildren()
     if (this.self.role === 'admin' || this.self.role === 'moderator') {
       this.roleMark.className = `xxivchat__role-mark xxivchat__role-mark--${this.self.role}`
-      this.roleMark.title = this.self.role === 'admin' ? 'Channel owner' : 'Moderator'
+      this.roleMark.title = this.self.role === 'admin' ? window.plamenuText("chat-channel-owner") : window.plamenuText("chat-moderator")
       this.roleMark.append(this.icon(this.self.role === 'admin' ? 'camera' : 'shield'))
       this.roleMark.hidden = false
     } else {
@@ -746,7 +746,7 @@ class ChatClient {
     this.users = users
     if (this.overlay) return
     this.onlineCount.textContent = String(online)
-    const usersLabel = `Show users in chat (${online} signed-in ${online === 1 ? 'user' : 'users'})`
+    const usersLabel = window.plamenuText("chat-show-users-in-chat-signed-in-count", { count: online })
     this.usersButton.ariaLabel = usersLabel
     this.usersButton.title = usersLabel
     if (this.mentionAutocomplete && this.messageInput?.isConnected) {
@@ -768,7 +768,7 @@ class ChatClient {
   renderMessageComposer () {
     const input = element('textarea', {
       className: 'xxivchat__input',
-      placeholder: 'Write a message…',
+      placeholder: window.plamenuText("chat-write-a-message"),
       maxLength: MAX_MESSAGE_LENGTH,
       rows: 1
     })
@@ -776,7 +776,7 @@ class ChatClient {
       const body = normalizeMessageInput(input.value)
       if (!body || this.socket?.readyState !== WebSocket.OPEN) return
       if (messageLineCount(body) > MAX_MESSAGE_LINES) {
-        this.showError(`Messages are limited to ${MAX_MESSAGE_LINES} lines.`)
+        this.showError(window.plamenuText("chat-messages-are-limited-to-count-lines", { count: MAX_MESSAGE_LINES }))
         input.focus()
         return
       }
@@ -808,12 +808,12 @@ class ChatClient {
     input.setAttribute('aria-autocomplete', 'list')
     input.setAttribute('aria-expanded', 'false')
     this.messageInput = input
-    const emoji = button('', 'Choose emoji', () => this.toggleEmojiPicker(composer, input))
+    const emoji = button('', window.plamenuText("chat-choose-emoji"), () => this.toggleEmojiPicker(composer, input))
     emoji.className = 'xxivchat__icon-button xxivchat__emoji-button'
     emoji.append(this.icon('smile'))
-    const send = button('Send', 'Send message', submit)
+    const send = button(window.plamenuText("chat-send"), window.plamenuText("chat-send-message"), submit)
     send.className = 'xxivchat__send'
-    const resize = button('', 'Resize message composer', event => event.preventDefault())
+    const resize = button('', window.plamenuText("chat-resize-message-composer"), event => event.preventDefault())
     resize.className = 'xxivchat__composer-resize'
     resize.setAttribute('aria-orientation', 'horizontal')
     resize.setAttribute('role', 'separator')
@@ -839,7 +839,7 @@ class ChatClient {
     const shell = element('div', {
       className: 'xxivchat__emoji-picker',
       ariaLive: 'polite',
-      textContent: 'Loading emoji…'
+      textContent: window.plamenuText("chat-loading-emoji")
     })
     const availableHeight = composer.getBoundingClientRect().top - this.container.getBoundingClientRect().top - 8
     shell.style.height = `${Math.min(430, Math.max(0, availableHeight))}px`
@@ -847,9 +847,12 @@ class ChatClient {
     try {
       const module = await import(`${this.assetBase}/emoji-picker/picker.js`)
       if (!shell.isConnected) return
+      const russian = document.documentElement.lang === 'ru'
+      const i18n = russian ? (await import(`${this.assetBase}/emoji-picker/ru.js`)).default : undefined
       const picker = new module.default({
-        dataSource: `${this.assetBase}/emoji-picker/data.json`,
-        locale: 'en'
+        dataSource: `${this.assetBase}/emoji-picker/${russian ? 'data-ru' : 'data'}.json`,
+        locale: russian ? 'ru' : 'en',
+        ...(i18n && { i18n })
       })
       picker.className = 'xxivchat__emoji-picker-element'
       this.configureEmojiPicker(picker)
@@ -857,7 +860,7 @@ class ChatClient {
       shell.replaceChildren(picker)
     } catch (error) {
       console.error('[XXIV Chat] Could not load emoji picker.', error)
-      shell.textContent = 'Could not load emoji.'
+      shell.textContent = window.plamenuText("chat-could-not-load-emoji")
     }
   }
 
@@ -894,10 +897,10 @@ class ChatClient {
       className: 'xxivchat__mention-autocomplete',
       id: menuId,
       role: 'listbox',
-      ariaLabel: 'Mention suggestions'
+      ariaLabel: window.plamenuText("chat-mention-suggestions")
     })
     const options = matches.map((user, index) => {
-      const option = button('', `Mention ${user.displayName}`, () => this.selectMentionAutocomplete(index))
+      const option = button('', window.plamenuText("chat-mention-displayname", { displayName: user.displayName }), () => this.selectMentionAutocomplete(index))
       setDisplayName(option, user.displayName, user.nameEmojis)
       option.className = 'xxivchat__mention-option'
       option.id = `${menuId}-${index}`
@@ -1067,11 +1070,11 @@ class ChatClient {
     if (settings.accessMode === 'all') {
       const name = element('input', {
         className: 'xxivchat__name',
-        placeholder: 'Guest name',
+        placeholder: window.plamenuText("chat-guest-name"),
         maxLength: 32,
         value: loadLastGuestName()
       })
-      const join = button('Join as guest', 'Join as guest', async () => {
+      const join = button(window.plamenuText("chat-join-as-guest"), window.plamenuText("chat-join-as-guest"), async () => {
         join.disabled = true
         error.textContent = ''
         try {
@@ -1091,13 +1094,13 @@ class ChatClient {
     if (settings.accessMode !== 'peertube_only' && this.room.fediverse.enabled) {
       const instance = element('input', {
         className: 'xxivchat__instance',
-        placeholder: 'Fediverse instance',
+        placeholder: window.plamenuText("chat-fediverse-instance"),
         inputMode: 'url',
         value: loadLastFediverseInstance()
       })
-      const signIn = button('', 'Sign in with Fediverse', () => this.openFediverseLogin(instance.value, error))
+      const signIn = button('', window.plamenuText("chat-sign-in-with-fediverse"), () => this.openFediverseLogin(instance.value, error))
       signIn.className = 'xxivchat__provider-button'
-      signIn.append(this.icon('fediverse'), element('span', { textContent: 'Fediverse' }))
+      signIn.append(this.icon('fediverse'), element('span', { textContent: window.plamenuText("chat-fediverse") }))
       instance.addEventListener('keydown', event => { if (event.key === 'Enter') signIn.click() })
       login.append(element('div', { className: 'xxivchat__login-row' }, [instance, signIn]))
     }
@@ -1109,7 +1112,7 @@ class ChatClient {
   openFediverseLogin (instanceValue, errorElement) {
     const value = instanceValue.trim()
     if (!value) {
-      errorElement.textContent = 'Enter your Fediverse instance address.'
+      errorElement.textContent = window.plamenuText("chat-enter-your-fediverse-instance-address")
       return
     }
     let instance
@@ -1117,7 +1120,7 @@ class ChatClient {
       instance = new URL(/^https?:\/\//i.test(value) ? value : `https://${value}`)
       if (instance.protocol !== 'https:' || instance.username || instance.password) throw new Error()
     } catch {
-      errorElement.textContent = 'Enter a valid HTTPS Fediverse instance.'
+      errorElement.textContent = window.plamenuText("chat-enter-a-valid-https-fediverse-instance")
       return
     }
 
@@ -1126,14 +1129,14 @@ class ChatClient {
     loginUrl.searchParams.set('instance', instance.origin)
     const popup = window.open(loginUrl, 'xxivchat-fediverse', 'popup,width=620,height=720')
     if (!popup) {
-      errorElement.textContent = 'The login popup was blocked.'
+      errorElement.textContent = window.plamenuText("chat-the-login-popup-was-blocked")
       return
     }
     const onMessage = event => {
       if (event.source !== popup || event.origin !== window.location.origin || event.data?.type !== 'xxivchat:oauth-complete') return
       window.removeEventListener('message', onMessage)
       if (!event.data.ok) {
-        errorElement.textContent = event.data.message || 'Fediverse login failed.'
+        errorElement.textContent = event.data.message || window.plamenuText("chat-fediverse-login-failed")
         return
       }
       this.frameSession = event.data.frameSession
@@ -1153,10 +1156,10 @@ class ChatClient {
 
     const name = this.overlay
       ? element('span')
-      : button('', `View ${message.authorName}'s profile`, () => this.renderProfilePanel(message))
+      : button('', window.plamenuText("chat-view-authorname-s-profile", { authorName: message.authorName }), () => this.renderProfilePanel(message))
     Object.assign(name, {
       className: 'xxivchat__author',
-      title: this.overlay ? '' : `View ${message.authorName}'s profile`
+      title: this.overlay ? '' : window.plamenuText("chat-view-authorname-s-profile", { authorName: message.authorName })
     })
     const ircPrefix = element('span', {
       className: 'xxivchat__irc-name-decoration',
@@ -1182,7 +1185,7 @@ class ChatClient {
     const edited = element('span', {
       className: 'xxivchat__edited',
       textContent: '(edited) ',
-      title: 'Edited message',
+      title: window.plamenuText("chat-edited-message"),
       hidden: !message.editedAt
     })
     header.append(time, name, role, edited)
@@ -1191,7 +1194,7 @@ class ChatClient {
     let entry
     const expandButton = this.overlay
       ? null
-      : button('Show more', 'Show full message', () => {
+      : button(window.plamenuText("chat-show-more"), window.plamenuText("chat-show-full-message"), () => {
           entry.expanded = !entry.expanded
           this.updateMessageClamp(entry)
           if (this.stickToBottom) this.scheduleScrollToBottom()
@@ -1256,8 +1259,8 @@ class ChatClient {
       entry.body.classList.toggle('xxivchat__body--clamped', !irc && !expanded)
       entry.messageContent.classList.toggle('xxivchat__message-content--clamped', irc && !expanded)
       if (entry.expandButton) {
-        entry.expandButton.textContent = entry.expanded ? 'Show less' : 'Show more'
-        entry.expandButton.ariaLabel = entry.expanded ? 'Collapse message' : 'Show full message'
+        entry.expandButton.textContent = entry.expanded ? window.plamenuText("chat-show-less") : window.plamenuText("chat-show-more")
+        entry.expandButton.ariaLabel = entry.expanded ? window.plamenuText("chat-collapse-message") : window.plamenuText("chat-show-full-message")
         entry.expandButton.title = entry.expandButton.ariaLabel
         entry.expandButton.hidden = true
       }
@@ -1397,7 +1400,7 @@ class ChatClient {
   }
 
   formatTime (value) {
-    const formatted = new Date(value).toLocaleTimeString([], {
+    const formatted = new Date(value).toLocaleTimeString(document.documentElement.lang, {
       hour: '2-digit',
       minute: '2-digit',
       second: this.preferences.showSeconds ? '2-digit' : undefined,
@@ -1408,7 +1411,7 @@ class ChatClient {
 
   actionMenuButton (item, target, allowDelete) {
     const displayName = target.authorName || target.displayName
-    const menuButton = button('⋮', `Actions for ${displayName}`, event => {
+    const menuButton = button('⋮', window.plamenuText("chat-actions-for-displayname", { displayName: displayName }), event => {
       event.stopPropagation()
       this.openActionMenu(menuButton, target, allowDelete)
     })
@@ -1423,18 +1426,18 @@ class ChatClient {
     const role = target.authorRole || target.role
     const subjectKey = target.authorKey || target.subjectKey
     const choices = []
-    if (allowDelete && subjectKey === this.self?.subjectKey) choices.push(['Edit message', 'edit', {}])
-    if (allowMention) choices.push(['Mention', 'mention', {}])
+    if (allowDelete && subjectKey === this.self?.subjectKey) choices.push([window.plamenuText("chat-edit-message"), 'edit', {}])
+    if (allowMention) choices.push([window.plamenuText("chat-mention"), 'mention', {}])
     const canModerateOthers = this.canModerate() && subjectKey !== this.self.subjectKey
     if (canModerateOthers) {
       for (const minutes of this.currentSettings?.timeoutPresets || [1, 10, 60, 1440]) {
-        choices.push([`Timeout ${durationLabel(minutes)}`, 'timeout', { timeoutMinutes: minutes }])
+        choices.push([window.plamenuText("chat-timeout-duration", { duration: durationLabel(minutes) }), 'timeout', { timeoutMinutes: minutes }])
       }
-      choices.push(['Ban from channel', 'ban', {}])
+      choices.push([window.plamenuText("chat-ban-from-channel"), 'ban', {}])
     }
-    if (allowDelete && this.canDeleteMessage(target)) choices.push(['Delete message', 'delete', {}])
+    if (allowDelete && this.canDeleteMessage(target)) choices.push([window.plamenuText("chat-delete-message"), 'delete', {}])
     if (canModerateOthers && this.self.role === 'admin' && role !== 'admin') {
-      choices.push([role === 'moderator' ? 'Remove moderator' : 'Make moderator', role === 'moderator' ? 'demote' : 'promote', {}])
+      choices.push([role === 'moderator' ? window.plamenuText("chat-remove-moderator") : window.plamenuText("chat-make-moderator"), role === 'moderator' ? 'demote' : 'promote', {}])
     }
 
     const menu = element('div', { className: 'xxivchat__message-menu', role: 'menu' })
@@ -1493,7 +1496,7 @@ class ChatClient {
   mentionUser (target) {
     const input = this.messageInput
     if (!input?.isConnected || this.self?.kind === 'viewer') {
-      this.showError('Join the chat before mentioning someone.')
+      this.showError(window.plamenuText("chat-join-the-chat-before-mentioning-someone"))
       return
     }
     const displayName = String(target.authorName || target.displayName || '').trim()
@@ -1549,7 +1552,7 @@ class ChatClient {
   startMessageEdit (message) {
     const entry = this.messages.get(String(message?.id))
     if (!entry || entry.system || message.authorKey !== this.self?.subjectKey) {
-      this.showError('You can only edit your own messages.')
+      this.showError(window.plamenuText("chat-you-can-only-edit-your-own-messages"))
       return
     }
     const targetWasOutsideViewport = !this.messageFullyVisible(entry.item)
@@ -1557,13 +1560,13 @@ class ChatClient {
 
     const input = element('textarea', {
       className: 'xxivchat__message-edit-input',
-      ariaLabel: 'Edit message',
+      ariaLabel: window.plamenuText("chat-edit-message"),
       maxLength: MAX_MESSAGE_LENGTH,
       rows: 2,
       value: entry.message.body
     })
-    const save = button('Save', 'Save edited message (Ctrl+Enter)', () => this.saveMessageEdit())
-    const cancel = button('Cancel', 'Cancel message editing', () => this.cancelMessageEdit())
+    const save = button(window.plamenuText("chat-save"), window.plamenuText("chat-save-edited-message-ctrl-enter"), () => this.saveMessageEdit())
+    const cancel = button(window.plamenuText("chat-cancel"), window.plamenuText("chat-cancel-message-editing"), () => this.cancelMessageEdit())
     const controls = element('div', { className: 'xxivchat__message-edit-actions' }, [save, cancel])
     const editor = element('div', { className: 'xxivchat__message-editor' }, [input, controls])
     entry.item.classList.add('xxivchat__message--editing')
@@ -1615,12 +1618,12 @@ class ChatClient {
     if (!editor) return
     const body = editor.input.value.trim()
     if (!body) {
-      this.showError('Message cannot be empty.')
+      this.showError(window.plamenuText("chat-message-cannot-be-empty"))
       editor.input.focus()
       return
     }
     if (!this.send({ type: 'edit_message', messageId: editor.entry.message.id, body })) {
-      this.showError('Chat is reconnecting. Try again shortly.')
+      this.showError(window.plamenuText("chat-chat-is-reconnecting-try-again-shortly"))
     }
   }
 
@@ -1708,15 +1711,15 @@ class ChatClient {
   renderUsersPanel () {
     this.usersPanel?.remove()
     const panel = element('div', { className: 'xxivchat__panel xxivchat__users-panel' })
-    const close = this.panelCloseButton('Close user list')
+    const close = this.panelCloseButton(window.plamenuText("chat-close-user-list"))
     panel.append(element('div', { className: 'xxivchat__panel-head' }, [
-      element('strong', { textContent: `In chat (${this.users.length})` }), close
+      element('strong', { textContent: window.plamenuText("chat-in-chat-count", { count: this.users.length }) }), close
     ]))
-    if (!this.users.length) panel.append(element('p', { className: 'xxivchat__quiet', textContent: 'Nobody has joined yet.' }))
+    if (!this.users.length) panel.append(element('p', { className: 'xxivchat__quiet', textContent: window.plamenuText("chat-nobody-has-joined-yet") }))
     const groups = [
-      ['Moderation', user => user.role === 'admin' || user.role === 'moderator'],
-      ['Signed in', user => user.role !== 'admin' && user.role !== 'moderator' && user.kind !== 'guest'],
-      ['Guests', user => user.role !== 'admin' && user.role !== 'moderator' && user.kind === 'guest']
+      [window.plamenuText("chat-moderation"), user => user.role === 'admin' || user.role === 'moderator'],
+      [window.plamenuText("chat-signed-in"), user => user.role !== 'admin' && user.role !== 'moderator' && user.kind !== 'guest'],
+      [window.plamenuText("chat-guests"), user => user.role !== 'admin' && user.role !== 'moderator' && user.kind === 'guest']
     ]
     for (const [label, belongs] of groups) {
       const users = this.users.filter(belongs)
@@ -1725,7 +1728,7 @@ class ChatClient {
       for (const user of users) {
         const row = element('div', { className: 'xxivchat__user-row' })
         row.append(this.avatar(user.avatarUrl, user.displayName))
-        const name = button('', `View ${user.displayName}'s profile`, () => this.renderProfilePanel(user))
+        const name = button('', window.plamenuText("chat-view-displayname-s-profile", { displayName: user.displayName }), () => this.renderProfilePanel(user))
         name.className = 'xxivchat__user-name'
         setDisplayName(name, user.displayName, user.nameEmojis)
         row.append(name)
@@ -1744,41 +1747,41 @@ class ChatClient {
     if (this.preferencesPanel?.isConnected) return this.closePanels()
     this.closePanels()
     const panel = element('div', { className: 'xxivchat__panel xxivchat__preferences' })
-    const close = this.panelCloseButton('Close display settings')
+    const close = this.panelCloseButton(window.plamenuText("chat-close-display-settings"))
     panel.append(element('div', { className: 'xxivchat__panel-head' }, [
-      element('strong', { textContent: 'Chat display' }), close
+      element('strong', { textContent: window.plamenuText("chat-chat-display") }), close
     ]))
     const fontSize = select(FONT_SIZES.map(size => [String(size), `${size} px`]), String(this.preferences.fontSize))
     const showTime = checkbox(this.preferences.showTime)
     const timeFormat = select([
-      ['12', '12-hour'],
-      ['24', '24-hour']
+      ['12', window.plamenuText("chat-12-hour")],
+      ['24', window.plamenuText("chat-24-hour")]
     ], this.preferences.timeFormat)
     const showSeconds = checkbox(this.preferences.showSeconds)
     const showSystemMessages = checkbox(this.preferences.showSystemMessages)
     const expandTallMessages = checkbox(this.preferences.expandTallMessages)
     const avatarMode = select([
-      ['compact', 'Compact'],
-      ['hidden', 'Hidden'],
-      ['large', 'Large'],
+      ['compact', window.plamenuText("chat-compact")],
+      ['hidden', window.plamenuText("chat-hidden")],
+      ['large', window.plamenuText("chat-large")],
       ['irc', 'IRC']
     ], this.preferences.avatarMode)
     const theme = select([
       ['plamenu', 'Plamenu'],
-      ['contrast-dark', 'Contrast dark'],
-      ['contrast-light', 'Contrast white']
+      ['contrast-dark', window.plamenuText("chat-contrast-dark")],
+      ['contrast-light', window.plamenuText("chat-contrast-white")]
     ], this.preferences.theme)
     const overlayBackground = percentageRange(
       this.preferences.overlayBackgroundTransparency,
       0,
       100,
-      'Overlay background transparency'
+      window.plamenuText("chat-overlay-background-transparency")
     )
     const overlayForeground = percentageRange(
       this.preferences.overlayForegroundTransparency,
       0,
       MAX_OVERLAY_FOREGROUND_TRANSPARENCY,
-      'Overlay foreground transparency'
+      window.plamenuText("chat-overlay-foreground-transparency")
     )
     const updateTimeControls = () => {
       timeFormat.disabled = !showTime.checked
@@ -1806,28 +1809,28 @@ class ChatClient {
     updateRangePreference(overlayBackground, 'overlayBackgroundTransparency')
     updateRangePreference(overlayForeground, 'overlayForegroundTransparency')
     panel.append(
-      setting('Theme', 'Chat colors.', theme),
-      setting('Overlay background', '0% is opaque; 100% is clear.', overlayBackground.control),
-      setting('Overlay foreground', `Text and controls; limited to ${MAX_OVERLAY_FOREGROUND_TRANSPARENCY}%.`, overlayForeground.control),
-      setting('Message text', 'Font size.', fontSize),
-      setting('Show time', 'Display message times.', showTime),
-      setting('Time format', '12-hour or 24-hour clock.', timeFormat),
-      setting('Show seconds', 'Include seconds in times.', showSeconds),
-      setting('System messages', 'Show joins, leaves, and moderation.', showSystemMessages),
-      setting('Tall messages', 'Always expand. Chatters can abuse this to occupy the chat.', expandTallMessages),
-      setting('Avatars', 'Compact, hidden, large, or IRC.', avatarMode)
+      setting(window.plamenuText("chat-theme"), window.plamenuText("chat-chat-colors"), theme),
+      setting(window.plamenuText("chat-overlay-background"), window.plamenuText("chat-0-is-opaque-100-is-clear"), overlayBackground.control),
+      setting(window.plamenuText("chat-overlay-foreground"), window.plamenuText("chat-text-and-controls-limited-to-limit", { limit: MAX_OVERLAY_FOREGROUND_TRANSPARENCY }), overlayForeground.control),
+      setting(window.plamenuText("chat-message-text"), window.plamenuText("chat-font-size"), fontSize),
+      setting(window.plamenuText("chat-show-time"), window.plamenuText("chat-display-message-times"), showTime),
+      setting(window.plamenuText("chat-time-format"), window.plamenuText("chat-12-hour-or-24-hour-clock"), timeFormat),
+      setting(window.plamenuText("chat-show-seconds"), window.plamenuText("chat-include-seconds-in-times"), showSeconds),
+      setting(window.plamenuText("chat-system-messages"), window.plamenuText("chat-show-joins-leaves-and-moderation"), showSystemMessages),
+      setting(window.plamenuText("chat-tall-messages"), window.plamenuText("chat-always-expand-chatters-can-abuse-this-to-occupy-the-chat"), expandTallMessages),
+      setting(window.plamenuText("chat-avatars"), window.plamenuText("chat-compact-hidden-large-or-irc"), avatarMode)
     )
     if (this.room.links?.chat && this.room.links?.overlay) {
       panel.append(
-        element('h4', { className: 'xxivchat__settings-subheading', textContent: 'Chat links' }),
+        element('h4', { className: 'xxivchat__settings-subheading', textContent: window.plamenuText("chat-chat-links") }),
         this.renderShareLink(
-          'Standalone chat',
-          'Open or embed the complete chat.',
+          window.plamenuText("chat-standalone-chat"),
+          window.plamenuText("chat-open-or-embed-the-complete-chat"),
           this.room.links.chat
         ),
         this.renderShareLink(
-          'Stream overlay',
-          'Read-only messages for OBS browser sources.',
+          window.plamenuText("chat-stream-overlay"),
+          window.plamenuText("chat-read-only-messages-for-obs-browser-sources"),
           this.room.links.overlay
         )
       )
@@ -1842,18 +1845,18 @@ class ChatClient {
       type: 'url',
       readOnly: true,
       value: url,
-      ariaLabel: `${label} URL`
+      ariaLabel: window.plamenuText("chat-label-url", { label: label })
     })
     input.addEventListener('focus', () => input.select())
-    const copy = button('Copy', `Copy ${label.toLocaleLowerCase()} URL`, async () => {
+    const copy = button(window.plamenuText("chat-copy"), window.plamenuText("chat-copy-label-url", { label: label.toLocaleLowerCase() }), async () => {
       try {
         await navigator.clipboard.writeText(url)
-        copy.textContent = 'Copied'
-        window.setTimeout(() => { if (copy.isConnected) copy.textContent = 'Copy' }, 1200)
+        copy.textContent = window.plamenuText("chat-copied")
+        window.setTimeout(() => { if (copy.isConnected) copy.textContent = window.plamenuText("chat-copy") }, 1200)
       } catch {
         input.focus()
         input.select()
-        this.showError('Could not copy automatically. The link is selected.')
+        this.showError(window.plamenuText("chat-could-not-copy-automatically-the-link-is-selected"))
       }
     })
     const open = element('a', {
@@ -1861,9 +1864,9 @@ class ChatClient {
       href: url,
       target: '_blank',
       rel: 'noopener noreferrer',
-      textContent: 'Open',
-      ariaLabel: `Open ${label.toLocaleLowerCase()}`,
-      title: `Open ${label.toLocaleLowerCase()}`
+      textContent: window.plamenuText("chat-open"),
+      ariaLabel: window.plamenuText("chat-open-label", { label: label.toLocaleLowerCase() }),
+      title: window.plamenuText("chat-open-label", { label: label.toLocaleLowerCase() })
     })
     return element('section', { className: 'xxivchat__share-setting' }, [
       element('span', { className: 'xxivchat__setting-copy' }, [
@@ -1942,9 +1945,9 @@ class ChatClient {
     this.closePanels()
     const profile = normalizeProfile(target)
     const panel = element('div', { className: 'xxivchat__panel xxivchat__profile' })
-    const close = this.panelCloseButton('Close profile')
+    const close = this.panelCloseButton(window.plamenuText("chat-close-profile"))
     panel.append(element('div', { className: 'xxivchat__panel-head' }, [
-      element('strong', { textContent: 'Profile' }), close
+      element('strong', { textContent: window.plamenuText("chat-profile") }), close
     ]))
 
     const summary = element('div', { className: 'xxivchat__profile-summary' })
@@ -1959,12 +1962,12 @@ class ChatClient {
     copy.append(this.roleIcon(profile.role))
     if (profile.kind === 'peertube' || profile.kind === 'fediverse') {
       const instance = profile.kind === 'peertube' ? { name: 'Plamenu', url: location.origin } : profile.instance
-      const instanceLabel = [instance?.name || 'Fediverse', instance?.version]
+      const instanceLabel = [instance?.name || window.plamenuText("chat-fediverse"), instance?.version]
         .filter(Boolean)
         .join(' ')
       copy.append(element('span', {
         className: 'xxivchat__profile-instance',
-        title: instance?.url ? `Server: ${instance.url}` : 'Fediverse server'
+        title: instance?.url ? window.plamenuText("chat-server-url", { url: instance.url }) : window.plamenuText("chat-fediverse-server")
       }, [
         this.instanceIcon(instance),
         element('span', { textContent: instanceLabel })
@@ -1984,7 +1987,7 @@ class ChatClient {
       panel.append(actorLink)
     }
     if (this.canModerate() && profile.subjectKey !== this.self.subjectKey) {
-      const moderation = button('Moderate', `Moderate ${profile.displayName}`, event => {
+      const moderation = button(window.plamenuText("chat-moderate"), window.plamenuText("chat-moderate-displayname", { displayName: profile.displayName }), event => {
         event.stopPropagation()
         this.openActionMenu(panel, moderation, profile, false, false)
       })
@@ -2007,38 +2010,38 @@ class ChatClient {
     this.closeActionMenu()
     this.moderationPanelRequested = true
     const panel = element('div', { className: 'xxivchat__panel xxivchat__moderation' })
-    const close = this.panelCloseButton('Close moderation panel')
+    const close = this.panelCloseButton(window.plamenuText("chat-close-moderation-panel"))
     panel.append(element('div', { className: 'xxivchat__panel-head' }, [
-      element('strong', { textContent: 'Channel moderation' }), close
+      element('strong', { textContent: window.plamenuText("chat-channel-moderation") }), close
     ]))
 
     if (this.self.role === 'admin') {
       const accessMode = select([
-        ['all', 'Everyone'],
-        ['no_guests', 'Accounts only'],
-        ['peertube_only', 'Plamenu only']
+        ['all', window.plamenuText("chat-everyone")],
+        ['no_guests', window.plamenuText("chat-accounts-only")],
+        ['peertube_only', window.plamenuText("chat-plamenu-only")]
       ], state.settings.accessMode || 'all')
       accessMode.addEventListener('change', () => this.send({
         type: 'moderate', action: 'access', accessMode: accessMode.value
       }))
       panel.append(setting(
-        'Who can join',
-        'Allowed accounts.',
+        window.plamenuText("chat-who-can-join"),
+        window.plamenuText("chat-allowed-accounts"),
         accessMode
       ))
 
       const linkMode = select([
-        ['accounts', 'Logged-in accounts'],
-        ['moderators', 'Moderators only'],
-        ['peertube', 'Plamenu accounts'],
-        ['everyone', 'Everyone']
+        ['accounts', window.plamenuText("chat-logged-in-accounts")],
+        ['moderators', window.plamenuText("chat-moderators-only")],
+        ['peertube', window.plamenuText("chat-plamenu-accounts")],
+        ['everyone', window.plamenuText("chat-everyone")]
       ], normalizeLinkMode(state.settings.linkMode))
       linkMode.addEventListener('change', () => this.send({
         type: 'moderate', action: 'links', linkMode: linkMode.value
       }))
       panel.append(setting(
-        'Clickable links',
-        'Whose URLs become links.',
+        window.plamenuText("chat-clickable-links"),
+        window.plamenuText("chat-whose-urls-become-links"),
         linkMode
       ))
 
@@ -2051,12 +2054,12 @@ class ChatClient {
         placeholder: '1, 10, 60, 1440'
       })
       panel.append(
-        setting('Slow mode', 'Seconds; 0 = off.', slowMode),
-        setting('Rate window', 'Seconds.', rateWindow),
-        setting('Guest limit', 'Messages per window.', guestLimit),
-        setting('Member limit', 'Messages per window.', memberLimit),
-        setting('Timeout presets', 'Minutes in menus.', timeoutPresets),
-        button('Save limits', 'Save channel limits', () => this.send({
+        setting(window.plamenuText("chat-slow-mode"), window.plamenuText("chat-seconds-0-off"), slowMode),
+        setting(window.plamenuText("chat-rate-window"), window.plamenuText("chat-seconds"), rateWindow),
+        setting(window.plamenuText("chat-guest-limit"), window.plamenuText("chat-messages-per-window"), guestLimit),
+        setting(window.plamenuText("chat-member-limit"), window.plamenuText("chat-messages-per-window"), memberLimit),
+        setting(window.plamenuText("chat-timeout-presets"), window.plamenuText("chat-minutes-in-menus"), timeoutPresets),
+        button(window.plamenuText("chat-save-limits"), window.plamenuText("chat-save-channel-limits"), () => this.send({
           type: 'moderate',
           action: 'settings',
           slowModeSeconds: Number(slowMode.value),
@@ -2068,22 +2071,22 @@ class ChatClient {
       )
     }
 
-    panel.append(element('h4', { textContent: 'Active bans and timeouts' }))
-    if (!state.bans.length) panel.append(element('p', { className: 'xxivchat__quiet', textContent: 'None' }))
+    panel.append(element('h4', { textContent: window.plamenuText("chat-active-bans-and-timeouts") }))
+    if (!state.bans.length) panel.append(element('p', { className: 'xxivchat__quiet', textContent: window.plamenuText("chat-none") }))
     for (const ban of state.bans) {
       panel.append(element('div', { className: 'xxivchat__moderation-row' }, [
-        element('span', { textContent: `${ban.displayName}${ban.expiresAt ? ` · until ${new Date(ban.expiresAt).toLocaleString()}` : ''}` }),
-        button('Remove', `Remove restriction for ${ban.displayName}`, () => this.send({
+        element('span', { textContent: `${ban.displayName}${ban.expiresAt ? " " + window.plamenuText("chat-until-date", { date: new Date(ban.expiresAt).toLocaleString(document.documentElement.lang) }) : ''}` }),
+        button(window.plamenuText("chat-remove"), window.plamenuText("chat-remove-restriction-for-displayname", { displayName: ban.displayName }), () => this.send({
           type: 'moderate', action: 'unban', subjectKey: ban.subjectKey, displayName: ban.displayName
         }))
       ]))
     }
 
-    panel.append(element('h4', { textContent: 'Assigned moderators' }))
-    if (!state.moderators.length) panel.append(element('p', { className: 'xxivchat__quiet', textContent: 'None' }))
+    panel.append(element('h4', { textContent: window.plamenuText("chat-assigned-moderators") }))
+    if (!state.moderators.length) panel.append(element('p', { className: 'xxivchat__quiet', textContent: window.plamenuText("chat-none") }))
     for (const moderator of state.moderators) {
       const row = [element('span', { textContent: moderator.displayName })]
-      if (this.self.role === 'admin') row.push(button('Remove', `Remove ${moderator.displayName}`, () => this.send({
+      if (this.self.role === 'admin') row.push(button(window.plamenuText("chat-remove"), window.plamenuText("chat-remove-displayname", { displayName: moderator.displayName }), () => this.send({
         type: 'moderate', action: 'demote', subjectKey: moderator.subjectKey, displayName: moderator.displayName
       })))
       panel.append(element('div', { className: 'xxivchat__moderation-row' }, row))
@@ -2094,7 +2097,7 @@ class ChatClient {
 
   applySettings (settings) {
     const seconds = Number(settings?.slowModeSeconds || 0)
-    this.status.title = seconds ? `Slow mode: ${seconds} seconds` : ''
+    this.status.title = seconds ? window.plamenuText("chat-slow-mode-seconds-seconds", { seconds: seconds }) : ''
     for (const entry of this.messages.values()) {
       if (!entry.system && entry.body) this.renderMessageBody(entry.body, entry.message)
     }
@@ -2115,8 +2118,8 @@ class ChatClient {
         rel: 'noopener noreferrer nofollow ugc',
         referrerPolicy: 'no-referrer',
         textContent: part.text,
-        ariaLabel: `Open ${part.text} in a new tab`,
-        title: `Open ${part.text} in a new tab`
+        ariaLabel: window.plamenuText("chat-open-text-in-a-new-tab", { text: part.text }),
+        title: window.plamenuText("chat-open-text-in-a-new-tab", { text: part.text })
       }))
     }
   }
@@ -2166,7 +2169,7 @@ class ChatClient {
     clearTimeout(this.resumeProbeTimer)
     this.socket = null
     this.connectionReady = false
-    this.status.textContent = 'Disconnected'
+    this.status.textContent = window.plamenuText("chat-disconnected")
     if (event.code === 4001) {
       this.viewerOnly = true
       this.reconnectFailures = 0
@@ -2202,7 +2205,7 @@ class ChatClient {
     this.reconnectTimer = null
     this.connectionHealthTimer = null
     this.resumeProbeTimer = null
-    this.status.textContent = 'Offline'
+    this.status.textContent = window.plamenuText("chat-offline")
   }
 
   queueConnectionRecovery (force = false) {
@@ -2278,24 +2281,24 @@ class ChatClient {
         this.pendingNotice = error.message
         this.viewerOnly = true
         this.reconnectFailures = 0
-        this.status.textContent = 'Reconnecting…'
+        this.status.textContent = window.plamenuText("chat-reconnecting")
         this.scheduleReconnect({ immediate: true })
         return
       }
-      this.status.textContent = 'Unavailable'
+      this.status.textContent = window.plamenuText("chat-unavailable")
       if (!this.overlay) this.showError(error.message)
       return
     }
 
     this.reconnectFailures += 1
     if (navigator.onLine === false) {
-      this.status.textContent = 'Offline'
+      this.status.textContent = window.plamenuText("chat-offline")
       return
     }
-    this.status.textContent = 'Reconnecting…'
+    this.status.textContent = window.plamenuText("chat-reconnecting")
     if (!this.reconnectNoticeShown && !this.overlay) {
       this.reconnectNoticeShown = true
-      this.showError('Connection lost. Retrying automatically…')
+      this.showError(window.plamenuText("chat-connection-lost-retrying-automatically"))
     }
     this.scheduleReconnect()
   }
@@ -2329,7 +2332,7 @@ class ChatClient {
     if (response.status === 204) return null
     const data = await response.json().catch(() => ({}))
     if (!response.ok) {
-      const error = new Error(data.error || `Request failed with ${response.status}.`)
+      const error = new Error(data.error || window.plamenuText("chat-request-failed-with-status", { status: response.status }))
       error.status = response.status
       error.retryable = isRetryableHttpFailure(response.status, data)
       throw error
@@ -2358,7 +2361,7 @@ class ChatClient {
   }
 
   instanceIcon (instance) {
-    const label = instance?.name ? `${instance.name} server` : 'Fediverse server'
+    const label = instance?.name ? window.plamenuText("chat-name-server", { name: instance.name }) : window.plamenuText("chat-fediverse-server")
     const software = String(instance?.name || '').toLowerCase()
     const fallback = ['peertube', 'plamenu'].includes(software) ? software : 'fediverse'
     if (!instance?.iconUrl) return this.icon(fallback, label)
@@ -2379,9 +2382,9 @@ class ChatClient {
     const initials = avatarInitials(name)
     const avatar = element('span', {
       className: 'xxivchat__avatar',
-      title: `${name} avatar`,
+      title: window.plamenuText("chat-name-avatar", { name: name }),
       role: 'img',
-      ariaLabel: `${name} avatar`,
+      ariaLabel: window.plamenuText("chat-name-avatar", { name: name }),
       textContent: initials
     })
     avatar.style.setProperty('--xxiv-avatar-hue', String(avatarHue(name)))
@@ -2392,7 +2395,7 @@ class ChatClient {
         src: url,
         alt: '',
         ariaHidden: 'true',
-        title: `${name} avatar`,
+        title: window.plamenuText("chat-name-avatar", { name: name }),
         loading: 'lazy'
       })
       image.addEventListener('error', () => {
@@ -2412,7 +2415,7 @@ class ChatClient {
   }
 
   roleIcon (role) {
-    const roleName = role === 'admin' ? 'Channel owner' : role === 'moderator' ? 'Moderator' : ''
+    const roleName = role === 'admin' ? window.plamenuText("chat-channel-owner") : role === 'moderator' ? window.plamenuText("chat-moderator") : ''
     const mark = element('span', {
       className: `xxivchat__role-mark xxivchat__role-mark--${role}`,
       title: roleName,
@@ -2458,7 +2461,7 @@ class ChatClient {
 
 async function mountStandalone ({ root, videoUuid, mode, baseRoute, staticBase }) {
   if (!root || !videoUuid || !baseRoute || !staticBase) {
-    throw new Error('Invalid standalone chat configuration.')
+    throw new Error(window.plamenuText("chat-invalid-standalone-chat-configuration"))
   }
 
   const normalizedBaseRoute = baseRoute.replace(/\/$/, '')
@@ -2473,14 +2476,14 @@ async function mountStandalone ({ root, videoUuid, mode, baseRoute, staticBase }
     credentials: 'same-origin'
   })
   const room = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(room.error || `Could not load chat (${response.status}).`)
-  if (!room.enabled) throw new Error('Chat is disabled for this video.')
+  if (!response.ok) throw new Error(room.error || window.plamenuText("chat-could-not-load-chat-status", { status: response.status }))
+  if (!room.enabled) throw new Error(window.plamenuText("chat-chat-is-disabled-for-this-video"))
 
   const container = element('section', {
     id: CONTAINER_ID,
     className: 'xxivchat xxivchat--standalone'
   })
-  container.setAttribute('aria-label', mode === 'overlay' ? 'Video chat overlay' : 'Video chat')
+  container.setAttribute('aria-label', mode === 'overlay' ? window.plamenuText("chat-video-chat-overlay") : window.plamenuText("chat-video-chat"))
   root.append(container)
 
   const client = new ChatClient({
@@ -2622,9 +2625,9 @@ function setting (label, description, input) {
 }
 
 function durationLabel (minutes) {
-  if (minutes % 1440 === 0) return `${minutes / 1440}d`
-  if (minutes % 60 === 0) return `${minutes / 60}h`
-  return `${minutes}m`
+  if (minutes % 1440 === 0) return window.plamenuText("chat-count-d", { count: minutes / 1440 })
+  if (minutes % 60 === 0) return window.plamenuText("chat-count-h", { count: minutes / 60 })
+  return window.plamenuText("chat-minutes-m", { minutes: minutes })
 }
 
 function ircRolePrefix (role) {
@@ -2689,18 +2692,18 @@ function trimUrlCandidate (candidate) {
 
 function iconAlt (name) {
   return ({
-    camera: 'Channel owner',
-    chat: 'Chat',
-    chevron: 'Toggle chat',
-    fediverse: 'Fediverse',
-    logout: 'Leave chat identity',
-    overlay: 'Overlay chat',
+    camera: window.plamenuText("chat-channel-owner"),
+    chat: window.plamenuText("chat-chat"),
+    chevron: window.plamenuText("chat-toggle-chat"),
+    fediverse: window.plamenuText("chat-fediverse"),
+    logout: window.plamenuText("chat-leave-chat-identity"),
+    overlay: window.plamenuText("chat-overlay-chat"),
     peertube: 'PeerTube',
     plamenu: 'Plamenu',
-    settings: 'Settings',
-    shield: 'Moderator',
-    smile: 'Emoji',
-    users: 'Users in chat'
+    settings: window.plamenuText("chat-settings"),
+    shield: window.plamenuText("chat-moderator"),
+    smile: window.plamenuText("chat-emoji"),
+    users: window.plamenuText("chat-users-in-chat")
   })[name] || name
 }
 
@@ -2935,7 +2938,7 @@ function savePreferences (preferences) {
 function normalizeProfile (target) {
   return {
     subjectKey: target.subjectKey || target.authorKey,
-    displayName: target.displayName || target.authorName || 'User',
+    displayName: target.displayName || target.authorName || window.plamenuText("chat-user"),
     kind: target.kind || target.authorKind || 'guest',
     role: target.role || target.authorRole || 'member',
     actorUrl: target.actorUrl || null,
@@ -2946,8 +2949,8 @@ function normalizeProfile (target) {
 }
 
 function profileHandle (profile) {
-  if (profile.kind === 'guest') return 'Guest'
-  if (!profile.actorUrl) return profile.kind === 'fediverse' ? 'Fediverse account' : 'Plamenu account'
+  if (profile.kind === 'guest') return window.plamenuText("chat-guest")
+  if (!profile.actorUrl) return profile.kind === 'fediverse' ? window.plamenuText("chat-fediverse-account") : window.plamenuText("chat-plamenu-account")
   try {
     const url = new URL(profile.actorUrl)
     const mastodonName = url.pathname.match(/^\/@([^/]+)/)?.[1]
@@ -2956,7 +2959,7 @@ function profileHandle (profile) {
     if (username) return `@${username}@${url.host}`
     return url.host
   } catch {
-    return profile.kind === 'fediverse' ? 'Fediverse account' : 'Plamenu account'
+    return profile.kind === 'fediverse' ? window.plamenuText("chat-fediverse-account") : window.plamenuText("chat-plamenu-account")
   }
 }
 

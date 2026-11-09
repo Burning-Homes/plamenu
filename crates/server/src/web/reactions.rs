@@ -80,8 +80,16 @@ fn custom_choice(choice: &CustomChoice) -> Markup {
     }
 }
 
+static RU_CATALOG: LazyLock<EmojiCatalog> = LazyLock::new(|| {
+    serde_json::from_str(assets::EMOJI_CATALOG_RU).expect("bundled Russian emoji catalog is valid")
+});
 fn catalog_form(base: &str, user: &WebUser, return_to: &str, custom: &[CustomChoice]) -> Markup {
     let locale = user.locale;
+    let catalog = if locale.tag() == "ru" {
+        &*RU_CATALOG
+    } else {
+        &*CATALOG
+    };
     let mut custom_groups: BTreeMap<&str, Vec<&CustomChoice>> = BTreeMap::new();
     for choice in custom {
         custom_groups
@@ -101,7 +109,7 @@ fn catalog_form(base: &str, user: &WebUser, return_to: &str, custom: &[CustomCho
                 section.reaction-catalog__custom {
                     h2 { (locale.text("reaction-picker-custom")) }
                     @if let Some(choices) = &personal {
-                        h3 { "Your emoji" }
+                        h3 { (user.locale.text("ui-reactions-your-emoji")) }
                         div.reaction-catalog__grid {
                             @for choice in choices { (custom_choice(choice)) }
                         }
@@ -124,9 +132,9 @@ fn catalog_form(base: &str, user: &WebUser, return_to: &str, custom: &[CustomCho
             section.reaction-catalog__unicode {
                 h2 {
                     (locale.text("reaction-picker-unicode"))
-                    span.muted { " · " (CATALOG.version) }
+                    span.muted { " · " (catalog.version) }
                 }
-                @for (index, group) in CATALOG.groups.iter().enumerate() {
+                @for (index, group) in catalog.groups.iter().enumerate() {
                     @let count: usize = group.subgroups.iter().map(|s| s.emoji.len()).sum();
                     details.reaction-catalog__category open[index == 0] {
                         summary {

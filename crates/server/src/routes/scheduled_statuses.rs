@@ -126,7 +126,9 @@ pub async fn update(
         .map(parse_scheduled_at)
         .transpose()?
         .ok_or_else(|| {
-            ApiError::Unprocessable("Validation failed: Scheduled at can't be blank".into())
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("scheduled-validation-blank"),
+            )
         })?;
     validate_future(scheduled_at)?;
     let row =
@@ -154,8 +156,11 @@ pub async fn destroy(
 
 /// Parses an RFC 3339 `scheduled_at`, rejecting malformed values like Mastodon.
 pub fn parse_scheduled_at(value: &str) -> Result<OffsetDateTime, ApiError> {
-    OffsetDateTime::parse(value, &Rfc3339)
-        .map_err(|_| ApiError::Unprocessable("Validation failed: Scheduled at is invalid".into()))
+    OffsetDateTime::parse(value, &Rfc3339).map_err(|_| {
+        ApiError::Unprocessable(
+            crate::web::i18n::Locale::current().plain("scheduled-validation-invalid"),
+        )
+    })
 }
 
 /// Mastodon's `validate_future_date`: the time must be more than
@@ -163,7 +168,7 @@ pub fn parse_scheduled_at(value: &str) -> Result<OffsetDateTime, ApiError> {
 pub fn validate_future(scheduled_at: OffsetDateTime) -> Result<(), ApiError> {
     if scheduled_at <= OffsetDateTime::now_utc() + MINIMUM_OFFSET {
         return Err(ApiError::Unprocessable(
-            "Validation failed: Scheduled at must be in the future".into(),
+            crate::web::i18n::Locale::current().plain("scheduled-validation-future"),
         ));
     }
     Ok(())

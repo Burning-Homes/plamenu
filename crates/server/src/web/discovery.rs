@@ -70,7 +70,9 @@ impl PageQuery {
                     after,
                 }))
             }
-            _ => Err(ApiError::BadRequest("Invalid discovery cursor".into())),
+            _ => Err(ApiError::BadRequest(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-discovery-cursor"),
+            )),
         }
     }
 }
@@ -476,7 +478,9 @@ impl PageQuery {
                 .as_ref()
                 .is_some_and(|s| s.len() > 100 || s.contains('\0'))
         {
-            return Err(ApiError::BadRequest("Invalid discovery filters".into()));
+            return Err(ApiError::BadRequest(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-discovery-filters"),
+            ));
         }
         Ok(db::DiscoveryOptions {
             kind,
@@ -525,7 +529,7 @@ fn discovery_controls(user: &WebUser, q: &PageQuery, base: &str, kind: &str) -> 
             }
             div.discovery-filter-language {
                 span {(l.text("discovery-language"))}
-                (view::language_combo_optional("language", &l.text("discovery-language"),
+                (view::language_combo_optional(l, "language", &l.text("discovery-language"),
                     &crate::languages::enabled(None), q.language.as_deref().filter(|s| !s.is_empty()),
                     &l.text("discovery-language-all")))
             }

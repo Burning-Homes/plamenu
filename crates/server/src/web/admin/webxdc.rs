@@ -34,36 +34,36 @@ pub async fn index(
         .await
         .map_err(api_err)?;
     let body = html! {
-        (super::flash_banner(query.flash.as_deref(), "The session action could not be completed."))
-        p.admin__lead { (size(usage.total_bytes())) " of " (limits.total_mb) " MiB used · " (usage.sessions) " sessions · " (usage.packages) " apps" }
-        p { "Apps: " (size(usage.package_bytes)) " · Session data: " (size(usage.data_bytes)) }
-        p { a.pill-button href="/admin/webxdc/apps" { "Manage app library" } }
+        (super::flash_banner(admin.user.locale, query.flash.as_deref(), &admin.user.locale.text("staff-the-session-action-could-not-be-completed")))
+        p.admin__lead { (size(usage.total_bytes())) " " (admin.user.locale.text("staff-of")) " " (limits.total_mb) " " (admin.user.locale.text("staff-mib-used")) " " (usage.sessions) " " (admin.user.locale.text("staff-sessions")) " " (usage.packages) " " (admin.user.locale.text("staff-apps")) }
+        p { (admin.user.locale.text("staff-apps-label")) " " (size(usage.package_bytes)) " " (admin.user.locale.text("staff-session-data")) " " (size(usage.data_bytes)) }
+        p { a.pill-button href="/admin/webxdc/apps" { (admin.user.locale.text("staff-manage-app-library")) } }
         @if admin.role.can(permission::MANAGE_SETTINGS) {
-            p { a href="/admin/settings?open=webxdc" { "Configure Webxdc quotas and upload limits →" } }
+            p { a href="/admin/settings?open=webxdc" { (admin.user.locale.text("staff-configure-webxdc-quotas-and-upload-limits")) } }
         }
-        details { summary { "How storage is counted" }
-            p { "Each identical app is stored once, including its ZIP and expanded files. Durable updates belong to individual sessions. Totals measure retained payload bytes; database overhead and storage in users’ browsers are excluded. Ended sessions keep their data until deleted." }
+        details { summary { (admin.user.locale.text("staff-how-storage-is-counted")) }
+            p { (admin.user.locale.text("staff-each-identical-app-is-stored-once-including-its-zip-and")) }
         }
         form.admin-filter method="get" action="/admin/webxdc" {
-            label { "Session or creator" input name="search" value=(&query.search); }
-            label { "Show" select name="kind" {
-                @for (value,label) in [("","All sessions"),("local","Hosted here"),("remote","Remote caches"),("ended","Ended")] {
+            label { (admin.user.locale.text("staff-session-or-creator")) input name="search" value=(&query.search); }
+            label { (admin.user.locale.text("staff-show")) select name="kind" {
+                @for (value,label) in [("",&admin.user.locale.text("staff-sessions-filter-all")),("local",&admin.user.locale.text("staff-hosted-here")),("remote",&admin.user.locale.text("staff-remote-caches")),("ended",&admin.user.locale.text("staff-ended"))] {
                     option value=(value) selected[query.kind == value] { (label) }
                 }
             } }
-            button type="submit" { "Search" }
+            button type="submit" { (admin.user.locale.text("staff-search")) }
         }
         (crate::web::view::data_table(&html! {
-            thead { tr { th { "Session" } th { "Status" } th { "App storage" } th { "Session data" } } }
+            thead { tr { th { (admin.user.locale.text("staff-session")) } th { (admin.user.locale.text("staff-status")) } th { (admin.user.locale.text("staff-app-storage")) } th { (admin.user.locale.text("staff-session-data-label")) } } }
             tbody {
-                @if rows.is_empty() { tr { td colspan="4" { "No sessions match." } } }
+                @if rows.is_empty() { tr { td colspan="4" { (admin.user.locale.text("staff-no-sessions-match")) } } }
                 @for row in &rows {
                     tr {
                         td { a href=(format!("/admin/webxdc/{}",row.id)) { (&row.name) }
                             span.admin-table__sub title=(&row.creator_uri) { (&row.creator_label) } }
-                        td { @if row.local { "Hosted here" } @else { "Remote cache" }
-                            span.admin-table__sub { @if row.ended_at.is_some() { "Ended" } @else { "Active" } } }
-                        td { (size(row.package_bytes)) span.admin-table__sub { @if row.package_sessions == 1 { "One session" } @else { "Shared by " (row.package_sessions) " sessions" } } }
+                        td { @if row.local { (admin.user.locale.text("staff-hosted-here")) } @else { (admin.user.locale.text("staff-remote-cache")) }
+                            span.admin-table__sub { @if row.ended_at.is_some() { (admin.user.locale.text("ui-webxdc-ended")) } @else { (admin.user.locale.text("staff-active")) } } }
+                        td { (size(row.package_bytes)) span.admin-table__sub { @if row.package_sessions == 1 { (admin.user.locale.text("staff-one-session")) } @else { (admin.user.locale.text("staff-shared-by")) " "  (row.package_sessions)  " " (admin.user.locale.text("staff-sessions-total")) } } }
                         td { (size(row.data_bytes)) }
                     }
                 }
@@ -72,34 +72,40 @@ pub async fn index(
         @if rows.len() == 40 {
             @if let Some(last) = rows.last() {
                 p.admin-pager { a href=(format!("/admin/webxdc?max_id={}&search={}&kind={}", last.id,
-                    url::form_urlencoded::byte_serialize(query.search.as_bytes()).collect::<String>(), url::form_urlencoded::byte_serialize(query.kind.as_bytes()).collect::<String>())) { "Older →" } }
+                    url::form_urlencoded::byte_serialize(query.search.as_bytes()).collect::<String>(), url::form_urlencoded::byte_serialize(query.kind.as_bytes()).collect::<String>())) { (admin.user.locale.text("staff-older")) } }
             }
         }
     };
-    Ok(admin_shell(&admin, "/admin/webxdc", "Webxdc sessions", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/webxdc",
+        &admin.user.locale.text("staff-webxdc-sessions"),
+        &body,
+    )
+    .into_response())
 }
 
-fn visibility_label(visibility: &str) -> &str {
-    match visibility {
-        "public" => "Public",
-        "instance" => "Instance only",
-        "hidden" => "Hidden",
-        _ => visibility,
-    }
+fn visibility_label(locale: crate::web::i18n::Locale, visibility: &str) -> String {
+    locale.text(match visibility {
+        "public" => "staff-public",
+        "instance" => "staff-instance-only",
+        "hidden" => "staff-hidden",
+        _ => return visibility.to_owned(),
+    })
 }
 
-fn source_label(source_kind: &str) -> &str {
-    match source_kind {
-        "external" => "External catalog",
-        "upload" => "Direct upload",
-        "promotion" => "Member promotion",
-        _ => source_kind,
-    }
+fn source_label(locale: crate::web::i18n::Locale, source_kind: &str) -> String {
+    locale.text(match source_kind {
+        "external" => "staff-webxdc-external",
+        "upload" => "staff-webxdc-uploaded",
+        "promotion" => "staff-webxdc-promoted",
+        _ => return source_kind.to_owned(),
+    })
 }
 
-fn owner_label(app: &webxdc::LibraryApp) -> String {
+fn owner_label(locale: crate::web::i18n::Locale, app: &webxdc::LibraryApp) -> String {
     let Some(username) = app.owner_username.as_deref() else {
-        return "Unknown member".into();
+        return locale.text("staff-webxdc-unknown-member");
     };
     let handle = match app.owner_domain.as_deref() {
         Some(domain) => format!("@{username}@{domain}"),
@@ -115,7 +121,7 @@ fn owner_label(app: &webxdc::LibraryApp) -> String {
     }
 }
 
-fn app_filter_text(app: &webxdc::LibraryApp) -> String {
+fn app_filter_text(locale: crate::web::i18n::Locale, app: &webxdc::LibraryApp) -> String {
     format!(
         "{} {} {} {} {} {} {}",
         app.name,
@@ -123,8 +129,8 @@ fn app_filter_text(app: &webxdc::LibraryApp) -> String {
         app.version,
         app.category.as_deref().unwrap_or_default(),
         app.visibility,
-        source_label(&app.source_kind),
-        owner_label(app),
+        source_label(locale, &app.source_kind),
+        owner_label(locale, app),
     )
 }
 
@@ -159,11 +165,16 @@ fn admin_app_icon(app: &webxdc::LibraryApp) -> Markup {
     }
 }
 
-fn library_search(placeholder: &str, filter_label: &str, states: &[(&str, &str)]) -> Markup {
+fn library_search(
+    locale: crate::web::i18n::Locale,
+    placeholder: &str,
+    filter_label: &str,
+    states: &[(&str, &str)],
+) -> Markup {
     html! {
         div.admin-filter.webxdc-admin-filter hidden data-library-controls {
             label.admin-filter__search {
-                span { "Search" }
+                span { (locale.text("staff-search")) }
                 span.webxdc-admin-search {
                     (crate::web::view::icon("search"))
                     input type="search" placeholder=(placeholder) autocomplete="off" data-library-search;
@@ -183,60 +194,61 @@ fn library_search(placeholder: &str, filter_label: &str, states: &[(&str, &str)]
 }
 
 fn instance_library_section(
+    locale: crate::web::i18n::Locale,
     apps: &[webxdc::LibraryApp],
     csrf: &str,
     limits: webxdc::Limits,
 ) -> Markup {
     html! {
         details.admin-form.webxdc-admin-add {
-            summary { (crate::web::view::icon("upload")) " Add an instance app" }
+            summary { (crate::web::view::icon("upload")) " " (locale.text("staff-add-an-instance-app")) }
             div.webxdc-admin-add__body {
-                p { "Every package is validated locally. New sessions pin the selected version; adding an update never changes a running session." }
+                p { (locale.text("staff-every-package-is-validated-locally-new-sessions-pin-the-selected")) }
                 form method="post" action="/web/admin/webxdc/apps" enctype="multipart/form-data" {
                     input type="hidden" name="csrf" value=(csrf);
                     div.admin-form__grid {
-                        label { "Package" input required type="file" name="bundle" accept=".xdc,application/webxdc+zip,application/x-webxdc,application/zip"; }
-                        label { "Category" input name="category" maxlength="80"; }
-                        label { "Initial visibility" select name="visibility" {
-                            option value="hidden" { "Hidden for review" }
-                            option value="instance" { "Available on this instance" }
-                            option value="public" { "Public catalog" }
+                        label { (locale.text("staff-package")) input required type="file" name="bundle" accept=".xdc,application/webxdc+zip,application/x-webxdc,application/zip"; }
+                        label { (locale.text("staff-category")) input name="category" maxlength="80"; }
+                        label { (locale.text("staff-initial-visibility")) select name="visibility" {
+                            option value="hidden" { (locale.text("staff-hidden-for-review")) }
+                            option value="instance" { (locale.text("staff-available-on-this-instance")) }
+                            option value="public" { (locale.text("staff-public-catalog")) }
                         } }
                     }
-                    label { "Description" textarea name="summary" maxlength="2000" rows="3" {} }
-                    p.settings-field__hint { "Maximum package size: " (limits.bundle_mb) " MiB." }
-                    button type="submit" { "Validate and add" }
+                    label { (locale.text("staff-description")) textarea name="summary" maxlength="2000" rows="3" {} }
+                    p.settings-field__hint { (locale.text("staff-maximum-package-size")) " " (limits.bundle_mb) " " (locale.text("staff-mib")) }
+                    button type="submit" { (locale.text("staff-validate-and-add")) }
                 }
             }
         }
         section.admin-list.webxdc-admin-section id="instance-library" data-library-filter {
             div.webxdc-admin-section__head {
-                div { h3 { "Instance library" } p { "Apps controlled by this instance." } }
+                div { h3 { (locale.text("staff-instance-library")) } p { (locale.text("staff-apps-controlled-by-this-instance")) } }
                 span.webxdc-admin-count { (apps.len()) }
             }
-            (library_search("Search instance apps", "Visibility", &[("", "All visibility"), ("hidden", "Hidden"), ("instance", "Instance only"), ("public", "Public")]))
-            @if apps.is_empty() { p.empty { "No instance apps." } }
-            p.empty.webxdc-admin-filter-empty hidden { "No instance apps match." }
+            (library_search(locale, &locale.text("staff-search-instance-apps"), &locale.text("staff-visibility"), &[("", &locale.text("staff-all-visibility")), ("hidden", &locale.text("staff-hidden")), ("instance", &locale.text("staff-instance-only")), ("public", &locale.text("staff-public"))]))
+            @if apps.is_empty() { p.empty { (locale.text("staff-no-instance-apps")) } }
+            p.empty.webxdc-admin-filter-empty hidden { (locale.text("staff-no-instance-apps-match")) }
             div.webxdc-admin-records {
             @for app in apps {
                 article.admin-record.webxdc-admin-record data-library-record data-library-state=(&app.visibility)
-                    data-library-text=(app_filter_text(app)) {
+                    data-library-text=(app_filter_text(locale, app)) {
                     (admin_app_icon(app))
                     div.webxdc-admin-record__body {
                         div.admin-record__head {
                             h4 { (&app.name) }
-                            span.webxdc-badge data-visibility=(&app.visibility) { (visibility_label(&app.visibility)) }
+                            span.webxdc-badge data-visibility=(&app.visibility) { (visibility_label(locale, &app.visibility)) }
                         }
                         @if !app.summary.is_empty() { p.webxdc-admin-record__summary title=(&app.summary) { (&app.summary) } }
                         p.webxdc-admin-record__meta {
-                            @if !app.version.is_empty() { "Version " (&app.version) " · " }
+                            @if !app.version.is_empty() { (locale.text("staff-app-version")) " " (&app.version) " · " }
                             (size(app.package_bytes))
                             @if let Some(category) = &app.category { " · " (category) }
-                            " · " (source_label(&app.source_kind))
+                            " · " (source_label(locale, &app.source_kind))
                         }
-                        @if app.update_available { p.webxdc-admin-notice { "New personal version available for review" } }
+                        @if app.update_available { p.webxdc-admin-notice { (locale.text("staff-new-personal-version-available-for-review")) } }
                         div.webxdc-admin-record__actions {
-                            @for (value,label) in [("hidden","Hide"),("instance","Instance only"),("public","Publish publicly")] {
+                            @for (value,label) in [("hidden",&locale.text("staff-hide")),("instance",&locale.text("staff-instance-only")),("public",&locale.text("staff-publish-publicly"))] {
                                 @if app.visibility != value {
                                     form method="post" action={ "/web/admin/webxdc/apps/" (app.id) "/op" } {
                                         input type="hidden" name="csrf" value=(csrf);
@@ -247,21 +259,21 @@ fn instance_library_section(
                             }
                         }
                         details.webxdc-admin-manage {
-                            summary { "Manage package" }
+                            summary { (locale.text("staff-manage-package")) }
                             dl.webxdc-admin-facts {
-                                div { dt { "File" } dd { (&app.filename) } }
-                                div { dt { "Digest" } dd { code { (&app.digest_multibase) } } }
-                                @if let Some(source) = &app.source_code_url { div { dt { "Source" } dd { a href=(source) rel="noopener noreferrer" { "Source code ↗" } } } }
+                                div { dt { (locale.text("staff-file")) } dd { (&app.filename) } }
+                                div { dt { (locale.text("staff-digest")) } dd { code { (&app.digest_multibase) } } }
+                                @if let Some(source) = &app.source_code_url { div { dt { (locale.text("staff-source")) } dd { a href=(source) rel="noopener noreferrer" { (locale.text("staff-source-code")) } } } }
                             }
                             form method="post" action={ "/web/admin/webxdc/apps/" (app.id) "/version" } enctype="multipart/form-data" {
                                 input type="hidden" name="csrf" value=(csrf);
-                                label { "New .xdc version" input required type="file" name="bundle" accept=".xdc,application/webxdc+zip,application/x-webxdc,application/zip"; }
-                                button type="submit" { "Add version" }
+                                label { (locale.text("staff-new-xdc-version")) input required type="file" name="bundle" accept=".xdc,application/webxdc+zip,application/x-webxdc,application/zip"; }
+                                button type="submit" { (locale.text("staff-add-version")) }
                             }
                             form method="post" action={ "/web/admin/webxdc/apps/" (app.id) "/op" } {
                                 input type="hidden" name="csrf" value=(csrf);
                                 input type="hidden" name="op" value="delete";
-                                button.admin-danger type="submit" { "Remove app" }
+                                button.admin-danger type="submit" { (locale.text("staff-remove-app")) }
                             }
                         }
                     }
@@ -272,50 +284,54 @@ fn instance_library_section(
     }
 }
 
-fn personal_promotions_section(apps: &[webxdc::LibraryApp], csrf: &str) -> Markup {
+fn personal_promotions_section(
+    locale: crate::web::i18n::Locale,
+    apps: &[webxdc::LibraryApp],
+    csrf: &str,
+) -> Markup {
     html! {
         section.admin-list.webxdc-admin-section id="personal-apps" data-library-filter {
             div.webxdc-admin-section__head {
-                div { h3 { "Personal apps" } p { "Review member apps for optional instance promotion." } }
+                div { h3 { (locale.text("staff-personal-apps")) } p { (locale.text("staff-review-member-apps-for-optional-instance-promotion")) } }
                 span.webxdc-admin-count { (apps.len()) }
             }
-            (library_search("Search personal apps or owners", "Status", &[("", "All status"), ("available", "Available"), ("promoted", "Promoted"), ("update", "Update available")]))
-            @if apps.is_empty() { p.empty { "No personal apps." } }
-            p.empty.webxdc-admin-filter-empty hidden { "No personal apps match." }
+            (library_search(locale, &locale.text("staff-search-personal-apps-or-owners"), &locale.text("staff-status"), &[("", &locale.text("staff-all-status")), ("available", &locale.text("staff-available")), ("promoted", &locale.text("staff-promoted")), ("update", &locale.text("staff-app-update-available"))]))
+            @if apps.is_empty() { p.empty { (locale.text("staff-no-personal-apps")) } }
+            p.empty.webxdc-admin-filter-empty hidden { (locale.text("staff-no-personal-apps-match")) }
             div.webxdc-admin-records {
             @for app in apps {
                 @let state = if app.update_available { "update" } else if app.promoted_instance_app_id.is_some() { "promoted" } else { "available" };
                 article.admin-record.webxdc-admin-record data-library-record data-library-state=(state)
-                    data-library-text=(app_filter_text(app)) {
+                    data-library-text=(app_filter_text(locale, app)) {
                     (admin_app_icon(app))
                     div.webxdc-admin-record__body {
                         div.admin-record__head {
                             h4 { (&app.name) }
-                            @if app.update_available { span.webxdc-badge { "Update available" } }
-                            @else if app.promoted_instance_app_id.is_some() { span.webxdc-badge { "Promoted" } }
-                            @else { span.webxdc-badge.webxdc-badge--ended { "Personal" } }
+                            @if app.update_available { span.webxdc-badge { (locale.text("staff-app-update-available")) } }
+                            @else if app.promoted_instance_app_id.is_some() { span.webxdc-badge { (locale.text("staff-promoted")) } }
+                            @else { span.webxdc-badge.webxdc-badge--ended { (locale.text("staff-personal")) } }
                         }
                         @if !app.summary.is_empty() { p.webxdc-admin-record__summary title=(&app.summary) { (&app.summary) } }
                         p.webxdc-admin-record__meta {
                             @if let Some(owner_id) = app.owner_account_id {
-                                a href={ "/admin/accounts/" (owner_id) } { (owner_label(app)) }
+                                a href={ "/admin/accounts/" (owner_id) } { (owner_label(locale, app)) }
                                 " · "
                             }
-                            @if !app.version.is_empty() { "Version " (&app.version) " · " }
+                            @if !app.version.is_empty() { (locale.text("staff-app-version")) " " (&app.version) " · " }
                             (size(app.package_bytes))
                             @if let Some(category) = &app.category { " · " (category) }
                         }
                         @if app.promoted_instance_app_id.is_none() || app.update_available {
                             form method="post" action={ "/web/admin/webxdc/apps/" (app.id) "/promote" } {
                                 input type="hidden" name="csrf" value=(csrf);
-                                button type="submit" { @if app.promoted_instance_app_id.is_some() { "Promote new version" } @else { "Promote to instance library" } }
+                                button type="submit" { @if app.promoted_instance_app_id.is_some() { (locale.text("staff-promote-new-version")) } @else { (locale.text("staff-promote-to-instance-library")) } }
                             }
                         }
                     }
                 }
             }
             }
-            p.settings-field__hint { "Promotion adds an instance-library reference. The member's copy and existing sessions stay unchanged." }
+            p.settings-field__hint { (locale.text("staff-promotion-adds-an-instance-library-reference-the-member-s-copy")) }
         }
     }
 }
@@ -329,7 +345,7 @@ fn catalog_sources_section(
     html! {
         section.admin-list.webxdc-admin-section {
             div.webxdc-admin-section__head {
-                div { h3 { "Catalog sources" } p { "External catalogs available to members and moderators." } }
+                div { h3 { (admin.user.locale.text("staff-catalog-sources")) } p { (admin.user.locale.text("staff-external-catalogs-available-to-members-and-moderators")) } }
                 span.webxdc-admin-count { (sources.len()) }
             }
             div.webxdc-admin-sources {
@@ -339,28 +355,28 @@ fn catalog_sources_section(
                         div.webxdc-admin-source__body {
                             div.admin-record__head {
                                 h4 { (&source.name) }
-                                @if selected_source == Some(source.id) { span.webxdc-badge { "Viewing" } }
+                                @if selected_source == Some(source.id) { span.webxdc-badge { (admin.user.locale.text("staff-viewing")) } }
                             }
                             p.webxdc-admin-record__meta title=(&source.feed_url) { (&source.feed_url) }
                             p.webxdc-admin-record__meta {
-                                @if let Some(at) = source.last_fetched_at { "Refreshed " (admin.clock().element(at)) }
-                                @else { "Not refreshed yet" }
+                                @if let Some(at) = source.last_fetched_at { (admin.user.locale.text("staff-refreshed")) " " (admin.clock().element(at)) }
+                                @else { (admin.user.locale.text("staff-not-refreshed-yet")) }
                             }
                             @if let Some(error) = &source.last_error { p.webxdc-admin-error { (error) } }
                             div.webxdc-admin-record__actions {
-                                @if selected_source != Some(source.id) { a.pill-button href={ "/admin/webxdc/apps?source=" (source.id) "#catalog-apps" } { "Browse apps" } }
+                                @if selected_source != Some(source.id) { a.pill-button href={ "/admin/webxdc/apps?source=" (source.id) "#catalog-apps" } { (admin.user.locale.text("staff-browse-apps")) } }
                                 form method="post" action={ "/web/admin/webxdc/catalog-sources/" (source.id) "/refresh" } {
                                     input type="hidden" name="csrf" value=(csrf);
-                                    button.settings-button--plain type="submit" { "Refresh" }
+                                    button.settings-button--plain type="submit" { (admin.user.locale.text("staff-refresh")) }
                                 }
                                 @let delete_action = format!("/web/admin/webxdc/catalog-sources/{}/delete", source.id);
-                                @let delete_message = "Remove this catalog source? Imported apps remain in the instance library.";
+                                @let delete_message = admin.user.locale.text("confirm-webxdc");
                                 form method="post" action=(crate::web::view::CONFIRM_PATH)
                                     data-confirm=(delete_message) data-confirm-action=(&delete_action) {
                                     input type="hidden" name="csrf" value=(csrf);
                                     input type="hidden" name="return_to" value="/admin/webxdc/apps";
-                                    (crate::web::view::confirmation_fields(&delete_action, Some(delete_message)))
-                                    button.settings-button--plain.webxdc-admin-remove type="submit" { "Remove source" }
+                                    (crate::web::view::confirmation_fields(&delete_action, Some(&delete_message)))
+                                    button.settings-button--plain.webxdc-admin-remove type="submit" { (admin.user.locale.text("staff-remove-source")) }
                                 }
                             }
                         }
@@ -368,16 +384,16 @@ fn catalog_sources_section(
                 }
             }
             details.admin-form.webxdc-admin-add {
-                summary { "Add a catalog source" }
+                summary { (admin.user.locale.text("staff-add-a-catalog-source")) }
                 div.webxdc-admin-add__body {
-                    p { "Catalogs refresh only when a moderator asks. Feed metadata is advisory; imported packages still pass guarded download and ZIP validation." }
+                    p { (admin.user.locale.text("staff-catalogs-refresh-only-when-a-moderator-asks-feed-metadata-is")) }
                     form method="post" action="/web/admin/webxdc/catalog-sources" {
                         input type="hidden" name="csrf" value=(csrf);
                         div.admin-form__grid {
-                            label { "Name" input required name="name" maxlength="120" placeholder="Webxdc apps"; }
-                            label { "JSON feed URL" input required type="url" name="feed_url" maxlength="2048" placeholder="https://example.org/catalog.json"; }
+                            label { (admin.user.locale.text("staff-name")) input required name="name" maxlength="120" placeholder=(admin.user.locale.text("staff-webxdc-apps")); }
+                            label { (admin.user.locale.text("staff-json-feed-url")) input required type="url" name="feed_url" maxlength="2048" placeholder="https://example.org/catalog.json"; }
                         }
-                        button type="submit" { "Add source" }
+                        button type="submit" { (admin.user.locale.text("staff-add-source")) }
                     }
                 }
             }
@@ -386,6 +402,7 @@ fn catalog_sources_section(
 }
 
 fn catalog_candidates_section(
+    locale: crate::web::i18n::Locale,
     candidates: &[webxdc::CatalogCandidate],
     source_id: Option<i64>,
     source_name: Option<&str>,
@@ -395,12 +412,12 @@ fn catalog_candidates_section(
         @if let Some(source_id) = source_id {
             section.admin-list.webxdc-admin-section id="catalog-apps" data-library-filter {
                 div.webxdc-admin-section__head {
-                    div { h3 { "Catalog apps" } p { "Review " @if let Some(name) = source_name { (name) " " } "feed entries before importing them." } }
+                    div { h3 { (locale.text("staff-catalog-apps")) } p { (locale.text("staff-review")) " " @if let Some(name) = source_name { (name) " " } (locale.text("staff-feed-entries-before-importing-them")) } }
                     span.webxdc-admin-count { (candidates.len()) }
                 }
-                (library_search("Search catalog apps", "Status", &[("", "All status"), ("available", "Not imported"), ("imported", "Imported")]))
-                @if candidates.is_empty() { p.empty { "Refresh this source to browse its apps." } }
-                p.empty.webxdc-admin-filter-empty hidden { "No catalog apps match." }
+                (library_search(locale, &locale.text("staff-search-catalog-apps"), &locale.text("staff-status"), &[("", &locale.text("staff-all-status")), ("available", &locale.text("staff-not-imported")), ("imported", &locale.text("staff-imported"))]))
+                @if candidates.is_empty() { p.empty { (locale.text("staff-refresh-this-source-to-browse-its-apps")) } }
+                p.empty.webxdc-admin-filter-empty hidden { (locale.text("staff-no-catalog-apps-match")) }
                 div.webxdc-admin-records {
                 @for candidate in candidates {
                     @let state = if candidate.imported_app_id.is_some() { "imported" } else { "available" };
@@ -416,22 +433,22 @@ fn catalog_candidates_section(
                         div.webxdc-admin-record__body {
                             div.admin-record__head {
                                 h4 { (&candidate.name) }
-                                @if candidate.imported_app_id.is_some() { span.webxdc-badge { "Imported" } }
-                                @else { span.webxdc-badge.webxdc-badge--ended { "Unreviewed" } }
+                                @if candidate.imported_app_id.is_some() { span.webxdc-badge { (locale.text("staff-imported")) } }
+                                @else { span.webxdc-badge.webxdc-badge--ended { (locale.text("staff-unreviewed")) } }
                             }
                             @if !candidate.summary.is_empty() { p.webxdc-admin-record__summary title=(&candidate.summary) { (&candidate.summary) } }
                             p.webxdc-admin-record__meta {
-                                @if !candidate.version.is_empty() { "Version " (&candidate.version) }
-                                @if let Some(candidate_size) = candidate.advertised_size { " · About " (size(candidate_size)) }
+                                @if !candidate.version.is_empty() { (locale.text("staff-app-version")) " " (&candidate.version) }
+                                @if let Some(candidate_size) = candidate.advertised_size { " " (locale.text("staff-about")) " " (size(candidate_size)) }
                                 @if let Some(category) = &candidate.category { " · " (category) }
                             }
                             div.webxdc-admin-record__actions {
                                 form method="post" action={ "/web/admin/webxdc/catalog-sources/" (source_id) "/import" } {
                                     input type="hidden" name="csrf" value=(csrf);
                                     input type="hidden" name="external_app_id" value=(&candidate.external_app_id);
-                                    button type="submit" { @if candidate.imported_app_id.is_some() { "Revalidate / check update" } @else { "Import for review" } }
+                                    button type="submit" { @if candidate.imported_app_id.is_some() { (locale.text("staff-revalidate-check-update")) } @else { (locale.text("staff-import-for-review")) } }
                                 }
-                                @if let Some(source) = &candidate.source_code_url { a href=(source) rel="noopener noreferrer" { "Source ↗" } }
+                                @if let Some(source) = &candidate.source_code_url { a href=(source) rel="noopener noreferrer" { (locale.text("staff-app-source-link")) } }
                             }
                         }
                     }
@@ -471,24 +488,30 @@ pub async fn apps(
         .map(|source| source.name.as_str());
     let csrf = admin.user.csrf.as_str();
     let body = html! {
-        (super::flash_banner(query.flash.as_deref(), "The app-library action could not be completed."))
-        nav.webxdc-admin-nav aria-label="Webxdc administration" {
-            a href="/admin/webxdc" { "← Sessions and storage" }
-            a href="#instance-library" { "Instance" }
-            a href="#personal-apps" { "Personal" }
-            a href="#catalog-apps" { "Catalog" }
+        (super::flash_banner(admin.user.locale, query.flash.as_deref(), &admin.user.locale.text("staff-the-app-library-action-could-not-be-completed")))
+        nav.webxdc-admin-nav aria-label=(admin.user.locale.text("staff-webxdc-administration")) {
+            a href="/admin/webxdc" { (admin.user.locale.text("staff-sessions-and-storage")) }
+            a href="#instance-library" { (admin.user.locale.text("staff-instance")) }
+            a href="#personal-apps" { (admin.user.locale.text("staff-personal")) }
+            a href="#catalog-apps" { (admin.user.locale.text("staff-catalog")) }
         }
         p.admin__lead {
-            (apps.len()) @if apps.len() == 1 { " instance app" } @else { " instance apps" }
-            " · " (personal.len()) @if personal.len() == 1 { " personal app" } @else { " personal apps" }
-            " · " (candidates.len()) @if candidates.len() == 1 { " catalog entry" } @else { " catalog entries" }
+            (apps.len()) @if apps.len() == 1 { " " (admin.user.locale.text("staff-instance-app")) } @else { " " (admin.user.locale.text("staff-instance-apps")) }
+            " · " (personal.len()) @if personal.len() == 1 { " " (admin.user.locale.text("staff-personal-app")) } @else { " " (admin.user.locale.text("staff-personal-apps-total")) }
+            " · " (candidates.len()) @if candidates.len() == 1 { " " (admin.user.locale.text("staff-catalog-entry")) } @else { " " (admin.user.locale.text("staff-catalog-entries")) }
         }
-        (instance_library_section(&apps, csrf, limits))
-        (personal_promotions_section(&personal, csrf))
+        (instance_library_section(admin.user.locale, &apps, csrf, limits))
+        (personal_promotions_section(admin.user.locale, &personal, csrf))
         (catalog_sources_section(&admin, &sources, selected_source, csrf))
-        (catalog_candidates_section(&candidates, selected_source, selected_source_name, csrf))
+        (catalog_candidates_section(admin.user.locale, &candidates, selected_source, selected_source_name, csrf))
     };
-    Ok(admin_shell(&admin, "/admin/webxdc", "Webxdc app library", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/webxdc",
+        &admin.user.locale.text("staff-webxdc-app-library"),
+        &body,
+    )
+    .into_response())
 }
 
 #[derive(Default)]
@@ -503,6 +526,7 @@ struct AppUploadForm {
 }
 
 async fn parse_app_upload(
+    locale: crate::web::i18n::Locale,
     request: Request,
     state: &AppState,
     limits: webxdc::Limits,
@@ -519,10 +543,10 @@ async fn parse_app_upload(
         let name = field.name().unwrap_or_default().to_owned();
         if name == "bundle" {
             if form.has_bundle {
-                return Err(
-                    ApiError::Unprocessable("Upload exactly one Webxdc package.".into())
-                        .into_response(),
-                );
+                return Err(ApiError::Unprocessable(
+                    locale.text("staff-upload-exactly-one-webxdc-package"),
+                )
+                .into_response());
             }
             form.has_bundle = true;
             field
@@ -531,10 +555,14 @@ async fn parse_app_upload(
                 .clone_into(&mut form.filename);
             form.bytes = field.bytes().await.map_err(IntoResponse::into_response)?;
             if form.bytes.len() > limits.bundle_bytes() {
-                return Err(ApiError::PayloadTooLargeWithMessage(format!(
-                    "The Webxdc package must be at most {} MiB.",
-                    limits.bundle_mb
-                ))
+                return Err(ApiError::PayloadTooLargeWithMessage(
+                    crate::web::i18n::Locale::current().plain_with(
+                        "web-error-the-webxdc-package-must-be-at-most-mib",
+                        &[("value", (limits.bundle_mb).to_string())]
+                            .into_iter()
+                            .collect(),
+                    ),
+                )
                 .into_response());
             }
             continue;
@@ -559,14 +587,18 @@ pub async fn create_app(
     admin.require(permission::MANAGE_WEBXDC)?;
     let limits = webxdc::limits(&state.pool).await.map_err(api_err)?;
     DefaultBodyLimit::max(limits.bundle_bytes() + 1024 * 1024).apply(&mut request);
-    let form = parse_app_upload(request, &state, limits).await?;
+    let form = parse_app_upload(admin.user.locale, request, &state, limits).await?;
     if !admin.user.csrf_ok(&form.csrf) {
         return Err(csrf_rejection());
     }
     if form.bytes.is_empty() {
-        return Err(
-            ApiError::Unprocessable("Choose a non-empty .xdc package.".into()).into_response(),
-        );
+        return Err(ApiError::Unprocessable(
+            admin
+                .user
+                .locale
+                .text("staff-choose-a-non-empty-xdc-package"),
+        )
+        .into_response());
     }
     let visibility = if form.visibility.is_empty() {
         "hidden"
@@ -606,14 +638,18 @@ pub async fn add_app_version(
     admin.require(permission::MANAGE_WEBXDC)?;
     let limits = webxdc::limits(&state.pool).await.map_err(api_err)?;
     DefaultBodyLimit::max(limits.bundle_bytes() + 1024 * 1024).apply(&mut request);
-    let form = parse_app_upload(request, &state, limits).await?;
+    let form = parse_app_upload(admin.user.locale, request, &state, limits).await?;
     if !admin.user.csrf_ok(&form.csrf) {
         return Err(csrf_rejection());
     }
     if form.bytes.is_empty() {
-        return Err(
-            ApiError::Unprocessable("Choose a non-empty .xdc package.".into()).into_response(),
-        );
+        return Err(ApiError::Unprocessable(
+            admin
+                .user
+                .locale
+                .text("staff-choose-a-non-empty-xdc-package"),
+        )
+        .into_response());
     }
     let app = crate::webxdc::add_instance_app_version(
         &state,
@@ -672,7 +708,12 @@ pub async fn app_op(
                 .await
                 .map_err(api_err)?;
         }
-        _ => return Err(ApiError::BadRequest("Invalid app-library action".into()).into_response()),
+        _ => {
+            return Err(ApiError::BadRequest(
+                admin.user.locale.text("staff-invalid-app-library-action"),
+            )
+            .into_response());
+        }
     }
     admin_log::record(
         &state.pool,
@@ -752,7 +793,10 @@ pub async fn create_catalog_source(
     let safe_scheme = crate::webxdc::catalog_url(feed_url).is_some();
     if name.is_empty() || name.chars().count() > 120 || !safe_scheme {
         return Err(ApiError::Unprocessable(
-            "Enter a valid catalog name and HTTPS JSON URL".into(),
+            admin
+                .user
+                .locale
+                .text("staff-enter-a-valid-catalog-name-and-https-json-url"),
         )
         .into_response());
     }
@@ -905,30 +949,30 @@ pub async fn show(
             0
         };
     let body = html! {
-        (super::flash_banner(query.flash.as_deref(), "The session action could not be completed."))
-        p { a href="/admin/webxdc" { "← All sessions" } }
-        p { @if local { "Hosted here" } @else { "Remote cache" } " · " @if session.ended() { "Ended" } @else { "Active" } }
+        (super::flash_banner(admin.user.locale, query.flash.as_deref(), &admin.user.locale.text("staff-the-session-action-could-not-be-completed")))
+        p { a href="/admin/webxdc" { (admin.user.locale.text("staff-all-sessions")) } }
+        p { @if local { (admin.user.locale.text("staff-hosted-here")) } @else { (admin.user.locale.text("staff-remote-cache")) } " · " @if session.ended() { (admin.user.locale.text("staff-ended")) } @else { (admin.user.locale.text("staff-active")) } }
         dl.admin-detail__grid {
-            dt { "Creator" } dd { @if let Some(creator) = &creator { a href=(format!("/admin/accounts/{}",creator.id)) { "@" (&creator.username) } } @else { (&session.creator_uri) } }
-            dt { "Created" } dd { (admin.clock().element_date(session.published_at)) }
-            dt { "App" } dd { (&session.bundle_name) }
-            dt { "App storage" } dd { (size(storage.package_bytes)) @if storage.package_sessions == 1 { " · One session" } @else { " · Shared by " (storage.package_sessions) " sessions" } }
-            dt { "Session data" } dd { (size(storage.data_bytes)) " · " (session.last_serial) " durable updates" }
-            dt { "Participants" } dd { (storage.members) " account" @if storage.members != 1 { "s" } " · " (storage.guests) " guest" @if storage.guests != 1 { "s" } }
-            dt { "Storage released by deletion" } dd { (size(reclaim)) }
+            dt { (admin.user.locale.text("staff-creator")) } dd { @if let Some(creator) = &creator { a href=(format!("/admin/accounts/{}",creator.id)) { "@" (&creator.username) } } @else { (&session.creator_uri) } }
+            dt { (admin.user.locale.text("staff-created")) } dd { (admin.clock().element_date(session.published_at)) }
+            dt { (admin.user.locale.text("staff-app")) } dd { (&session.bundle_name) }
+            dt { (admin.user.locale.text("staff-app-storage")) } dd { (size(storage.package_bytes)) @if storage.package_sessions == 1 { " " (admin.user.locale.text("staff-one-session")) } @else { " " (admin.user.locale.text("staff-shared-by")) " " (storage.package_sessions) " " (admin.user.locale.text("staff-sessions-total")) } }
+            dt { (admin.user.locale.text("staff-session-data-label")) } dd { (size(storage.data_bytes)) " · " (session.last_serial) " " (admin.user.locale.text("staff-durable-updates")) }
+            dt { (admin.user.locale.text("staff-participants")) } dd { (admin.user.locale.plain_with("staff-session-participants", &[("members", storage.members),("guests",storage.guests)].into_iter().collect())) }
+            dt { (admin.user.locale.text("staff-storage-released-by-deletion")) } dd { (size(reclaim)) }
         }
-        p { a href=(format!("/webxdc/session/{id}")) { "View session →" } }
+        p { a href=(format!("/webxdc/session/{id}")) { (admin.user.locale.text("staff-view-session")) } }
         @if local && !session.ended() {
-            p { "Ending stops the app for everyone. Data is retained for 30 days unless you delete it sooner." }
-            (action_form(&admin,id,"close","End session"))
+            p { (admin.user.locale.text("staff-ending-stops-the-app-for-everyone-data-is-retained-for")) }
+            (action_form(&admin,id,"close",&admin.user.locale.text("staff-end-session")))
         }
-        details { summary { @if local { "Delete session" } @else { "Remove remote cache" } }
+        details { summary { @if local { (admin.user.locale.text("staff-delete-session")) } @else { (admin.user.locale.text("staff-remove-remote-cache")) } }
             p { @if local {
-                "Permanently delete this session and its data for everyone, including federated participants."
+                (admin.user.locale.text("staff-permanently-delete-this-session-and-its-data-for-everyone-including"))
             } @else {
-                "Remove this cached session and leave it for all participants on this server. The original session stays on its host and can be opened again later."
-            } " Shared app files are removed only when no session or saved app version uses them." }
-            (action_form(&admin,id,if local {"delete"} else {"evict"},if local {"Delete session and data"} else {"Remove cache and leave"}))
+                (admin.user.locale.text("staff-remove-this-cached-session-and-leave-it-for-all-participants"))
+            } " " (admin.user.locale.text("staff-shared-app-files-are-removed-only-when-no-session-or")) }
+            (action_form(&admin,id,if local {"delete"} else {"evict"},&admin.user.locale.text(if local {"staff-delete-session-and-data"} else {"staff-remove-cache-and-leave"})))
         }
     };
     Ok(admin_shell(&admin, "/admin/webxdc", &session.name, &body).into_response())
@@ -982,7 +1026,12 @@ pub async fn op(
                 .await
                 .map_err(IntoResponse::into_response)?;
         }
-        _ => return Err(ApiError::BadRequest("Invalid session action".into()).into_response()),
+        _ => {
+            return Err(ApiError::BadRequest(
+                admin.user.locale.text("staff-invalid-session-action"),
+            )
+            .into_response());
+        }
     }
     admin_log::record(
         &state.pool,

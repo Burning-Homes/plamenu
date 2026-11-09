@@ -107,7 +107,7 @@ async fn render_index(
         @if user.is_some(){details.video-workspace__create open[error.is_some() || rows.is_empty()] {
             summary {(locale.text("playlist-create"))}
         @if let Some(user)=user {
-            @if accounts.is_empty(){p {a href="/videos/channels/new" {(locale.text("videos-create-channel"))}}}
+            @if accounts.is_empty(){p {a href="/videos/channels/new" {(locale.text("videos-new-channel"))}}}
             @else {form.settings-form method="post" action="/web/video-playlists" {
                 input type="hidden" name="csrf" value=(user.csrf);
                 label.settings-field {span.settings-field__label {(locale.text("playlist-channel"))} select name="channel_id" required {@for a in &accounts {option value=(a.id) {(a.display_name)}}}}
@@ -313,7 +313,10 @@ fn parse(body: &Bytes) -> Result<(Vec<(String, String)>, service::Change), ApiEr
             .filter(|s| !s.is_empty())
             .map(|s| {
                 s.parse().map_err(|_| {
-                    ApiError::Unprocessable("Use whole seconds and whole entry positions".into())
+                    ApiError::Unprocessable(
+                        crate::web::i18n::Locale::current()
+                            .plain("web-error-use-whole-seconds-and-whole-entry-positions"),
+                    )
                 })
             })
             .transpose()
@@ -321,8 +324,12 @@ fn parse(body: &Bytes) -> Result<(Vec<(String, String)>, service::Change), ApiEr
     let small = |key| -> Result<Option<i32>, ApiError> {
         number(key)?
             .map(|v| {
-                i32::try_from(v)
-                    .map_err(|_| ApiError::Unprocessable("Number exceeds its limit".into()))
+                i32::try_from(v).map_err(|_| {
+                    ApiError::Unprocessable(
+                        crate::web::i18n::Locale::current()
+                            .plain("web-error-number-exceeds-its-limit"),
+                    )
+                })
             })
             .transpose()
     };

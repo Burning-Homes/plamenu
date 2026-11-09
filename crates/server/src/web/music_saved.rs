@@ -185,7 +185,9 @@ pub async fn manager(
 fn pairs(user: &WebUser, body: &Bytes) -> Result<Vec<(String, String)>, ApiError> {
     let pairs = settings::form_pairs(body).map_err(ApiError::Unprocessable)?;
     if settings::field(&pairs, "csrf") != Some(user.csrf.as_str()) {
-        return Err(ApiError::Forbidden("Invalid form token".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-form-token"),
+        ));
     }
     Ok(pairs)
 }
@@ -212,7 +214,7 @@ pub async fn change(
         }
         _ => {
             return Err(ApiError::Unprocessable(
-                "Invalid music save operation".into(),
+                crate::web::i18n::Locale::current().plain("web-error-invalid-music-save-operation"),
             ));
         }
     };
@@ -241,7 +243,11 @@ pub async fn remove(
     let id = settings::field(&pairs, "saved_id")
         .and_then(|value| value.parse::<i64>().ok())
         .filter(|value| *value > 0)
-        .ok_or_else(|| ApiError::Unprocessable("Invalid saved reference".into()))?;
+        .ok_or_else(|| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-saved-reference"),
+            )
+        })?;
     music_saved::remove(&state, user.current.account.id, id).await?;
     Ok(settings::redirect_to("/music/saved"))
 }

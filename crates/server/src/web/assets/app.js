@@ -485,7 +485,7 @@
     const error = document.createElement("p");
     error.className = "poll__error";
     error.setAttribute("role", "alert");
-    error.textContent = message || "Your vote could not be recorded.";
+    error.textContent = message || window.plamenuText("browser-your-vote-could-not-be-recorded");
     region.append(error);
   }
 
@@ -580,7 +580,7 @@
     const error = document.createElement("span");
     error.className = "status__event-rsvp-error";
     error.setAttribute("role", "alert");
-    error.textContent = message || "Your attendance response could not be saved.";
+    error.textContent = message || window.plamenuText("browser-your-attendance-response-could-not-be-saved");
     region.append(error);
   }
 
@@ -621,7 +621,7 @@
     form.dataset.pending = "1";
     button.disabled = true;
     button.classList.add("is-pending");
-    button.textContent = form.dataset.i18nTranslating || "Translating…";
+    button.textContent = form.dataset.i18nTranslating || window.plamenuText("browser-translating");
     clearTranslateError(note);
     try {
       const res = await fetch(form.action, {
@@ -641,7 +641,7 @@
           note,
           (data && data.error) ||
             form.dataset.i18nFailed ||
-            "Translation failed.",
+            window.plamenuText("browser-translation-failed"),
         );
         return;
       }
@@ -650,7 +650,7 @@
       showTranslateError(
         note,
         form.dataset.i18nNetworkFailed ||
-          "Translation failed — network error.",
+          window.plamenuText("browser-translation-failed-network-error"),
       );
     } finally {
       delete form.dataset.pending;
@@ -712,11 +712,11 @@
     const attribution = document.createElement("span");
     attribution.className = "status__translation-attribution";
     attribution.textContent =
-      (data.attribution || form.dataset.i18nTranslated || "Translated") + " · ";
+      (data.attribution || form.dataset.i18nTranslated || window.plamenuText("browser-translated")) + " · ";
     const revert = document.createElement("button");
     revert.type = "button";
     revert.className = "status__translation-link";
-    revert.textContent = form.dataset.i18nShowOriginal || "Show original";
+    revert.textContent = form.dataset.i18nShowOriginal || window.plamenuText("browser-show-original");
     revert.addEventListener("click", () => {
       restores.forEach((restore) => restore());
       attribution.remove();
@@ -859,7 +859,7 @@
           return; // clipboard denied: leave the menu open, nothing to undo
         }
         const label = button.textContent;
-        button.textContent = "Copied!";
+        button.textContent = window.plamenuText("browser-copied");
         setTimeout(() => {
           button.textContent = label;
           const menu = button.closest("details[data-status-menu]");
@@ -1071,7 +1071,7 @@
       const error = document.createElement("span");
       error.className = "announcement__error";
       error.setAttribute("role", "alert");
-      error.textContent = form.dataset.dismissFailed || "Could not mark as read.";
+      error.textContent = form.dataset.dismissFailed || window.plamenuText("browser-could-not-mark-as-read");
       form.append(error);
       delete form.dataset.pending;
       button.disabled = false;
@@ -1086,7 +1086,7 @@
         note.className = "announcements-link";
         const link = document.createElement("a");
         link.href = "/announcements";
-        link.textContent = banner.dataset.emptyLabel || "Announcements";
+        link.textContent = banner.dataset.emptyLabel || window.plamenuText("browser-announcements");
         note.append(link);
         banner.replaceWith(note);
       }
@@ -1462,7 +1462,7 @@
           empty.className = "compose__combo-empty";
           empty.setAttribute("role", "option");
           empty.setAttribute("aria-disabled", "true");
-          empty.textContent = combo.dataset.emptyLabel || "No languages found";
+          empty.textContent = combo.dataset.emptyLabel || window.plamenuText("browser-no-languages-found");
           list.append(empty);
           setActive(-1);
           return;
@@ -1564,7 +1564,7 @@
       a === "\u0000personal" ? -1 : b === "\u0000personal" ? 1 :
       a === "" ? 1 : b === "" ? -1 : a.localeCompare(b)
     );
-    return names.map((name) => [name === "\u0000personal" ? "Your emoji" : name, groups.get(name)]);
+    return names.map((name) => [name === "\u0000personal" ? window.plamenuText("browser-your-emoji") : name, groups.get(name)]);
   }
 
   function insertAtCaret(field, text) {
@@ -1616,7 +1616,7 @@
       button.type = "button";
       button.className = "compose__emoji-option";
       button.title = `:${emoji.shortcode}:`;
-      button.setAttribute("aria-label", `Insert :${emoji.shortcode}:`);
+      button.setAttribute("aria-label", window.plamenuText("browser-insert-shortcode", { shortcode: emoji.shortcode }));
       const img = document.createElement("img");
       img.src = emoji.url;
       img.alt = "";
@@ -1631,7 +1631,7 @@
 
     function render() {
       if (!catalog.length) {
-        note("This server has no custom emoji yet.");
+        note(window.plamenuText("browser-this-server-has-no-custom-emoji-yet"));
         return;
       }
       const needle = search.value.trim().toLowerCase().replaceAll(":", "");
@@ -1639,7 +1639,7 @@
         ? catalog.filter((e) => e.shortcode.toLowerCase().includes(needle))
         : catalog;
       if (!kept.length) {
-        note("No matching emoji.");
+        note(window.plamenuText("browser-no-matching-emoji"));
         return;
       }
       const grouped = emojiGroups(kept);
@@ -1650,7 +1650,7 @@
         if (grouped.length > 1 || name) {
           const heading = document.createElement("div");
           heading.className = "compose__emoji-heading";
-          heading.textContent = name || "Custom";
+          heading.textContent = name || window.plamenuText("browser-custom");
           list.append(heading);
         }
         const grid = document.createElement("div");
@@ -1666,7 +1666,7 @@
         search.focus();
         return;
       }
-      note("Loading…");
+      note(window.plamenuText("browser-loading"));
       loadEmojiCatalog().then(
         (loaded) => {
           catalog = loaded;
@@ -1676,7 +1676,7 @@
           search.focus();
         },
         () => {
-          if (!pop.hidden) note("Couldn't load emoji — close and retry.");
+          if (!pop.hidden) note(window.plamenuText("browser-couldn-t-load-emoji-close-and-retry"));
         }
       );
     });
@@ -1745,7 +1745,7 @@
           const link = document.createElement("a");
           link.className = "compose__emoji-fallback";
           link.href = trigger.href;
-          link.textContent = "Open the full picker";
+          link.textContent = window.plamenuText("browser-open-the-full-picker");
           list.append(link);
         }
       }
@@ -1757,7 +1757,7 @@
         button.title = entry.imageUrl
           ? `:${entry.value}:`
           : `${entry.value} — ${entry.name}`;
-        button.setAttribute("aria-label", `React with ${button.title}`);
+        button.setAttribute("aria-label", window.plamenuText("browser-react-with-title", { title: button.title }));
         if (entry.imageUrl) {
           const img = document.createElement("img");
           img.src = entry.imageUrl;
@@ -1816,12 +1816,12 @@
         for (const group of groups) {
           matches += renderGroup(group, needle, true);
         }
-        if (!matches) note("No matching emoji.");
+        if (!matches) note(window.plamenuText("browser-no-matching-emoji"));
       }
 
       function combinedGroups(unicode, custom) {
         const combined = emojiGroups(custom).map(([name, entries]) => ({
-          name: name ? `Custom · ${name}` : "Custom",
+          name: name ? window.plamenuText("browser-custom-name", { name: name }) : window.plamenuText("browser-custom"),
           sections: [{
             name: "",
             entries: entries.map((entry) => ({
@@ -1853,7 +1853,7 @@
           return;
         }
         list.replaceChildren();
-        note("Loading…");
+        note(window.plamenuText("browser-loading"));
         Promise.all([
           loadUnicodeReactionCatalog(unicodeUrl),
           loadEmojiCatalog().catch(() => []),
@@ -1868,7 +1868,7 @@
           () => {
             if (pop.hidden) return;
             list.replaceChildren();
-            note("Couldn't load emoji.", true);
+            note(window.plamenuText("browser-couldn-t-load-emoji"), true);
           }
         );
       });
@@ -2152,7 +2152,7 @@
     picker.type = "file";
     picker.accept = MEDIA_ACCEPT;
     picker.multiple = true;
-    picker.setAttribute("aria-label", form.dataset.i18nMediaAdd || "Add images, video or audio");
+    picker.setAttribute("aria-label", form.dataset.i18nMediaAdd || window.plamenuText("browser-add-images-video-or-audio"));
     picker.tabIndex = -1;
     picker.className = "visually-hidden";
     // No `name`, so the picker itself never submits — the per-card inputs do.
@@ -2168,13 +2168,13 @@
     dropzoneLabel.className = "compose__dropzone-label";
     dropzoneLabel.append(
       document.createTextNode(
-        form.dataset.i18nMediaAdd || "Add images, video or audio"
+        form.dataset.i18nMediaAdd || window.plamenuText("browser-add-images-video-or-audio")
       ),
       document.createElement("br")
     );
     const dropzoneHelp = document.createElement("small");
     dropzoneHelp.textContent =
-      form.dataset.i18nMediaDropHelp || "Click, drag, or paste";
+      form.dataset.i18nMediaDropHelp || window.plamenuText("browser-click-drag-or-paste");
     dropzoneLabel.append(dropzoneHelp);
     dropzone.append(dropzoneLabel);
 
@@ -2185,7 +2185,7 @@
     const mediaError = document.createElement("p");
     mediaError.className = "compose__error"; mediaError.setAttribute("role", "alert"); mediaError.hidden = true;
     body.append(mediaError);
-    const audioFileError = () => { mediaError.textContent = form.dataset.i18nAudioFile || "Choose one audio file for an Audio post."; mediaError.hidden = false; };
+    const audioFileError = () => { mediaError.textContent = form.dataset.i18nAudioFile || window.plamenuText("browser-choose-one-audio-file-for-an-audio-post"); mediaError.hidden = false; };
     const existingCount = () => form.querySelectorAll('[name="reuse_media[]"]:checked').length;
     function refreshAddState() {
       form.dataset.composeCurrent = kindPicker?.value || 'note';
@@ -2199,7 +2199,7 @@
       });
       picker.accept = isAudioPost() ? "audio/*" : MEDIA_ACCEPT;
       picker.multiple = !isAudioPost();
-      picker.setAttribute("aria-label", isAudioPost() ? (form.dataset.i18nAudioAdd || "Choose an audio file") : (form.dataset.i18nMediaAdd || "Add images, video or audio"));
+      picker.setAttribute("aria-label", isAudioPost() ? (form.dataset.i18nAudioAdd || window.plamenuText("browser-choose-an-audio-file")) : (form.dataset.i18nMediaAdd || window.plamenuText("browser-add-images-video-or-audio")));
       const full = selected >= (isAudioPost() ? Math.min(1,max) : max);
       mediaError.hidden = true;
       if (isAudioPost() && (items.length > 1 || items.some(item => !item.file.type.startsWith("audio/")))) audioFileError();
@@ -2247,7 +2247,7 @@
 
       const altName = document.createElement("label");
       altName.className = "compose__attachment-label";
-      altName.textContent = file.type.startsWith("audio/") ? (form.dataset.i18nAudioDescription || "Describe this audio") : form.dataset.i18nAltDescription || "Describe this attachment";
+      altName.textContent = file.type.startsWith("audio/") ? (form.dataset.i18nAudioDescription || window.plamenuText("browser-describe-this-audio")) : form.dataset.i18nAltDescription || window.plamenuText("browser-describe-this-attachment");
       const alt = document.createElement("textarea");
       const fieldSequence = ++composeMediaFieldSequence;
       alt.id = `compose-media-alt-${fieldSequence}`;
@@ -2273,7 +2273,7 @@
       decorative.value = "true";
       const decorativeText = document.createElement("span");
       decorativeText.textContent =
-        form.dataset.i18nDecorative || "This image doesn’t add information";
+        form.dataset.i18nDecorative || window.plamenuText("browser-this-image-doesn-t-add-information");
       decorativeLabel.append(decorativeDefault, decorative, decorativeText);
       decorative.addEventListener("change", () => {
         if (decorative.checked) alt.value = "";
@@ -2283,20 +2283,20 @@
       const transcriptLabel = document.createElement("label");
       transcriptLabel.className = "compose__field compose__media-extra";
       const transcriptName = document.createElement("span");
-      transcriptName.textContent = form.dataset.i18nTranscript || "Transcript";
+      transcriptName.textContent = form.dataset.i18nTranscript || window.plamenuText("browser-transcript");
       const transcript = document.createElement("textarea");
       transcript.name = "media_transcript[]";
       transcript.rows = 3;
       transcript.maxLength = 50000;
       transcript.placeholder =
         form.dataset.i18nTranscriptDescription ||
-        "For video, include important visual information";
+        window.plamenuText("browser-for-video-include-important-visual-information");
       transcriptLabel.append(transcriptName, transcript);
 
       const captionsLabel = document.createElement("label");
       captionsLabel.className = "compose__field compose__media-extra";
       const captionsName = document.createElement("span");
-      captionsName.textContent = form.dataset.i18nCaptions || "WebVTT captions";
+      captionsName.textContent = form.dataset.i18nCaptions || window.plamenuText("browser-webvtt-captions");
       const captions = document.createElement("input");
       captions.type = "file";
       captions.name = "media_captions[]";
@@ -2307,13 +2307,13 @@
       visualAudioLabel.className = "compose__field compose__media-extra";
       const visualAudioName = document.createElement("span");
       visualAudioName.textContent =
-        form.dataset.i18nVisualAudio || "Access to important visuals";
+        form.dataset.i18nVisualAudio || window.plamenuText("browser-access-to-important-visuals");
       const visualAudio = document.createElement("select");
       visualAudio.name = "media_visual_audio[]";
       for (const [value, label] of [
-        ["", form.dataset.i18nVisualAudioNone || "Not specified"],
-        ["audio_description", form.dataset.i18nAudioDescribed || "Audio description included"],
-        ["soundtrack", form.dataset.i18nVisualsInAudio || "Soundtrack already explains the visuals"],
+        ["", form.dataset.i18nVisualAudioNone || window.plamenuText("browser-not-specified")],
+        ["audio_description", form.dataset.i18nAudioDescribed || window.plamenuText("browser-audio-description-included")],
+        ["soundtrack", form.dataset.i18nVisualsInAudio || window.plamenuText("browser-soundtrack-already-explains-the-visuals")],
       ]) {
         const option = document.createElement("option");
         option.value = value;
@@ -2370,7 +2370,7 @@
         const insert = document.createElement("button");
         insert.type = "button";
         insert.className = "compose__inline-insert";
-        insert.textContent = form.dataset.i18nInsertInline || "Insert in article";
+        insert.textContent = form.dataset.i18nInsertInline || window.plamenuText("browser-insert-in-article");
         insert.addEventListener("click", () => {
           const field = form.querySelector("textarea[name=status]");
           if (!field) return;
@@ -2383,7 +2383,7 @@
             field.setSelectionRange(caret, caret);
             field.dispatchEvent(new Event("input", { bubbles: true }));
           }
-          insert.textContent = form.dataset.i18nInlineInserted || "Inserted in article";
+          insert.textContent = form.dataset.i18nInlineInserted || window.plamenuText("browser-inserted-in-article");
           field.focus();
         });
         inlineControl.append(tokenInput, insert);
@@ -2402,7 +2402,7 @@
       remove.innerHTML = svgIcon(ICON_REMOVE);
       remove.setAttribute(
         "aria-label",
-        (form.dataset.i18nRemoveNamed || "Remove __name__").replace(
+        (form.dataset.i18nRemoveNamed || window.plamenuText("browser-remove-name")).replace(
           "__name__",
           file.name
         )
@@ -2411,7 +2411,7 @@
       const bodyEl = document.createElement("div");
       bodyEl.className = "compose__attachment-body";
       const details = document.createElement('details'); details.className='compose__attachment-details';
-      const summary = document.createElement('summary'); summary.textContent=form.dataset.i18nMediaDetails || 'Description and accessibility';
+      const summary = document.createElement('summary'); summary.textContent=form.dataset.i18nMediaDetails || window.plamenuText("browser-description-and-accessibility");
       details.append(summary, altName);
       details.append(
         alt,
@@ -2526,7 +2526,7 @@
     add.className = "compose__poll-add";
     add.innerHTML = svgIcon(ICON_ADD);
     const addLabel = document.createElement("span");
-    addLabel.textContent = form.dataset.i18nAddOption || "Add option";
+    addLabel.textContent = form.dataset.i18nAddOption || window.plamenuText("browser-add-option");
     add.append(addLabel);
 
     // Both go before the duration/multiple controls, keeping the visual order.
@@ -2536,11 +2536,11 @@
     function refresh() {
       rows.forEach((row, i) => {
         row.input.placeholder = (
-          form.dataset.i18nPollChoice || "Choice __number__"
+          form.dataset.i18nPollChoice || window.plamenuText("browser-choice-number")
         ).replace("__number__", String(i + 1));
         row.input.setAttribute(
           "aria-label",
-          (form.dataset.i18nPollOption || "Poll option __number__").replace(
+          (form.dataset.i18nPollOption || window.plamenuText("browser-poll-option-number")).replace(
             "__number__",
             String(i + 1)
           )
@@ -2575,7 +2575,7 @@
       remove.innerHTML = svgIcon(ICON_REMOVE);
       remove.setAttribute(
         "aria-label",
-        form.dataset.i18nRemoveOption || "Remove option"
+        form.dataset.i18nRemoveOption || window.plamenuText("browser-remove-option")
       );
 
       li.append(input, remove);
@@ -3008,7 +3008,7 @@
         pane.scrollIntoView({ behavior: "smooth", block: "nearest" });
       } catch (_err) {
         pane.textContent =
-          form.dataset.i18nPreviewFailed || "Preview failed. Try again.";
+          form.dataset.i18nPreviewFailed || window.plamenuText("browser-preview-failed-try-again");
       } finally {
         button.disabled = false;
         button.removeAttribute("aria-busy");
@@ -3863,7 +3863,7 @@
     el.hidden = true;
     el.setAttribute("role", "dialog");
     el.setAttribute("aria-modal", "true");
-    el.setAttribute("aria-label", lightboxLabels.title || "Media viewer");
+    el.setAttribute("aria-label", lightboxLabels.title || window.plamenuText("browser-media-viewer"));
     el.innerHTML = `
       <div class="lightbox__stage">
         <div class="lightbox__track">
@@ -3933,10 +3933,10 @@
       scrollRestoration: null,
       scrollRestorationTimer: null,
     };
-    box.close.setAttribute("aria-label", lightboxLabels.close || "Close");
-    box.prev.setAttribute("aria-label", lightboxLabels.previous || "Previous");
-    box.next.setAttribute("aria-label", lightboxLabels.next || "Next");
-    box.post.textContent = lightboxLabels.post || "View post";
+    box.close.setAttribute("aria-label", lightboxLabels.close || window.plamenuText("browser-close"));
+    box.prev.setAttribute("aria-label", lightboxLabels.previous || window.plamenuText("browser-previous"));
+    box.next.setAttribute("aria-label", lightboxLabels.next || window.plamenuText("browser-next"));
+    box.post.textContent = lightboxLabels.post || window.plamenuText("browser-view-post");
     box.prev.addEventListener("click", (event) => {
       event.stopPropagation();
       moveLightbox(-1);
@@ -4226,7 +4226,7 @@
     box.alt.classList.toggle("is-expanded", expanded);
     box.alt.scrollTop = 0;
     box.altToggle.textContent = expanded
-      ? (lightboxLabels.less || "Show less") : (lightboxLabels.more || "Show more");
+      ? (lightboxLabels.less || window.plamenuText("browser-show-less")) : (lightboxLabels.more || window.plamenuText("browser-show-more"));
     box.altToggle.setAttribute("aria-expanded", String(expanded));
     syncLightboxDescriptionFocus();
   }
@@ -4239,7 +4239,7 @@
     box.alt.tabIndex = scrollable ? 0 : -1;
     if (scrollable) {
       box.alt.setAttribute("role", "region");
-      box.alt.setAttribute("aria-label", lightboxLabels.description || "Media description");
+      box.alt.setAttribute("aria-label", lightboxLabels.description || window.plamenuText("browser-media-description"));
     } else {
       box.alt.removeAttribute("role");
       box.alt.removeAttribute("aria-label");
@@ -4660,7 +4660,7 @@
     const kind = media instanceof HTMLAudioElement ? "audio" : "video";
     const note = document.createElement("span");
     note.className = "media__preparing";
-    note.textContent = `Preparing ${kind}…`;
+    note.textContent = window.plamenuText(kind === "audio" ? "browser-preparing-audio" : "browser-preparing-video");
     media.closest("figure")?.append(note);
     const src = media.getAttribute("src");
     // A long download can take minutes to fetch and remux; each probe is also
@@ -4681,7 +4681,7 @@
         // Transient network trouble: keep waiting.
       }
     }
-    note.textContent = `${kind[0].toUpperCase()}${kind.slice(1)} is still preparing — try again later.`;
+    note.textContent = window.plamenuText(kind === "audio" ? "browser-audio-still-preparing" : "browser-video-still-preparing");
   }
 
   // ---- HLS video (PeerTube) --------------------------------------------
@@ -5075,7 +5075,7 @@
       if (fresh) {
         select = document.createElement("select");
         select.className = "video-quality";
-        select.setAttribute("aria-label", "Video quality");
+        select.setAttribute("aria-label", window.plamenuText("browser-video-quality"));
       } else {
         select.replaceChildren();
         delete select.dataset.qualityPending;
@@ -5087,7 +5087,7 @@
         option.textContent = label;
         select.appendChild(option);
       };
-      addOption("-1", "Auto");
+      addOption("-1", window.plamenuText("browser-auto"));
       levels.forEach((level, index) => {
         // The native source playlist keeps the encoder resolution, which can
         // change on reconnect. Its advertised bandwidth is just an estimate.
@@ -5098,11 +5098,11 @@
         });
         addOption(
           String(index),
-          nativeSource ? 'Source' : level.height
+          nativeSource ? window.plamenuText("browser-source") : level.height
             ? level.height + "p"
             : level.bitrate
               ? Math.round(level.bitrate / 1000) + "k"
-              : "Audio",
+              : window.plamenuText("browser-audio"),
         );
       });
       select.value = "-1";
@@ -5151,7 +5151,7 @@
     if (audioUrl && !select.querySelector('option[value="audio"]')) {
       const option = document.createElement("option");
       option.value = "audio";
-      option.textContent = "Audio only";
+      option.textContent = window.plamenuText("browser-audio-only");
       select.appendChild(option);
     }
   }
@@ -5276,10 +5276,10 @@
         const notice = document.createElement('p');
         notice.className = 'media__live-recovery';
         notice.setAttribute('role','status');
-        notice.textContent = video.dataset.vodFallback || 'Adaptive playback failed. Using the standard video player; peer sharing is off for this playback.';
+        notice.textContent = video.dataset.vodFallback || window.plamenuText("browser-adaptive-playback-failed-using-the-standard-video-player-peer-sharing-is");
         const link = document.createElement('a');
         link.href = source;
-        link.textContent = video.dataset.vodBasic || 'Open standard video';
+        link.textContent = video.dataset.vodBasic || window.plamenuText("browser-open-standard-video");
         const actions = document.createElement('span');
         actions.className = 'media__live-recovery-actions';
         actions.appendChild(link);
@@ -5330,18 +5330,18 @@
       const message = document.createElement("p");
       message.className = "media__live-recovery";
       message.setAttribute("role", "status");
-      message.textContent = video.dataset.livePlaybackError || "Live playback was interrupted.";
+      message.textContent = video.dataset.livePlaybackError || window.plamenuText("browser-live-playback-was-interrupted");
       const actions = document.createElement("span");
       actions.className = "media__live-recovery-actions";
       if (progressive) {
         const basic = document.createElement("a");
         basic.href = progressive;
-        basic.textContent = video.dataset.liveBasic || "Try basic stream";
+        basic.textContent = video.dataset.liveBasic || window.plamenuText("browser-try-basic-stream");
         actions.appendChild(basic);
       }
       const refresh = document.createElement("a");
       refresh.href = window.location.href;
-      refresh.textContent = video.dataset.liveRefresh || "Refresh broadcast status";
+      refresh.textContent = video.dataset.liveRefresh || window.plamenuText("browser-refresh-broadcast-status");
       refresh.addEventListener("click", (event) => {
         event.preventDefault();
         window.location.reload();
@@ -5827,8 +5827,8 @@
       const heading = element('p', 'vod-controls__heading'); heading.textContent = labels.settings; options.append(heading);
       let quality = figure.querySelector('.video-quality');
       if (!quality && video.dataset.hls) {
-        quality = element('select', 'video-quality'); quality.setAttribute('aria-label', 'Video quality');
-        quality.add(new Option('Auto', '-1')); quality.value = '-1'; quality.disabled = true;
+        quality = element('select', 'video-quality'); quality.setAttribute('aria-label', window.plamenuText("browser-video-quality"));
+        quality.add(new Option(window.plamenuText("browser-auto"), '-1')); quality.value = '-1'; quality.disabled = true;
         quality.dataset.qualityPending = 'true';
       }
       if (quality) appendVodSetting(options, quality);
@@ -5949,7 +5949,7 @@
         seek.disabled = duration <= rangeStart;
         const behind = Math.max(0, duration - position);
         const atLiveEdge = isLive && (goLive ? goLive.hidden : behind <= 4);
-        const timeLabel = isLive ? (!atLiveEdge ? `−${format(behind)}` : (labels.live || 'Live')) : `${format(position)} / ${format(duration)}`;
+        const timeLabel = isLive ? (!atLiveEdge ? `−${format(behind)}` : (labels.live || window.plamenuText("browser-live"))) : `${format(position)} / ${format(duration)}`;
         seek.setAttribute('aria-valuetext', timeLabel);
         seek.style.setProperty('--vod-progress', `${duration > rangeStart ? (clamp(position) - rangeStart) / (duration - rangeStart) * 100 : 0}%`);
         time.textContent = timeLabel;
@@ -6892,7 +6892,7 @@
       input.addEventListener("change", () => {
         const limit = Number(input.dataset.maxBytes);
         const oversized = Array.from(input.files).some((file) => file.size > limit);
-        input.setCustomValidity(oversized ? `Choose a file no larger than ${limit / 1048576} MiB.` : "");
+        input.setCustomValidity(oversized ? window.plamenuText("browser-choose-a-file-no-larger-than-limit-mib", { limit: limit / 1048576 }) : "");
         if (oversized) input.reportValidity();
       });
     });
@@ -7038,7 +7038,7 @@
   async function videoJson(url, options) {
     const response = await fetch(url, { credentials: "same-origin", cache: "no-store", ...options });
     const value = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(value.error || `Upload request failed (${response.status})`);
+    if (!response.ok) throw new Error(value.error || window.plamenuText("browser-upload-request-failed-status", { status: response.status }));
     return value;
   }
 
@@ -7834,18 +7834,18 @@
     musicDock = player;
     player.classList.add('music-dock');
     player.setAttribute('role','region');
-    player.setAttribute('aria-label', player.querySelector('h1')?.textContent || 'Music player');
+    player.setAttribute('aria-label', player.querySelector('h1')?.textContent || window.plamenuText("browser-music-player"));
     const tools = document.createElement('div'); tools.className = 'music-dock__actions';
     const queue = document.createElement('button'); queue.type = 'button'; queue.className = 'button--quiet';
     queue.dataset.musicQueueToggle = ''; queue.setAttribute('aria-controls','music-player-panel');
-    queue.setAttribute('aria-label',player.dataset.queueLabel || 'Queue'); queue.title=player.dataset.queueLabel || 'Queue'; queue.innerHTML=svgIcon(audioIcons.queue); queue.setAttribute('aria-expanded','false');
+    queue.setAttribute('aria-label',player.dataset.queueLabel || window.plamenuText("browser-queue")); queue.title=player.dataset.queueLabel || window.plamenuText("browser-queue"); queue.innerHTML=svgIcon(audioIcons.queue); queue.setAttribute('aria-expanded','false');
     queue.addEventListener('click', () => setMusicQueue(player,!player.classList.contains('music-dock--expanded')));
     const details = player.querySelector('.music-player-detail');
     if(details) {details.classList.add('button--quiet'); tools.append(details);}
     tools.append(queue);
     const close = document.createElement('button'); close.type = 'button'; close.className = 'button--quiet';
-    close.setAttribute('aria-label',player.dataset.closeLabel || 'Close player');
-    close.title = player.dataset.closeLabel || 'Close player';
+    close.setAttribute('aria-label',player.dataset.closeLabel || window.plamenuText("browser-close-player"));
+    close.title = player.dataset.closeLabel || window.plamenuText("browser-close-player");
     close.innerHTML=svgIcon(audioIcons.close); close.classList.add('music-dock-close');
     close.addEventListener('click', () => {
       const restoreFocus = player.contains(document.activeElement);
@@ -7987,7 +7987,7 @@
         } catch {
           let error=form.querySelector('[role=alert]');
           if (!error) {error=document.createElement('p');error.setAttribute('role','alert');form.append(error);}
-          error.textContent=form.dataset.error || 'Could not play this track. Try again.';
+          error.textContent=form.dataset.error || window.plamenuText("browser-could-not-play-this-track-try-again");
         } finally { if(button) button.disabled=false; }
         return;
       }

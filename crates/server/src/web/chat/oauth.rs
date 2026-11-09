@@ -46,7 +46,8 @@ pub(super) struct Logins {
 
 fn invalid() -> ApiError {
     ApiError::BadRequest(
-        "Fediverse sign-in failed. Check your instance address and try again.".into(),
+        crate::web::i18n::Locale::current()
+            .plain("web-error-fediverse-sign-in-failed-check-your-instance-address-and"),
     )
 }
 fn remote_error() -> ApiError {
@@ -294,7 +295,7 @@ pub async fn callback(
     let frame_key = issue_frame_session(&state, flow.room, &session).await;
     Ok(([(header::SET_COOKIE,format!("chat_session={session}; Path=/chat; Secure; HttpOnly; SameSite=Lax; Max-Age=2592000")),
         (header::CACHE_CONTROL,"private, no-store".into())],
-        html!{p {"Signed in as " (user.display_name)} script data-frame-session=[frame_key] src="/assets/chat/signed-in.js" {}}).into_response())
+        html!{p lang=(super::super::i18n::Locale::from_headers(&headers).tag()) {(super::super::i18n::Locale::from_headers(&headers).text_with("chat-signed-in-as", &[("name", user.display_name.as_str())].into_iter().collect()))} script data-frame-session=[frame_key] src="/assets/chat/signed-in.js" {}}).into_response())
 }
 async fn issue_frame_session(state: &AppState, room: String, session: &str) -> Option<String> {
     let frame_key = generate_secret();

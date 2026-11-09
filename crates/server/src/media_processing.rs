@@ -217,7 +217,7 @@ pub fn validate_emoji_image(
         Ok(ImageFormat::Gif) => Ok(("image/gif", "gif")),
         Ok(ImageFormat::WebP) => Ok(("image/webp", "webp")),
         _ => Err(unsupported(
-            "the file is not a supported PNG, GIF, or WebP image",
+            "media-validation-the-file-is-not-a-supported-png",
         )),
     }
 }
@@ -245,8 +245,8 @@ pub struct ProcessedImage {
     pub blurhash: Option<String>,
 }
 
-fn unsupported(reason: &str) -> ApiError {
-    ApiError::Unprocessable(format!("Validation failed: {reason}"))
+fn unsupported(message_id: &str) -> ApiError {
+    ApiError::Unprocessable(crate::web::i18n::Locale::current().plain(message_id))
 }
 
 /// True when the bytes are an image we process in-request (the still-image
@@ -681,7 +681,9 @@ fn parse_pam(input: &[u8]) -> Result<DynamicImage, ApiError> {
     }
     let pixels = u64::from(width) * u64::from(height);
     if pixels > MAX_PIXELS {
-        return Err(unsupported("Image dimensions exceed the limit"));
+        return Err(unsupported(
+            "media-validation-image-dimensions-exceed-the-limit",
+        ));
     }
     let expected =
         usize::try_from(pixels.saturating_mul(4)).map_err(|e| ApiError::Internal(Box::new(e)))?;
@@ -789,7 +791,9 @@ fn decode_ffmpeg_image(
     avif: Option<&ParsedAvif>,
 ) -> Result<DynamicImage, ApiError> {
     if avif.is_some_and(|avif| u64::from(avif.width) * u64::from(avif.height) > MAX_PIXELS) {
-        return Err(unsupported("Image dimensions exceed the limit"));
+        return Err(unsupported(
+            "media-validation-image-dimensions-exceed-the-limit",
+        ));
     }
     let dir = tempfile::tempdir().map_err(|e| ApiError::Internal(Box::new(e)))?;
     let output = dir.path().join("out.pam");
@@ -1065,7 +1069,7 @@ fn process_image_with_canvas(
     canvas: Option<(u32, u32)>,
 ) -> Result<ProcessedImage, ApiError> {
     if input.len() > MAX_UPLOAD_BYTES.min(params.max_image_bytes) {
-        return Err(unsupported("File size exceeds the limit"));
+        return Err(unsupported("media-validation-file-size-exceeds-the-limit"));
     }
     // AVIF and JPEG XL decode through FFmpeg. JXL is ALWAYS re-encoded — under
     // passthrough it falls to the photo branch below, so a format most clients
@@ -1078,12 +1082,14 @@ fn process_image_with_canvas(
         None
     } else {
         let format = image::guess_format(input)
-            .map_err(|_| unsupported("File content type is not supported"))?;
+            .map_err(|_| unsupported("media-validation-file-content-type-is-not-supported"))?;
         if !matches!(
             format,
             ImageFormat::Jpeg | ImageFormat::Png | ImageFormat::WebP | ImageFormat::Gif
         ) {
-            return Err(unsupported("File content type is not supported"));
+            return Err(unsupported(
+                "media-validation-file-content-type-is-not-supported",
+            ));
         }
         Some(format)
     };
@@ -1098,18 +1104,24 @@ fn process_image_with_canvas(
     };
     let decoded = match (format, avif.as_ref(), jxl) {
         (Some(format), None, false) => image::load_from_memory_with_format(input, format)
-            .map_err(|_| unsupported("File is not a readable image"))?,
+            .map_err(|_| unsupported("media-validation-unreadable-image"))?,
         (None, Some(avif), false) => {
             decode_ffmpeg_image(input, "avif", &params.ffmpeg_path, Some(avif))
-                .map_err(|_| unsupported("File is not a readable image"))?
+                .map_err(|_| unsupported("media-validation-unreadable-image"))?
         }
         (None, None, true) => decode_ffmpeg_image(input, "jxl", &params.ffmpeg_path, None)
-            .map_err(|_| unsupported("File is not a readable image"))?,
-        _ => return Err(unsupported("File content type is not supported")),
+            .map_err(|_| unsupported("media-validation-unreadable-image"))?,
+        _ => {
+            return Err(unsupported(
+                "media-validation-file-content-type-is-not-supported",
+            ));
+        }
     };
     let (width, height) = decoded.dimensions();
     if u64::from(width) * u64::from(height) > MAX_PIXELS {
-        return Err(unsupported("Image dimensions exceed the limit"));
+        return Err(unsupported(
+            "media-validation-image-dimensions-exceed-the-limit",
+        ));
     }
 
     // Federation poster only: contain the full frame on an opaque canvas.
@@ -1256,9 +1268,9 @@ pub async fn process_image_blocking(
     params: EncodeParams,
 ) -> Result<ProcessedImage, ApiError> {
     let _permit = crate::media_gate::acquire().await;
-    tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(crate::web::i18n::Locale::capture(move || {
         process_image(&input, max_edge, None, FullMedia::Jpeg, &params)
-    })
+    }))
     .await
     .map_err(|e| ApiError::Internal(Box::new(e)))?
 }
@@ -1271,9 +1283,11 @@ pub async fn process_native_video_poster_blocking(
     params: EncodeParams,
 ) -> Result<ProcessedImage, ApiError> {
     let _permit = crate::media_gate::acquire().await;
-    tokio::task::spawn_blocking(move || process_image(&input, 640, None, FullMedia::Avif, &params))
-        .await
-        .map_err(|e| ApiError::Internal(Box::new(e)))?
+    tokio::task::spawn_blocking(crate::web::i18n::Locale::capture(move || {
+        process_image(&input, 640, None, FullMedia::Avif, &params)
+    }))
+    .await
+    .map_err(|e| ApiError::Internal(Box::new(e)))?
 }
 
 /// `PeerTube`'s player and cards currently select 16:9 thumbnails exclusively.
@@ -1283,7 +1297,7 @@ pub async fn process_video_poster_blocking(
     params: EncodeParams,
 ) -> Result<ProcessedImage, ApiError> {
     let _permit = crate::media_gate::acquire().await;
-    tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(crate::web::i18n::Locale::capture(move || {
         process_image_with_canvas(
             &input,
             640,
@@ -1292,7 +1306,7 @@ pub async fn process_video_poster_blocking(
             &params,
             Some((640, 360)),
         )
-    })
+    }))
     .await
     .map_err(|e| ApiError::Internal(Box::new(e)))?
 }
@@ -1306,9 +1320,9 @@ pub async fn process_upload_blocking(
     params: EncodeParams,
 ) -> Result<ProcessedImage, ApiError> {
     let _permit = crate::media_gate::acquire().await;
-    tokio::task::spawn_blocking(move || {
+    tokio::task::spawn_blocking(crate::web::i18n::Locale::capture(move || {
         process_image(&input, params.max_edge, Some(preview), full, &params)
-    })
+    }))
     .await
     .map_err(|e| ApiError::Internal(Box::new(e)))?
 }
@@ -1384,9 +1398,11 @@ pub async fn process_cached_image_blocking(
     params: EncodeParams,
 ) -> Result<Option<ProcessedImage>, ApiError> {
     let _permit = crate::media_gate::acquire().await;
-    tokio::task::spawn_blocking(move || process_cached_image(&input, max_edge, &params))
-        .await
-        .map_err(|e| ApiError::Internal(Box::new(e)))
+    tokio::task::spawn_blocking(crate::web::i18n::Locale::capture(move || {
+        process_cached_image(&input, max_edge, &params)
+    }))
+    .await
+    .map_err(|e| ApiError::Internal(Box::new(e)))
 }
 
 /// The `(content_type, extension)` for storing an image as arrived, sniffed
@@ -1456,9 +1472,11 @@ pub async fn process_site_upload_blocking(
     input: Vec<u8>,
 ) -> Result<ProcessedSiteUpload, ApiError> {
     let _permit = crate::media_gate::acquire().await;
-    tokio::task::spawn_blocking(move || process_site_upload(&var, &input))
-        .await
-        .map_err(|e| ApiError::Internal(Box::new(e)))?
+    tokio::task::spawn_blocking(crate::web::i18n::Locale::capture(move || {
+        process_site_upload(&var, &input)
+    }))
+    .await
+    .map_err(|e| ApiError::Internal(Box::new(e)))?
 }
 
 fn process_site_upload(var: &str, input: &[u8]) -> Result<ProcessedSiteUpload, ApiError> {
@@ -1472,7 +1490,7 @@ fn process_site_upload(var: &str, input: &[u8]) -> Result<ProcessedSiteUpload, A
     // reproducible regardless of the media knobs.
     let original = process_image(input, 2400, None, FullMedia::Jpeg, &EncodeParams::default())?;
     let decoded = image::load_from_memory(&original.bytes)
-        .map_err(|_| unsupported("File is not a readable image"))?;
+        .map_err(|_| unsupported("media-validation-unreadable-image"))?;
 
     let geometries: Vec<(String, u32, u32)> = match var {
         "thumbnail" => THUMBNAIL_STYLES

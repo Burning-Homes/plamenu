@@ -16,14 +16,20 @@ pub struct Language {
 }
 
 impl Language {
+    /// Localized language name; the code and native name remain stable.
+    pub(crate) fn display_name(&self, locale: crate::web::i18n::Locale) -> String {
+        locale.text(&format!("language-name-{}", self.code))
+    }
+
     /// The dropdown/checklist label: the native name, with the English name
     /// alongside when it differs ("Deutsch (German)").
     #[must_use]
     pub fn label(&self) -> String {
-        if self.native == self.english {
+        let display = self.display_name(crate::web::i18n::Locale::current());
+        if self.native == display {
             self.native.to_owned()
         } else {
-            format!("{} ({})", self.native, self.english)
+            format!("{} ({display})", self.native)
         }
     }
 }

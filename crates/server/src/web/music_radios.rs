@@ -86,7 +86,7 @@ fn creation_problem(user: &WebUser, draft: &New, message: &str) -> Response {
                 p {(l.text("music-radio-name-error"))}
             } @else {
                 p {(l.text("music-radio-create-error"))}
-                p lang="en" {(message)}
+                p {(message)}
             }
         }
         (creation_form(user, Some(draft)))
@@ -235,7 +235,9 @@ fn form(user: &WebUser, body: &Bytes) -> Result<Vec<(String, String)>, ApiError>
     user.current.require_scope("write:statuses")?;
     let pairs = settings::form_pairs(body).map_err(ApiError::Unprocessable)?;
     if settings::field(&pairs, "csrf") != Some(user.csrf.as_str()) {
-        return Err(ApiError::Forbidden("Invalid form token".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-form-token"),
+        ));
     }
     Ok(pairs)
 }
@@ -252,7 +254,11 @@ fn revision(pairs: &[(String, String)]) -> Result<i64, ApiError> {
     settings::field(pairs, "revision")
         .and_then(|s| s.parse().ok())
         .filter(|v| *v > 0)
-        .ok_or_else(|| ApiError::Unprocessable("Invalid radio revision".into()))
+        .ok_or_else(|| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-radio-revision"),
+            )
+        })
 }
 pub async fn create(
     State(state): State<AppState>,
@@ -316,7 +322,11 @@ pub async fn grant(
     let enabled = match settings::field(&pairs, "operation") {
         Some("grant") => true,
         Some("revoke") => false,
-        _ => return Err(ApiError::Unprocessable("Choose grant or revoke".into())),
+        _ => {
+            return Err(ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-choose-grant-or-revoke"),
+            ));
+        }
     };
     music_radios::grant(&state, user.current.account.id, id, member.id, enabled).await?;
     Ok(settings::redirect_to(&format!("/music/radios/{id}")))

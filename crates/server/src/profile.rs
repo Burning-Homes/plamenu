@@ -467,47 +467,42 @@ fn is_valid_attribution_domain(domain: &str) -> bool {
         && !domain.ends_with(['.', '-'])
 }
 
-fn validation_error(message: &str) -> ApiError {
-    ApiError::Unprocessable(format!("Validation failed: {message}"))
+fn validation_error(key: &str) -> ApiError {
+    ApiError::Unprocessable(crate::web::i18n::Locale::current().plain(key))
 }
 
 fn validate(changes: &ProfileChanges) -> Result<(), ApiError> {
     if let Some(name) = &changes.display_name
         && name.chars().count() > MAX_DISPLAY_NAME_CHARS
     {
-        return Err(validation_error(
-            "Display name is too long (maximum is 30 characters)",
-        ));
+        return Err(validation_error("profile-validation-name"));
     }
     if let Some(note) = &changes.note
         && note.chars().count() > MAX_NOTE_CHARS
     {
-        return Err(validation_error(
-            "Note is too long (maximum is 500 characters)",
-        ));
+        return Err(validation_error("profile-validation-bio"));
     }
     if let Some(fields) = &changes.fields {
         if fields.len() > MAX_FIELDS {
-            return Err(validation_error("Too many profile fields"));
+            return Err(validation_error("profile-validation-fields"));
         }
         for (name, value) in fields {
             if name.chars().count() > MAX_FIELD_CHARS || value.chars().count() > MAX_FIELD_CHARS {
-                return Err(validation_error(
-                    "Fields are too long (maximum is 255 characters)",
-                ));
+                return Err(validation_error("profile-validation-field-size"));
             }
         }
     }
     if let Some(domains) = &changes.attribution_domains {
         if domains.len() > ATTRIBUTION_DOMAINS_LIMIT {
-            return Err(validation_error(
-                "Attribution domains are too long (maximum is 100 characters)",
-            ));
+            return Err(validation_error("profile-validation-domains"));
         }
         if let Some(bad) = domains.iter().find(|d| !is_valid_attribution_domain(d)) {
-            return Err(validation_error(&format!(
-                "Attribution domains {bad} is not a valid domain name"
-            )));
+            return Err(ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain_with(
+                    "profile-validation-domain",
+                    &[("domain", bad.as_str())].into_iter().collect(),
+                ),
+            ));
         }
     }
     Ok(())

@@ -349,10 +349,11 @@ async fn edit(
         release_year: if year.is_empty() {
             None
         } else {
-            Some(
-                year.parse()
-                    .map_err(|_| ApiError::Unprocessable("Invalid release year".into()))?,
-            )
+            Some(year.parse().map_err(|_| {
+                ApiError::Unprocessable(
+                    crate::web::i18n::Locale::current().plain("web-error-invalid-release-year"),
+                )
+            })?)
         },
     };
     music_entities::update(&state, user.current.account.id, kind, id, &input).await?;
@@ -512,10 +513,11 @@ async fn create(
         release_year: if year.is_empty() {
             None
         } else {
-            Some(
-                year.parse()
-                    .map_err(|_| ApiError::Unprocessable("Invalid release year".into()))?,
-            )
+            Some(year.parse().map_err(|_| {
+                ApiError::Unprocessable(
+                    crate::web::i18n::Locale::current().plain("web-error-invalid-release-year"),
+                )
+            })?)
         },
         artist_id: Some(field("artist_id")).filter(|s| !s.is_empty()),
     };

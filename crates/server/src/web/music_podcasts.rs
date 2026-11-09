@@ -91,7 +91,11 @@ pub async fn show(
     let oldest = match query.sort.as_deref() {
         None | Some("newest") => false,
         Some("oldest") => true,
-        _ => return Err(ApiError::Unprocessable("Invalid episode order".into())),
+        _ => {
+            return Err(ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-episode-order"),
+            ));
+        }
     };
     let episodes =
         music_podcasts::episodes(&state, id, user.current.account.id, oldest, query.offset).await?;
@@ -173,7 +177,9 @@ fn fields(user: &WebUser, body: &Bytes) -> Result<Vec<(String, String)>, ApiErro
     user.current.require_scope("write:statuses")?;
     let fields = settings::form_pairs(body).map_err(ApiError::Unprocessable)?;
     if settings::field(&fields, "csrf") != Some(user.csrf.as_str()) {
-        return Err(ApiError::Forbidden("Invalid form token".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-form-token"),
+        ));
     }
     Ok(fields)
 }
@@ -242,7 +248,11 @@ pub async fn played(
     let enabled = match settings::field(&fields, "enabled") {
         Some("true") => true,
         Some("false") => false,
-        _ => return Err(ApiError::Unprocessable("Invalid played state".into())),
+        _ => {
+            return Err(ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-played-state"),
+            ));
+        }
     };
     music_podcasts::played(&state, user.current.account.id, id, enabled).await?;
     Ok(settings::redirect_to(&format!(
@@ -301,7 +311,11 @@ pub async fn collect(
     let fields = fields(&user, &body)?;
     let collection = settings::field(&fields, "collection")
         .and_then(|v| v.parse::<i64>().ok())
-        .ok_or_else(|| ApiError::Unprocessable("Choose a music collection".into()))?;
+        .ok_or_else(|| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-choose-a-music-collection"),
+            )
+        })?;
     let current =
         crate::music_collections::get(&state, collection, Some(user.current.account.id)).await?;
     crate::music_collections::add(
@@ -350,7 +364,11 @@ pub async fn played_page(
     let enabled = match settings::field(&fields, "enabled") {
         Some("true") => true,
         Some("false") => false,
-        _ => return Err(ApiError::Unprocessable("Invalid played state".into())),
+        _ => {
+            return Err(ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-played-state"),
+            ));
+        }
     };
     if let Err(error) =
         music_podcasts::played_batch(&state, user.current.account.id, show, &episodes, enabled)
@@ -375,7 +393,11 @@ pub async fn collect_page(
         .collect::<Result<Vec<_>, _>>()?;
     let (collection, revision) = settings::field(&fields, "collection")
         .and_then(|s| s.split_once(':'))
-        .ok_or_else(|| ApiError::Unprocessable("Choose a collection".into()))?;
+        .ok_or_else(|| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-choose-a-collection"),
+            )
+        })?;
     crate::music_collections::add_podcast_episodes(
         &state,
         user.current.account.id,

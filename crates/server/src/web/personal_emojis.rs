@@ -52,26 +52,14 @@ pub async fn catalog(
 
 fn error_message(code: Option<&str>) -> Option<&'static str> {
     match code {
-        Some("permission") => Some("Your role does not allow uploading or borrowing custom emoji."),
-        Some("limit") => Some(
-            "You have reached this server's personal custom emoji limit. Delete one before adding another.",
-        ),
-        Some("shortcode") => Some(
-            "That shortcode is already used by one of your custom emoji. Choose a different shortcode.",
-        ),
-        Some("origin") => {
-            Some("That emoji is already in your personal collection or is available instance-wide.")
-        }
-        Some("immutable") => Some(
-            "Borrowed emoji cannot be renamed or recategorized. You can delete it and borrow it again.",
-        ),
-        Some("missing") => Some("That custom emoji no longer exists."),
-        Some("invalid-shortcode") => {
-            Some("Use 2–128 letters, numbers, or underscores for the shortcode.")
-        }
-        Some("borrow") => Some(
-            "The custom emoji could not be borrowed. Return to its source and try again; if this continues, contact an administrator.",
-        ),
+        Some("permission") => Some("emoji-error-your-role-does-not-allow-uploading"),
+        Some("limit") => Some("emoji-error-personal-limit"),
+        Some("shortcode") => Some("emoji-error-that-shortcode-is-already-used-by"),
+        Some("origin") => Some("emoji-error-that-emoji-is-already-in-your"),
+        Some("immutable") => Some("emoji-error-borrowed-emoji-cannot-be-renamed-or"),
+        Some("missing") => Some("emoji-error-that-custom-emoji-no-longer-exists"),
+        Some("invalid-shortcode") => Some("emoji-error-shortcode-format"),
+        Some("borrow") => Some("emoji-error-the-custom-emoji-could-not-be"),
         _ => None,
     }
 }
@@ -93,49 +81,49 @@ pub async fn index(
     let body = html! {
         div.settings-stack {
             @if query.saved.is_some() {
-                p.settings__saved role="status" { "Custom emoji saved." }
+                p.settings__saved role="status" { (user.locale.text("ui-personal-emojis-custom-emoji-saved")) }
             }
             @if let Some(message) = error_message(query.error.as_deref()) {
-                p.settings__error role="alert" { (message) }
+                p.settings__error role="alert" { (user.locale.text(message)) }
             }
             p.custom-emoji__lead {
-                "Personal emoji appear before server emoji in composers and reaction pickers. "
-                @if limit == 0 { "This server has no personal emoji limit." }
-                @else { (emojis.len()) " of " (limit) " slots used." }
+                (user.locale.text("ui-personal-emojis-personal-emoji-appear-before-server-emoji-in-composers-and-reaction")) " "
+                @if limit == 0 { (user.locale.text("ui-personal-emojis-this-server-has-no-personal-emoji-limit")) }
+                @else { (emojis.len()) " " (user.locale.text("ui-personal-emojis-of")) " " (limit) " " (user.locale.text("ui-personal-emojis-slots-used")) }
             }
             @if can_add {
                 form.settings-form method="post" action="/web/settings/custom-emojis" enctype="multipart/form-data" {
                     input type="hidden" name="csrf" value=(&user.csrf);
                     fieldset.settings-form__group {
-                        legend { "Upload a custom emoji" }
+                        legend { (user.locale.text("ui-personal-emojis-upload-a-custom-emoji")) }
                         label.settings-field {
-                            span.settings-field__label { "Shortcode" }
-                            span.settings-field__hint { "Use 2–128 letters, numbers, or underscores." }
+                            span.settings-field__label { (user.locale.text("ui-personal-emojis-shortcode")) }
+                            span.settings-field__hint { (user.locale.text("ui-personal-emojis-use-2-128-letters-numbers-or-underscores")) }
                             input type="text" name="shortcode" pattern="[A-Za-z0-9_]{2,128}" required;
                         }
                         label.settings-field {
-                            span.settings-field__label { "Category" }
-                            span.settings-field__hint { "Optional. This groups the emoji in your picker." }
-                            input type="text" name="category" maxlength="100" placeholder="Uncategorized";
+                            span.settings-field__label { (user.locale.text("ui-personal-emojis-category")) }
+                            span.settings-field__hint { (user.locale.text("ui-personal-emojis-optional-this-groups-the-emoji-in-your-picker")) }
+                            input type="text" name="category" maxlength="100" placeholder=(user.locale.text("ui-personal-emojis-uncategorized"));
                         }
                         label.settings-field {
-                            span.settings-field__label { "Image" }
+                            span.settings-field__label { (user.locale.text("ui-personal-emojis-image")) }
                             span.settings-field__hint {
-                                "PNG, GIF, or WebP, up to " (emoji_settings.max_file_size_kb) " KiB."
+                                (user.locale.text("ui-personal-emojis-png-gif-or-webp-up-to")) " " (emoji_settings.max_file_size_kb) " " (user.locale.text("ui-personal-emojis-kib"))
                             }
                             input type="file" name="image" accept="image/png,image/gif,image/webp" required;
                         }
                         div.settings-form__actions {
-                            button type="submit" { "Upload" }
+                            button type="submit" { (user.locale.text("ui-personal-emojis-upload")) }
                         }
                     }
                 }
             } @else {
-                p.settings__error { "Your role cannot add new personal emoji. You can still manage or delete the ones already here." }
+                p.settings__error { (user.locale.text("ui-personal-emojis-your-role-cannot-add-new-personal-emoji-you-can-still")) }
             }
             section.settings-stack__item.custom-emoji__collection {
-                h3.settings-subhead { "Your custom emoji" }
-                @if emojis.is_empty() && promoted.is_empty() { p.empty { "You have no personal custom emoji." } }
+                h3.settings-subhead { (user.locale.text("ui-personal-emojis-your-custom-emoji")) }
+                @if emojis.is_empty() && promoted.is_empty() { p.empty { (user.locale.text("ui-personal-emojis-you-have-no-personal-custom-emoji")) } }
                 @for emoji in &emojis { (personal_row(&state, &user, emoji)) }
                 @for (shortcode,image) in &promoted{
                     article.admin-record.admin-emoji {div.admin-emoji__identity{
@@ -149,7 +137,7 @@ pub async fn index(
     Ok(super::settings::settings_shell(
         &user,
         "/settings/custom-emojis",
-        "Custom emoji",
+        &user.locale.text("ui-personal-emojis-custom-emoji"),
         &body,
     ))
 }
@@ -164,7 +152,7 @@ fn personal_row(state: &AppState, user: &WebUser, emoji: &ManagedCustomEmoji) ->
                     img.admin-emoji__preview src=(image) alt=(format!(":{}:", emoji.shortcode));
                     div {
                         strong { ":" (emoji.shortcode) ":" }
-                        @if emoji.borrowed { span.admin-badge { "Borrowed" } }
+                        @if emoji.borrowed { span.admin-badge { (user.locale.text("ui-personal-emojis-borrowed")) } }
                         @if emoji.borrowed {
                             @if let Some(category) = &emoji.category {
                                 span.admin-table__sub { (category) }
@@ -174,32 +162,32 @@ fn personal_row(state: &AppState, user: &WebUser, emoji: &ManagedCustomEmoji) ->
                 }
             }
             @if emoji.borrowed {
-                p.admin-record__stats { "Borrowed emoji keep their original name and category." }
+                p.admin-record__stats { (user.locale.text("ui-personal-emojis-borrowed-emoji-keep-their-original-name-and-category")) }
             } @else {
                 form.admin-emoji__moderation id=(&edit_form_id) method="post" action=(format!("/web/settings/custom-emojis/{}/update", emoji.id)) {
                     input type="hidden" name="csrf" value=(&user.csrf);
                     label.admin-emoji__field {
-                        span { "Shortcode" }
+                        span { (user.locale.text("ui-personal-emojis-shortcode")) }
                         input type="text" name="shortcode" value=(&emoji.shortcode) pattern="[A-Za-z0-9_]{2,128}" required;
                     }
                     label.admin-emoji__field {
-                        span { "Category" }
-                        input type="text" name="category" value=(emoji.category.as_deref().unwrap_or("")) maxlength="100" placeholder="Uncategorized";
+                        span { (user.locale.text("ui-personal-emojis-category")) }
+                        input type="text" name="category" value=(emoji.category.as_deref().unwrap_or("")) maxlength="100" placeholder=(user.locale.text("ui-personal-emojis-uncategorized"));
                     }
                 }
             }
             div.admin-actions.admin-emoji__actions {
                 @if !emoji.borrowed {
-                    button type="submit" form=(&edit_form_id) { "Save" }
+                    button type="submit" form=(&edit_form_id) { (user.locale.text("ui-personal-emojis-save")) }
                 }
                 @let delete_action = format!("/web/settings/custom-emojis/{}/delete", emoji.id);
-                @let delete_message = "Delete this personal emoji? Existing posts keep their historical image.";
+                @let delete_message = user.locale.text("confirm-personal-emojis");
                 form.settings-inline-form method="post" action=(view::CONFIRM_PATH)
                     data-confirm=(delete_message) data-confirm-action=(&delete_action) {
                     input type="hidden" name="csrf" value=(&user.csrf);
                     input type="hidden" name="return_to" value="/settings/custom-emojis";
-                    (view::confirmation_fields(&delete_action, Some(delete_message)))
-                    button.admin-danger type="submit" { "Delete" }
+                    (view::confirmation_fields(&delete_action, Some(&delete_message)))
+                    button.admin-danger type="submit" { (user.locale.text("ui-personal-emojis-delete")) }
                 }
             }
         }
@@ -216,11 +204,12 @@ pub async fn create(
     let mut shortcode = String::new();
     let mut category = String::new();
     let mut image = Vec::new();
-    while let Some(field) = multipart
-        .next_field()
-        .await
-        .map_err(|e| bad_request(format!("The upload form could not be read: {e}")))?
-    {
+    while let Some(field) = multipart.next_field().await.map_err(|e| {
+        bad_request(crate::web::i18n::Locale::current().plain_with(
+            "web-error-the-upload-form-could-not-be-read-e",
+            &[("e", (e).to_string())].into_iter().collect(),
+        ))
+    })? {
         match field.name().unwrap_or_default() {
             "csrf" => csrf = field.text().await.unwrap_or_default(),
             "shortcode" => shortcode = field.text().await.unwrap_or_default(),
@@ -229,7 +218,12 @@ pub async fn create(
                 image = field
                     .bytes()
                     .await
-                    .map_err(|e| bad_request(format!("The image upload was interrupted: {e}")))?
+                    .map_err(|e| {
+                        bad_request(crate::web::i18n::Locale::current().plain_with(
+                            "web-error-the-image-upload-was-interrupted-e",
+                            &[("e", (e).to_string())].into_iter().collect(),
+                        ))
+                    })?
                     .to_vec();
             }
             _ => {}
@@ -243,21 +237,29 @@ pub async fn create(
         return Ok(redirect("error=invalid-shortcode"));
     }
     if image.is_empty() {
-        return Err(bad_request("Choose an image to upload.".into()));
+        return Err(bad_request(
+            user.locale
+                .text("ui-personal-emojis-choose-an-image-to-upload"),
+        ));
     }
     let max_bytes = custom_emoji::settings(&state.pool)
         .await
         .map_err(api_err)?
         .max_file_size_bytes();
-    let (content_type, extension) = validate_emoji_image(&image, max_bytes)
-        .map_err(|e| bad_request(format!("The emoji image was rejected: {e}")))?;
+    let (content_type, extension) = validate_emoji_image(&image, max_bytes).map_err(|e| {
+        bad_request(crate::web::i18n::Locale::current().plain_with(
+            "web-error-the-emoji-image-was-rejected-e",
+            &[("e", (e).to_string())].into_iter().collect(),
+        ))
+    })?;
     let file_name = format!("{}.{}", plamenu_db::id::next(), extension);
     let size = i64::try_from(image.len()).unwrap_or(i64::MAX);
-    state
-        .media
-        .put(&file_name, image)
-        .await
-        .map_err(|e| bad_request(format!("The emoji image could not be stored: {e}")))?;
+    state.media.put(&file_name, image).await.map_err(|e| {
+        bad_request(crate::web::i18n::Locale::current().plain_with(
+            "web-error-the-emoji-image-could-not-be-stored-e",
+            &[("e", (e).to_string())].into_iter().collect(),
+        ))
+    })?;
     let category = clean_category(&category);
     let result = match custom_emoji::create_personal_upload(
         &state.pool,
@@ -276,8 +278,9 @@ pub async fn create(
             if matches!(error, plamenu_db::DbError::UploadLimit) {
                 return Err(api_err(error));
             }
-            return Err(bad_request(format!(
-                "The personal emoji could not be recorded: {error}"
+            return Err(bad_request(crate::web::i18n::Locale::current().plain_with(
+                "web-error-the-personal-emoji-could-not-be-recorded-error",
+                &[("error", (error).to_string())].into_iter().collect(),
             )));
         }
     };
@@ -369,9 +372,16 @@ pub async fn borrow(
 ) -> Result<Response, Response> {
     let back = borrow_return(form.return_to.as_deref());
     let fail = |message: String| borrow_error(back.as_deref(), &message);
+    let detail = |key, error: String| {
+        fail(
+            user.locale
+                .plain_with(key, &[("detail", error)].into_iter().collect()),
+        )
+    };
     if !user.can(permission::UPLOAD_CUSTOM_EMOJIS) {
         return Err(fail(
-            "Your role does not allow uploading or borrowing custom emoji.".into(),
+            user.locale
+                .plain("emoji-borrow-your-role-does-not-allow-uploading"),
         ));
     }
     if !user.csrf_ok(&form.csrf) {
@@ -379,60 +389,43 @@ pub async fn borrow(
     }
     let source = custom_emoji::find_managed_by_id(&state.pool, id)
         .await
-        .map_err(|e| fail(format!("The source emoji could not be checked: {e}")))?
+        .map_err(|e| {
+            detail(
+                "emoji-borrow-the-source-emoji-could-not-be-checked-e",
+                e.to_string(),
+            )
+        })?
         .filter(|e| !e.disabled && !e.retired)
-        .ok_or_else(|| fail("That source emoji is no longer available.".into()))?;
-    let bytes = if let Some(domain) = source.domain.as_deref() {
-        // A remote row's local file is only a display-cache rendition and may
-        // have been transcoded (for example, to AVIF). Borrow the canonical
-        // asset advertised by its origin instead of copying that derivative.
-        let url = source.image_remote_url.as_deref().ok_or_else(|| {
-            fail("The source server did not advertise an image for this emoji.".into())
+        .ok_or_else(|| {
+            fail(
+                user.locale
+                    .plain("emoji-borrow-that-source-emoji-is-no-longer"),
+            )
         })?;
-        if plamenu_db::instance_policy::domain_rejects_media(&state.pool, domain)
-            .await
-            .map_err(|e| fail(format!("The server media policy could not be checked: {e}")))?
-        {
-            return Err(fail(format!(
-                "Images from {domain} are blocked by this server's media policy."
-            )));
-        }
-        state
-            .federation
-            .fetch_media(url)
-            .await
-            .map_err(|e| {
-                fail(format!(
-                    "The source server's emoji image could not be downloaded: {e}"
-                ))
-            })?
-            .bytes
-    } else if let Some(file) = &source.image_file_name {
-        state
-            .media
-            .get(file)
-            .await
-            .map_err(|e| fail(format!("The source emoji image could not be read: {e}")))?
-    } else {
-        return Err(fail("The source emoji has no usable image.".into()));
-    };
+    let bytes = borrow_bytes(&state, &source, user.locale, back.as_deref()).await?;
     let max_bytes = custom_emoji::settings(&state.pool)
         .await
         .map_err(|e| {
-            fail(format!(
-                "The custom emoji file limit could not be checked: {e}"
-            ))
+            detail(
+                "emoji-borrow-the-custom-emoji-file-limit-could-not-be-checked-e",
+                e.to_string(),
+            )
         })?
         .max_file_size_bytes();
-    let (content_type, extension) = validate_emoji_image(&bytes, max_bytes)
-        .map_err(|e| fail(format!("The borrowed emoji image was rejected: {e}")))?;
+    let (content_type, extension) = validate_emoji_image(&bytes, max_bytes).map_err(|e| {
+        detail(
+            "emoji-borrow-the-borrowed-emoji-image-was-rejected-e",
+            e.to_string(),
+        )
+    })?;
     let file_name = format!("{}.{}", plamenu_db::id::next(), extension);
     let size = i64::try_from(bytes.len()).unwrap_or(i64::MAX);
-    state
-        .media
-        .put(&file_name, bytes)
-        .await
-        .map_err(|e| fail(format!("The borrowed emoji image could not be stored: {e}")))?;
+    state.media.put(&file_name, bytes).await.map_err(|e| {
+        detail(
+            "emoji-borrow-the-borrowed-emoji-image-could-not-be-stored-e",
+            e.to_string(),
+        )
+    })?;
     let result = match custom_emoji::create_personal_borrow(
         &state.pool,
         user.current.account.id,
@@ -449,12 +442,70 @@ pub async fn borrow(
             if matches!(error, plamenu_db::DbError::UploadLimit) {
                 return Err(api_err(error));
             }
-            return Err(fail(format!(
-                "The borrowed emoji could not be recorded: {error}"
-            )));
+            return Err(detail(
+                "emoji-borrow-the-borrowed-emoji-could-not-be-recorded-error",
+                error.to_string(),
+            ));
         }
     };
     finish_create(&state, &file_name, result).await
+}
+
+async fn borrow_bytes(
+    state: &AppState,
+    source: &ManagedCustomEmoji,
+    locale: crate::web::i18n::Locale,
+    back: Option<&str>,
+) -> Result<Vec<u8>, Response> {
+    let fail = |message: String| borrow_error(back, &message);
+    let detail = |key, error: String| {
+        fail(locale.plain_with(key, &[("detail", error)].into_iter().collect()))
+    };
+    let bytes = if let Some(domain) = source.domain.as_deref() {
+        // A remote row's local file is only a display-cache rendition and may
+        // have been transcoded (for example, to AVIF). Borrow the canonical
+        // asset advertised by its origin instead of copying that derivative.
+        let url = source.image_remote_url.as_deref().ok_or_else(|| {
+            fail(locale.plain("emoji-borrow-the-source-server-did-not-advertise"))
+        })?;
+        if plamenu_db::instance_policy::domain_rejects_media(&state.pool, domain)
+            .await
+            .map_err(|e| {
+                detail(
+                    "emoji-borrow-the-server-media-policy-could-not-be-checked-e",
+                    e.to_string(),
+                )
+            })?
+        {
+            return Err(fail(locale.plain_with(
+                "emoji-borrow-images-from-domain-are-blocked-by-this-server-s-media",
+                &[("domain", domain.to_string())].into_iter().collect(),
+            )));
+        }
+        state
+            .federation
+            .fetch_media(url)
+            .await
+            .map_err(|e| {
+                detail(
+                    "emoji-borrow-the-source-server-s-emoji-image-could-not-be-downloaded",
+                    e.to_string(),
+                )
+            })?
+            .bytes
+    } else if let Some(file) = &source.image_file_name {
+        state.media.get(file).await.map_err(|e| {
+            detail(
+                "emoji-borrow-the-source-emoji-image-could-not-be-read-e",
+                e.to_string(),
+            )
+        })?
+    } else {
+        return Err(fail(
+            locale.plain("emoji-borrow-the-source-emoji-has-no-usable"),
+        ));
+    };
+    Ok(bytes)
 }
 
 pub async fn borrow_account(
@@ -467,7 +518,12 @@ pub async fn borrow_account(
     let source = account::find_by_id(&state.pool, id)
         .await
         .map_err(api_err)?
-        .ok_or_else(|| bad_request("That account no longer exists.".into()))?;
+        .ok_or_else(|| {
+            bad_request(
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-that-account-no-longer-exists"),
+            )
+        })?;
     let text = crate::entities::account_emojifiable_text(&source);
     let codes = crate::emoji::shortcodes_of(&[&text]);
     let emojis = if let Some(domain) = source.domain.as_deref() {
@@ -482,7 +538,9 @@ pub async fn borrow_account(
     borrow_page(
         &state,
         &user,
-        "Emoji used on this profile",
+        &user
+            .locale
+            .text("ui-personal-emojis-emoji-used-on-this-profile"),
         &format!("/settings/custom-emojis/borrow/account/{id}"),
         query.error.as_deref(),
         emojis,
@@ -500,17 +558,31 @@ pub async fn borrow_status(
     let mut item = status::find_by_id(&state.pool, id)
         .await
         .map_err(api_err)?
-        .ok_or_else(|| bad_request("That post no longer exists.".into()))?;
+        .ok_or_else(|| {
+            bad_request(
+                crate::web::i18n::Locale::current().plain("web-error-that-post-no-longer-exists"),
+            )
+        })?;
     if let Some(target) = item.reblog_of_id {
         item = status::find_by_id(&state.pool, target)
             .await
             .map_err(api_err)?
-            .ok_or_else(|| bad_request("The boosted post no longer exists.".into()))?;
+            .ok_or_else(|| {
+                bad_request(
+                    crate::web::i18n::Locale::current()
+                        .plain("web-error-the-boosted-post-no-longer-exists"),
+                )
+            })?;
     }
     let author = account::find_by_id(&state.pool, item.account_id)
         .await
         .map_err(api_err)?
-        .ok_or_else(|| bad_request("The post's author no longer exists.".into()))?;
+        .ok_or_else(|| {
+            bad_request(
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-the-post-s-author-no-longer-exists"),
+            )
+        })?;
     let found_poll = poll::find_by_status(&state.pool, item.id)
         .await
         .map_err(api_err)?;
@@ -558,7 +630,9 @@ pub async fn borrow_status(
     borrow_page(
         &state,
         &user,
-        "Emoji used in this post",
+        &user
+            .locale
+            .text("ui-personal-emojis-emoji-used-in-this-post"),
         &format!("/settings/custom-emojis/borrow/status/{id}"),
         query.error.as_deref(),
         emojis,
@@ -589,8 +663,8 @@ async fn borrow_page(
     let body = html! {
         div.settings-stack {
             (super::settings::error_flash(error))
-            p.custom-emoji__lead { "Borrow custom emoji to add immutable copies to your collection. Each borrowed emoji counts toward your personal limit." }
-            @if managed.is_empty() { p.empty { "No custom emoji are available from this source." } }
+            p.custom-emoji__lead { (user.locale.text("ui-personal-emojis-borrow-custom-emoji-to-add-immutable-copies-to-your-collection")) }
+            @if managed.is_empty() { p.empty { (user.locale.text("ui-personal-emojis-no-custom-emoji-are-available-from-this-source")) } }
             @if !managed.is_empty() {
                 section.settings-stack__item.custom-emoji__candidates {
                     @for emoji in &managed {
@@ -608,7 +682,7 @@ async fn borrow_page(
                             form.settings-inline-form method="post" action=(format!("/web/settings/custom-emojis/{}/borrow", emoji.id)) {
                                 input type="hidden" name="csrf" value=(&user.csrf);
                                 input type="hidden" name="return_to" value=(current);
-                                button type="submit" { "Borrow" }
+                                button type="submit" { (user.locale.text("ui-personal-emojis-borrow")) }
                             }
                         }
                     }
@@ -655,7 +729,9 @@ fn require_add(user: &WebUser) -> Result<(), Response> {
     } else {
         Err((
             StatusCode::FORBIDDEN,
-            "Your role does not allow uploading or borrowing custom emoji.",
+            user.locale.text(
+                "ui-personal-emojis-your-role-does-not-allow-uploading-or-borrowing-custom-emoji",
+            ),
         )
             .into_response())
     }

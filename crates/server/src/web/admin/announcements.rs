@@ -36,51 +36,57 @@ pub async fn index(
     let announcements = announcement::list_all(&state.pool).await.map_err(api_err)?;
     let csrf = admin.user.csrf.as_str();
     let body = html! {
-        (super::flash_banner(query.flash.as_deref(), "That announcement could not be saved."))
+        (super::flash_banner(admin.user.locale, query.flash.as_deref(), &admin.user.locale.text("staff-that-announcement-could-not-be-saved")))
         section.admin-form {
-            h3 { "Create announcement" }
+            h3 { (admin.user.locale.text("staff-create-announcement")) }
             form method="post" action="/web/admin/announcements" {
                 input type="hidden" name="csrf" value=(csrf);
                 (announcement_fields(None, admin.clock()))
-                button type="submit" { "Create" }
+                button type="submit" { (admin.user.locale.text("staff-create")) }
             }
         }
         section.admin-list {
-            h3 { "Announcements" }
+            h3 { (admin.user.locale.text("staff-announcements")) }
             @if announcements.is_empty() {
-                p.empty { "No announcements have been created." }
+                p.empty { (admin.user.locale.text("staff-no-announcements-have-been-created")) }
             }
             @for ann in &announcements {
                 (announcement_row(ann, csrf, admin.clock()))
             }
         }
     };
-    Ok(admin_shell(&admin, "/admin/announcements", "Announcements", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/announcements",
+        &admin.user.locale.text("staff-announcements"),
+        &body,
+    )
+    .into_response())
 }
 
 fn announcement_row(ann: &Announcement, csrf: &str, clock: &ViewerClock) -> Markup {
     html! {
         article.admin-record {
             div.admin-record__head {
-                strong { "Announcement #" (ann.id) }
-                (state_badge(ann))
+                strong { (clock.locale().text("staff-announcement")) (ann.id) }
+                (state_badge(clock.locale(), ann))
             }
             form.admin-form method="post" action=(format!("/web/admin/announcements/{}/update", ann.id)) {
                 input type="hidden" name="csrf" value=(csrf);
                 (announcement_fields(Some(ann), clock))
                 div.admin-actions {
-                    button type="submit" { "Save" }
+                    button type="submit" { (clock.locale().text("staff-save")) }
                 }
             }
             div.admin-actions {
                 @if ann.published {
-                    (op_form(ann.id, csrf, "unpublish", "Unpublish"))
+                    (op_form(ann.id, csrf, "unpublish", &clock.locale().text("staff-unpublish")))
                 } @else {
-                    (op_form(ann.id, csrf, "publish", "Publish now"))
+                    (op_form(ann.id, csrf, "publish", &clock.locale().text("staff-publish-now")))
                 }
                 form method="post" action=(format!("/web/admin/announcements/{}/delete", ann.id)) {
                     input type="hidden" name="csrf" value=(csrf);
-                    button.admin-danger type="submit" { "Delete" }
+                    button.admin-danger type="submit" { (clock.locale().text("staff-delete")) }
                 }
             }
         }
@@ -112,33 +118,33 @@ fn announcement_fields(ann: Option<&Announcement>, clock: &ViewerClock) -> Marku
     let all_day = ann.is_some_and(|a| a.all_day);
     html! {
         label {
-            "Text"
+            (clock.locale().text("staff-text"))
             textarea name="text" rows="3" required { (text) }
         }
         div.admin-form__grid {
             label {
-                "Scheduled at"
+                (clock.locale().text("staff-scheduled-at"))
                 input type="datetime-local" name="scheduled_at" value=(scheduled_at);
             }
             label {
-                "Starts at"
+                (clock.locale().text("staff-starts-at"))
                 input type="datetime-local" name="starts_at" value=(starts_at);
             }
             label {
-                "Ends at"
+                (clock.locale().text("staff-ends-at"))
                 input type="datetime-local" name="ends_at" value=(ends_at);
             }
         }
         (zone_chip(clock))
         label.admin-check {
             input type="checkbox" name="all_day" value="1" checked[all_day];
-            span { "All day" }
+            span { (clock.locale().text("staff-all-day")) }
         }
         label {
-            "Status ids"
+            (clock.locale().text("staff-status-ids"))
             input type="text" name="status_ids" value=(status_ids) placeholder="123, 456";
             span.settings-field__hint {
-                "Local post ids to cite: public/unlisted posts embed under the announcement."
+                (clock.locale().text("staff-local-post-ids-to-cite-public-unlisted-posts-embed-under"))
             }
         }
     }
@@ -385,13 +391,13 @@ fn parse_status_ids(raw: &str) -> Option<Vec<i64>> {
         .ok()
 }
 
-fn state_badge(ann: &Announcement) -> Markup {
+fn state_badge(locale: crate::web::i18n::Locale, ann: &Announcement) -> Markup {
     let (label, class) = if ann.published {
-        ("Published", "is-active")
+        (&locale.text("staff-published"), "is-active")
     } else if ann.scheduled_at.is_some() {
-        ("Scheduled", "is-pending")
+        (&locale.text("staff-scheduled"), "is-pending")
     } else {
-        ("Unpublished", "is-disabled")
+        (&locale.text("staff-unpublished"), "is-disabled")
     };
     html! { span.admin-badge class=(format!("admin-badge {class}")) { (label) } }
 }

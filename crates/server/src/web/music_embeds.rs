@@ -345,7 +345,12 @@ pub async fn code(
     let text = &formats
         .iter()
         .find(|(name, _)| *name == selected)
-        .ok_or_else(|| ApiError::Unprocessable("Unavailable music embed format".into()))?
+        .ok_or_else(|| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-unavailable-music-embed-format"),
+            )
+        })?
         .1;
     let body = html! {section.column.music-library{h1{(l.text("music-embed-title"))}h2{(data.title)}
         (super::music::workspace_navigation(l,user.is_some(),if matches!(kind,Kind::Collection){"collections"}else if matches!(kind,Kind::Track){"tracks"}else{kind.path()}))

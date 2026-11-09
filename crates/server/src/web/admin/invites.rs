@@ -41,37 +41,42 @@ pub async fn index(
 
     let csrf = admin.user.csrf.as_str();
     let body = html! {
-        (super::flash_banner(query.flash.as_deref(), "That invite could not be deactivated."))
+        (super::flash_banner(admin.user.locale, query.flash.as_deref(), &admin.user.locale.text("staff-that-invite-could-not-be-deactivated")))
         p.admin__lead {
-            "Every sign-up invite on this server, across all users. "
-            "Deactivating stops a code from being used for new registrations."
+            (admin.user.locale.text("staff-every-sign-up-invite-on-this-server-across-all-users"))
         }
         (crate::web::view::data_table(&html! {
             thead {
                 tr {
-                    th scope="col" { "Code" } th scope="col" { "Created by" } th scope="col" { "Uses" }
-                    th scope="col" { "State" } th scope="col" { "" }
+                    th scope="col" { (admin.user.locale.text("staff-code")) } th scope="col" { (admin.user.locale.text("staff-created-by")) } th scope="col" { (admin.user.locale.text("staff-uses")) }
+                    th scope="col" { (admin.user.locale.text("staff-state")) } th scope="col" { "" }
                 }
             }
             tbody data-paged {
                 @if invites.is_empty() {
-                    tr { td colspan="5" { "No invites have been created." } }
+                    tr { td colspan="5" { (admin.user.locale.text("staff-no-invites-have-been-created")) } }
                 }
                 @for row in &invites {
-                    (invite_row(row, csrf))
+                    (invite_row(admin.user.locale, row, csrf))
                 }
             }
         }))
         @if let Some(max) = next_max {
             p.admin-pager {
-                a href=(format!("/admin/invites?max_id={max}")) { "Older →" }
+                a href=(format!("/admin/invites?max_id={max}")) { (admin.user.locale.text("staff-older")) }
             }
         }
     };
-    Ok(admin_shell(&admin, "/admin/invites", "Invites", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/invites",
+        &admin.user.locale.text("staff-invites"),
+        &body,
+    )
+    .into_response())
 }
 
-fn invite_row(row: &AdminInvite, csrf: &str) -> Markup {
+fn invite_row(locale: crate::web::i18n::Locale, row: &AdminInvite, csrf: &str) -> Markup {
     let invite = &row.invite;
     let uses = match invite.max_uses {
         Some(max) => format!("{} / {max}", invite.uses),
@@ -84,16 +89,16 @@ fn invite_row(row: &AdminInvite, csrf: &str) -> Markup {
             td.admin-dimension__value { (uses) }
             td {
                 @if invite.valid_for_use() {
-                    span.admin-badge.is-active { "Active" }
+                    span.admin-badge.is-active { (locale.text("staff-active")) }
                 } @else {
-                    span.admin-badge.is-disabled { "Expired" }
+                    span.admin-badge.is-disabled { (locale.text("staff-expired")) }
                 }
             }
             td {
                 @if invite.valid_for_use() {
                     form method="post" action=(format!("/web/admin/invites/{}/expire", invite.id)) {
                         input type="hidden" name="csrf" value=(csrf);
-                        button.admin-danger type="submit" { "Deactivate" }
+                        button.admin-danger type="submit" { (locale.text("staff-deactivate")) }
                     }
                 }
             }

@@ -134,7 +134,9 @@ pub async fn page(
 fn form(user: &WebUser, body: &Bytes) -> Result<Vec<(String, String)>, ApiError> {
     let fields = settings::form_pairs(body).map_err(ApiError::Unprocessable)?;
     if settings::field(&fields, "csrf") != Some(user.csrf.as_str()) {
-        return Err(ApiError::Forbidden("Invalid form token".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-form-token"),
+        ));
     }
     Ok(fields)
 }
@@ -153,14 +155,18 @@ pub async fn prepare(
     let token = settings::field(&fields, "token");
     if user.is_none() && token.is_none() {
         return Err(ApiError::Unauthorized(
-            "Sign in or open a shared track".into(),
+            crate::web::i18n::Locale::current().plain("web-error-sign-in-or-open-a-shared-track"),
         ));
     }
     let format = settings::field(&fields, "format").unwrap_or_default();
     let bitrate = settings::field(&fields, "bitrate")
         .map(str::parse::<u32>)
         .transpose()
-        .map_err(|_| ApiError::Unprocessable("Invalid bitrate".into()))?;
+        .map_err(|_| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-bitrate"),
+            )
+        })?;
     let selection = music_renditions::negotiate(&state, viewer, format, bitrate).await?;
     if settings::field(&fields, "play_now") == Some("1") {
         if let Some(token) = token {

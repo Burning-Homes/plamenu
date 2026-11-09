@@ -148,76 +148,81 @@ pub async fn index(
     let csrf = admin.user.csrf.as_str();
     let ctx = SectionCtx { csrf, open };
     let body = html! {
-        (flash_banner(query.flash.as_deref(), query.detail.as_deref()))
+        (flash_banner(admin.user.locale, query.flash.as_deref(), query.detail.as_deref()))
         p.settings-field__hint.admin-sections__intro {
-            "Each group opens on its own and saves on its own — a Save button "
-            "only writes the group it sits in."
+            (admin.user.locale.text("staff-each-group-opens-on-its-own-and-saves-on-its"))
         }
         div.admin-sections data-settings-deps {
-            (ctx.form(Section::Branding, "Server identity",
-                "Name, description and who to contact",
-                "Save identity", &branding_fields(&settings)))
-            (ctx.panel("site-images", "Site images",
-                "Thumbnail, mascot, favicon and app icon",
-                &site_images_fields(&state.config.domain, &uploads, csrf)))
-            (ctx.form(Section::Landing, "Landing page",
-                "What a signed-out visitor sees at the server root",
-                "Save landing page", &landing_fields(&settings)))
-            (ctx.form(Section::Registrations, "Registrations",
-                "Who may sign up, and the age gate",
-                "Save registrations", &registrations_fields(&settings, clock)))
-            (ctx.form(Section::Groups, "Groups",
-                "Who may create local communities",
-                "Save groups", &groups_fields(&settings)))
-            (ctx.form(Section::Posting, "Posting limits",
-                "Character, attachment and poll caps",
-                "Save posting limits", &posting_fields(&settings)))
-            (ctx.form(Section::Webxdc, "Webxdc apps",
-                "Package sizes and retained session storage",
-                "Save Webxdc limits", &webxdc_fields(webxdc_limits)))
-            (ctx.form(Section::CustomEmoji, "Custom emoji",
-                "Personal collections and local emoji uploads",
-                "Save custom emoji settings", &custom_emoji_fields(emoji_settings)))
-            (ctx.form(Section::Timelines, "Timelines",
-                "How the built-in web client composes feeds",
-                "Save timelines", &timeline_fields(&settings)))
-            (ctx.form(Section::Discovery, "Discovery",
-                "Which public directories and APIs this server publishes",
-                "Save discovery", &discovery_fields(&settings)))
-            (ctx.form(Section::Anonymous, "Anonymous access",
-                "What a signed-out visitor may browse",
-                "Save anonymous access", &anonymous_access_fields(&settings)))
-            (ctx.form(Section::Federation, "Federation",
-                "Signature posture toward other servers",
-                "Save federation", &federation_fields(&settings, &state.config)))
-            (ctx.form(Section::Images, "Image processing",
-                "How uploaded and cached images are stored",
-                "Save image processing", &image_fields(&settings)))
-            (ctx.form(Section::Video, "Video & audio",
-                "Transcoding parameters and upload caps",
-                "Save video & audio", &video_fields(&settings)))
-            (ctx.form(Section::Retention, "Content retention",
-                "How long cached remote content and sign-in logs are kept",
-                "Save retention", &retention_fields(&settings)))
-            (ctx.form(Section::Translation, "Translation",
-                "Translation cache and backend throttles",
-                "Save translation",
-                &translation_fields(&settings, state.config.translation.is_some())))
-            (ctx.form(Section::Limits, "Rate limits",
-                "Request throttles for the API and the web client",
-                "Save rate limits", &rate_limit_fields(&settings)))
-            (ctx.form(Section::Appearance, "Appearance",
-                "Custom CSS served to every web page",
-                "Save appearance", &appearance_fields(&settings)))
-            (ctx.panel("email", "E-mail",
-                "Check the configured SMTP relay",
-                &email_fields(state.config.smtp.is_some(), csrf)))
-            (ctx.panel("maintenance", "Maintenance",
-                "One-shot housekeeping jobs",
-                &maintenance_fields(csrf)))
+            (ctx.form(Section::Branding, &admin.user.locale.text("staff-server-identity"),
+                &admin.user.locale.text("staff-name-description-and-who-to-contact"),
+                &admin.user.locale.text("staff-save-identity"), &branding_fields(admin.user.locale, &settings)))
+            (ctx.panel("site-images", &admin.user.locale.text("staff-site-images"),
+                &admin.user.locale.text("staff-thumbnail-mascot-favicon-and-app-icon"),
+                &site_images_fields(admin.user.locale, &state.config.domain, &uploads, csrf)))
+            (ctx.form(Section::Landing, &admin.user.locale.text("staff-landing-page"),
+                &admin.user.locale.text("staff-what-a-signed-out-visitor-sees-at-the-server-root"),
+                &admin.user.locale.text("staff-save-landing-page"), &landing_fields(admin.user.locale, &settings)))
+            (ctx.form(Section::Registrations, &admin.user.locale.text("staff-registrations"),
+                &admin.user.locale.text("staff-who-may-sign-up-and-the-age-gate"),
+                &admin.user.locale.text("staff-save-registrations"), &registrations_fields(&settings, clock)))
+            (ctx.form(Section::Groups, &admin.user.locale.text("staff-groups"),
+                &admin.user.locale.text("staff-who-may-create-local-communities"),
+                &admin.user.locale.text("staff-save-groups"), &groups_fields(admin.user.locale, &settings)))
+            (ctx.form(Section::Posting, &admin.user.locale.text("staff-posting-limits"),
+                &admin.user.locale.text("staff-character-attachment-and-poll-caps"),
+                &admin.user.locale.text("staff-save-posting-limits"), &posting_fields(admin.user.locale, &settings)))
+            (ctx.form(Section::Webxdc, &admin.user.locale.text("staff-webxdc-apps"),
+                &admin.user.locale.text("staff-package-sizes-and-retained-session-storage"),
+                &admin.user.locale.text("staff-save-webxdc-limits"), &webxdc_fields(admin.user.locale, webxdc_limits)))
+            (ctx.form(Section::CustomEmoji, &admin.user.locale.text("staff-custom-emoji-title"),
+                &admin.user.locale.text("staff-personal-collections-and-local-emoji-uploads"),
+                &admin.user.locale.text("staff-save-custom-emoji-settings"), &custom_emoji_fields(admin.user.locale, emoji_settings)))
+            (ctx.form(Section::Timelines, &admin.user.locale.text("staff-timelines"),
+                &admin.user.locale.text("staff-how-the-built-in-web-client-composes-feeds"),
+                &admin.user.locale.text("staff-save-timelines"), &timeline_fields(admin.user.locale, &settings)))
+            (ctx.form(Section::Discovery, &admin.user.locale.text("staff-discovery"),
+                &admin.user.locale.text("staff-which-public-directories-and-apis-this-server-publishes"),
+                &admin.user.locale.text("staff-save-discovery"), &discovery_fields(admin.user.locale, &settings)))
+            (ctx.form(Section::Anonymous, &admin.user.locale.text("staff-anonymous-access"),
+                &admin.user.locale.text("staff-what-a-signed-out-visitor-may-browse"),
+                &admin.user.locale.text("staff-save-anonymous-access"), &anonymous_access_fields(admin.user.locale, &settings)))
+            (ctx.form(Section::Federation, &admin.user.locale.text("staff-federation"),
+                &admin.user.locale.text("staff-signature-posture-toward-other-servers"),
+                &admin.user.locale.text("staff-save-federation"), &federation_fields(admin.user.locale, &settings, &state.config)))
+            (ctx.form(Section::Images, &admin.user.locale.text("staff-image-processing"),
+                &admin.user.locale.text("staff-how-uploaded-and-cached-images-are-stored"),
+                &admin.user.locale.text("staff-save-image-processing"), &image_fields(admin.user.locale, &settings)))
+            (ctx.form(Section::Video, &admin.user.locale.text("staff-video-audio"),
+                &admin.user.locale.text("staff-transcoding-parameters-and-upload-caps"),
+                &admin.user.locale.text("staff-save-video-audio"), &video_fields(admin.user.locale, &settings)))
+            (ctx.form(Section::Retention, &admin.user.locale.text("staff-content-retention"),
+                &admin.user.locale.text("staff-how-long-cached-remote-content-and-sign-in-logs-are"),
+                &admin.user.locale.text("staff-save-retention"), &retention_fields(admin.user.locale, &settings)))
+            (ctx.form(Section::Translation, &admin.user.locale.text("staff-translation"),
+                &admin.user.locale.text("staff-translation-cache-and-backend-throttles"),
+                &admin.user.locale.text("staff-save-translation"),
+                &translation_fields(admin.user.locale, &settings, state.config.translation.is_some())))
+            (ctx.form(Section::Limits, &admin.user.locale.text("staff-rate-limits"),
+                &admin.user.locale.text("staff-request-throttles-for-the-api-and-the-web-client"),
+                &admin.user.locale.text("staff-save-rate-limits"), &rate_limit_fields(admin.user.locale, &settings)))
+            (ctx.form(Section::Appearance, &admin.user.locale.text("staff-appearance"),
+                &admin.user.locale.text("staff-custom-css-served-to-every-web-page"),
+                &admin.user.locale.text("staff-save-appearance"), &appearance_fields(admin.user.locale, &settings)))
+            (ctx.panel("email", &admin.user.locale.text("staff-e-mail"),
+                &admin.user.locale.text("staff-check-the-configured-smtp-relay"),
+                &email_fields(admin.user.locale, state.config.smtp.is_some(), csrf)))
+            (ctx.panel("maintenance", &admin.user.locale.text("staff-maintenance"),
+                &admin.user.locale.text("staff-one-shot-housekeeping-jobs"),
+                &maintenance_fields(admin.user.locale, csrf)))
         }
     };
-    Ok(admin_shell(&admin, "/admin/settings", "Settings", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/settings",
+        &admin.user.locale.text("staff-settings"),
+        &body,
+    )
+    .into_response())
 }
 
 /// The per-request bits every section needs: the CSRF token and which section
@@ -269,65 +274,62 @@ impl SectionCtx<'_> {
 
 // ---- Section bodies ------------------------------------------------------
 
-fn branding_fields(settings: &InstanceSettings) -> Markup {
+fn branding_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
     html! {
         label {
-            "Server name"
+            (locale.text("staff-server-name"))
             input type="text" name="site_title" value=(settings.site_title) required;
         }
         label {
-            "Short description"
+            (locale.text("staff-short-description"))
             textarea name="site_short_description" rows="2"
                 maxlength=(DESCRIPTION_LIMIT) { (settings.site_short_description) }
             span.settings-field__hint {
-                "One sentence, shown in link previews and the instance API. "
-                "Up to " (DESCRIPTION_LIMIT) " characters."
+                (locale.text("staff-one-sentence-shown-in-link-previews-and-the-instance-api")) " " (DESCRIPTION_LIMIT) " " (locale.text("staff-characters"))
             }
         }
         label {
-            "Extended description"
+            (locale.text("staff-extended-description"))
             textarea name="site_extended_description" rows="8" {
                 (settings.site_extended_description)
             }
-            span.settings-field__hint { "Markdown. The server's public about page." }
+            span.settings-field__hint { (locale.text("staff-markdown-the-server-s-public-about-page")) }
         }
         label {
-            "Contact username"
+            (locale.text("staff-contact-username"))
             input type="text" name="site_contact_username"
                 value=(settings.site_contact_username);
-            span.settings-field__hint { "A local account, published as the server contact." }
+            span.settings-field__hint { (locale.text("staff-a-local-account-published-as-the-server-contact")) }
         }
         label {
-            "Contact e-mail"
+            (locale.text("staff-contact-e-mail"))
             input type="email" name="site_contact_email"
                 value=(settings.site_contact_email);
-            span.settings-field__hint { "Published as the server contact; not used to send mail." }
+            span.settings-field__hint { (locale.text("staff-published-as-the-server-contact-not-used-to-send-mail")) }
         }
     }
 }
 
-fn landing_fields(settings: &InstanceSettings) -> Markup {
+fn landing_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
     html! {
         label {
             span.admin-check {
                 input type="checkbox" name="landing_page" value="1"
                     checked[settings.landing_page];
-                " Public welcome page at the server root"
+                " " (locale.text("staff-public-welcome-page-at-the-server-root"))
             }
             span.settings-field__hint {
-                "Off, signed-out visitors go straight to the sign-in page. "
-                "Rules and staff keep their own public pages either way."
+                (locale.text("staff-off-signed-out-visitors-go-straight-to-the-sign-in"))
             }
         }
         label.admin-form__nested data-show-when="landing_page" {
             span.admin-check {
                 input type="checkbox" name="landing_show_stats" value="1"
                     checked[settings.landing_show_stats];
-                " Show server statistics on it"
+                " " (locale.text("staff-show-server-statistics-on-it"))
             }
             span.settings-field__hint {
-                "Local and known-network user/post counts plus connected "
-                "relays, cached a few minutes."
+                (locale.text("staff-local-and-known-network-user-post-counts-plus-connected-relays"))
             }
         }
     }
@@ -339,132 +341,130 @@ fn registrations_fields(settings: &InstanceSettings, clock: &ViewerClock) -> Mar
     let mode = settings.registrations_mode();
     html! {
         label {
-            "Who may sign up"
+            (clock.locale().text("staff-who-may-sign-up"))
             select name="registrations_mode" {
                 option value="none" selected[mode == RegistrationsMode::None] {
-                    "Nobody (the operator creates accounts)"
+                    (clock.locale().text("staff-nobody-the-operator-creates-accounts"))
                 }
                 option value="approved" selected[mode == RegistrationsMode::Approved] {
-                    "Anyone, with admin approval"
+                    (clock.locale().text("staff-anyone-with-admin-approval"))
                 }
                 option value="open" selected[mode == RegistrationsMode::Open] {
-                    "Anyone"
+                    (clock.locale().text("staff-anyone"))
                 }
             }
             span.settings-field__hint {
-                "Self-service sign-up also needs an SMTP relay ([smtp] in "
-                "plamenu.toml) for the confirmation e-mails."
+                (clock.locale().text("staff-self-service-sign-up-also-needs-an-smtp-relay-smtp"))
             }
             @if let Some(closed_at) = settings.registrations_auto_closed_at {
                 span.settings-field__hint {
-                    "Switched from open to approval mode on "
+                    (clock.locale().text("staff-switched-from-open-to-approval-mode-on")) " "
                     (clock.element(closed_at))
-                    " because no moderator had been active for a week. Saving "
-                    "any group here dismisses this notice."
+                    " " (clock.locale().text("staff-because-no-moderator-had-been-active-for-a-week-saving"))
                 }
             }
         }
         label data-show-when="registrations_mode!=none" {
-            "Minimum sign-up age"
+            (clock.locale().text("staff-minimum-sign-up-age"))
             input type="number" name="min_age" min="0" max="120" step="1"
                 value=(settings.min_age);
             span.settings-field__hint {
-                "0 turns the age gate off; a positive value asks for a date of "
-                "birth at least that old."
+                (clock.locale().text("staff-0-turns-the-age-gate-off-a-positive-value-asks"))
             }
         }
     }
 }
 
 /// The group creation policy select.
-fn groups_fields(settings: &InstanceSettings) -> Markup {
+fn groups_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
     let policy = settings.group_creation_policy();
     html! {
         label {
-            "Who may create groups"
+            (locale.text("staff-who-may-create-groups"))
             select name="group_creation_policy" {
                 option value="everyone" selected[policy == GroupCreationPolicy::Everyone] {
-                    "Anyone with an account"
+                    (locale.text("staff-anyone-with-an-account"))
                 }
                 option value="approved" selected[policy == GroupCreationPolicy::Approved] {
-                    "Staff, plus approved accounts"
+                    (locale.text("staff-staff-plus-approved-accounts"))
                 }
                 option value="admins" selected[policy == GroupCreationPolicy::Admins] {
-                    "Staff only"
+                    (locale.text("staff-staff-only"))
                 }
             }
             span.settings-field__hint {
-                "Local communities other servers can follow. Until the "
-                "per-account approval queue ships, \u{201c}approved "
-                "accounts\u{201d} behaves like staff-only."
+                (locale.text("staff-local-communities-other-servers-can-follow-until-the-per-account"))
             }
         }
     }
 }
 
-fn posting_fields(settings: &InstanceSettings) -> Markup {
+fn posting_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
     html! {
-        (limit_field("max_characters", "Characters per post", settings.max_characters,
-            "Counted like Mastodon: a URL weighs 23, a mention's domain is free."))
-        (limit_field("max_characters_long_form", "Characters per long-form post",
+        (limit_field("max_characters", &locale.text("staff-characters-per-post"), settings.max_characters,
+            &locale.text("staff-counted-like-mastodon-a-url-weighs-23-a-mention-s")))
+        (limit_field("max_characters_long_form", &locale.text("staff-characters-per-long-form-post"),
             settings.max_characters_long_form,
-            "Only for posts published as articles, which federate their full body."))
+            &locale.text("staff-only-for-posts-published-as-articles-which-federate-their-full")))
         div.admin-form__grid {
-            (limit_field("max_media_attachments", "Attachments per post",
+            (limit_field("max_media_attachments", &locale.text("staff-attachments-per-post"),
                 settings.max_media_attachments, ""))
-            (limit_field("poll_max_options", "Poll choices", settings.poll_max_options, ""))
+            (limit_field("poll_max_options", &locale.text("staff-poll-choices"), settings.poll_max_options, ""))
         }
     }
 }
 
-fn webxdc_fields(limits: plamenu_db::webxdc::Limits) -> Markup {
+fn webxdc_fields(locale: crate::web::i18n::Locale, limits: plamenu_db::webxdc::Limits) -> Markup {
     html! {
-        p.settings-field__hint { "Sizes are in MiB. Package limits apply to uploads and apps fetched from other servers. Changes apply to new uploads, fetches and updates; existing apps remain available." }
-        p { a href="/admin/webxdc" { "Manage sessions and storage →" } }
+        p.settings-field__hint { (locale.text("staff-sizes-are-in-mib-package-limits-apply-to-uploads-and")) }
+        p { a href="/admin/webxdc" { (locale.text("staff-manage-sessions-and-storage")) } }
         div.admin-form__grid {
             label {
-                "Personal apps per member"
+                (locale.text("staff-personal-apps-per-member"))
                 input type="number" name="webxdc_personal_apps" min="0" max="10000"
                     step="1" value=(limits.personal_apps) required;
-                span.settings-field__hint { "0 disables saving apps to personal libraries. One-off session uploads remain available." }
+                span.settings-field__hint { (locale.text("staff-0-disables-saving-apps-to-personal-libraries-one-off-session")) }
             }
             @for (name, label, value, max) in [
-                ("webxdc_bundle_mb", "Package upload", limits.bundle_mb, 512),
-                ("webxdc_expanded_mb", "Expanded package", limits.expanded_mb, 1024),
-                ("webxdc_file_mb", "Individual file inside a package", limits.file_mb, 512),
-                ("webxdc_session_mb", "Storage per session", limits.session_mb, 65_536),
-                ("webxdc_account_mb", "Storage per local account", limits.account_mb, 1_048_576),
-                ("webxdc_total_mb", "Total server storage", limits.total_mb, 1_048_576),
+                ("webxdc_bundle_mb", &locale.text("staff-package-upload"), limits.bundle_mb, 512),
+                ("webxdc_expanded_mb", &locale.text("staff-expanded-package"), limits.expanded_mb, 1024),
+                ("webxdc_file_mb", &locale.text("staff-individual-file-inside-a-package"), limits.file_mb, 512),
+                ("webxdc_session_mb", &locale.text("staff-storage-per-session"), limits.session_mb, 65_536),
+                ("webxdc_account_mb", &locale.text("staff-storage-per-local-account"), limits.account_mb, 1_048_576),
+                ("webxdc_total_mb", &locale.text("staff-total-server-storage"), limits.total_mb, 1_048_576),
             ] {
                 label { (label) input type="number" name=(name) min="1" max=(max) step="1" value=(value) required; }
             }
         }
-        p.settings-field__hint { "Session storage counts the original package, expanded files and durable updates. Allow at least the package and expanded limits combined. Account storage must cover at least one session. Identical packages count once per account and once across the server; durable updates count separately per session. A package is released only after its last session and saved app version are removed." }
+        p.settings-field__hint { (locale.text("staff-session-storage-counts-the-original-package-expanded-files-and-durable")) }
     }
 }
 
-fn custom_emoji_fields(settings: custom_emoji::CustomEmojiSettings) -> Markup {
+fn custom_emoji_fields(
+    locale: crate::web::i18n::Locale,
+    settings: custom_emoji::CustomEmojiSettings,
+) -> Markup {
     html! {
         div.admin-form__grid {
             label {
-                "Personal emoji per member"
+                (locale.text("staff-personal-emoji-per-member"))
                 input type="number" name="personal_emoji_limit" min="0" step="1"
                     value=(settings.personal_limit) required;
                 span.settings-field__hint {
-                    "How many personal custom emoji one member may keep. 0 allows unlimited emoji. Promoted instance-wide emoji no longer count."
+                    (locale.text("staff-how-many-personal-custom-emoji-one-member-may-keep-0"))
                 }
             }
             label {
-                "Largest custom emoji file (KiB)"
+                (locale.text("staff-largest-custom-emoji-file-kib"))
                 input type="number" name="custom_emoji_max_file_size_kb" min="1" max="16384"
                     step="1" value=(settings.max_file_size_kb) required;
                 span.settings-field__hint {
-                    "Applies to PNG, GIF and WebP files added by upload, borrow, the CLI, or a compatible API. Default: 512 KiB; maximum: 16384 KiB."
+                    (locale.text("staff-applies-to-png-gif-and-webp-files-added-by-upload"))
                 }
             }
         }
         p.settings-field__hint {
-            a href="/admin/custom-emojis" { "Manage custom emoji and review trends" }
+            a href="/admin/custom-emojis" { (locale.text("staff-manage-custom-emoji-and-review-trends")) }
         }
     }
 }
@@ -472,182 +472,172 @@ fn custom_emoji_fields(settings: custom_emoji::CustomEmojiSettings) -> Markup {
 /// Feed presentation in the built-in web client. Nothing here reaches
 /// `/api/v1/timelines/*` — a third-party client keeps every boost row and does
 /// its own thing with them.
-fn timeline_fields(settings: &InstanceSettings) -> Markup {
+fn timeline_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
     html! {
         label {
             span.admin-check {
                 input type="checkbox" name="boost_collapse" value="1"
                     checked[settings.boost_collapse];
-                " Merge repeated boosts into one post"
+                " " (locale.text("staff-merge-repeated-boosts-into-one-post"))
             }
             span.settings-field__hint {
-                "Home and list timelines in this server's own web client show "
-                "\"Alice, Bob and 3 others boosted\" on a single card instead "
-                "of one card per boost. A community's posts are never merged, "
-                "and each reader can turn this off for themselves."
+                (locale.text("staff-home-and-list-timelines-in-this-server-s-own-web"))
             }
         }
         label.admin-form__nested data-show-when="boost_collapse" {
-            "Look back this many posts"
+            (locale.text("staff-look-back-this-many-posts"))
             input type="number" name="boost_collapse_lookback"
                 value=(settings.boost_collapse_lookback) min="0" max="500" step="1" required;
             span.settings-field__hint {
-                "0 (the default) merges only within the page being read, and "
-                "costs nothing. A higher number also hides a boost of a post "
-                "already shown further up the feed — at the price of a second "
-                "timeline query on every page after the first, which is the "
-                "most expensive query this server runs."
+                (locale.text("staff-0-the-default-merges-only-within-the-page-being-read"))
             }
         }
     }
 }
 
-fn discovery_fields(settings: &InstanceSettings) -> Markup {
+fn discovery_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
     html! {
         label {
             span.admin-check {
                 input type="checkbox" name="peers_api_enabled" value="1"
                     checked[settings.peers_api_enabled];
-                " Publish the list of discovered servers"
+                " " (locale.text("staff-publish-the-list-of-discovered-servers"))
             }
-            span.settings-field__hint { "Serves /api/v1/instance/peers and /api/v1/peers/search." }
+            span.settings-field__hint { (locale.text("staff-serves-api-v1-instance-peers-and-api-v1-peers-search")) }
         }
         label {
             span.admin-check {
                 input type="checkbox" name="activity_api_enabled" value="1"
                     checked[settings.activity_api_enabled];
-                " Publish aggregate weekly activity"
+                " " (locale.text("staff-publish-aggregate-weekly-activity"))
             }
             span.settings-field__hint {
-                "Serves /api/v1/instance/activity: posts, sign-ins and sign-ups per week."
+                (locale.text("staff-serves-api-v1-instance-activity-posts-sign-ins-and-sign"))
             }
         }
         label {
             span.admin-check {
                 input type="checkbox" name="profile_directory" value="1"
                     checked[settings.profile_directory];
-                " Profile directory"
+                " " (locale.text("staff-profile-directory"))
             }
             span.settings-field__hint {
-                "Serves /api/v1/directory: profiles that opted in to discovery."
+                (locale.text("staff-serves-api-v1-directory-profiles-that-opted-in-to-discovery"))
             }
         }
         label {
             span.admin-check {
                 input type="checkbox" name="trends_enabled" value="1"
                     checked[settings.trends_enabled];
-                " Trends"
+                " " (locale.text("staff-trends"))
             }
             span.settings-field__hint {
-                "Serves /api/v1/trends/tags: hashtags gaining traction."
+                (locale.text("staff-serves-api-v1-trends-tags-hashtags-gaining-traction"))
             }
         }
         label.admin-form__nested data-show-when="trends_enabled" {
             span.admin-check {
                 input type="checkbox" name="trendable_by_default" value="1"
                     checked[settings.trendable_by_default];
-                " Let tags trend without review"
+                " " (locale.text("staff-let-tags-trend-without-review"))
             }
             span.settings-field__hint {
-                "Otherwise a moderator approves each hashtag before it may trend."
+                (locale.text("staff-otherwise-a-moderator-approves-each-hashtag-before-it-may-trend"))
             }
         }
         label {
             span.admin-check {
                 input type="checkbox" name="public_timeline_replies" value="1"
                     checked[settings.public_timeline_replies];
-                " Show replies on the public timelines"
+                " " (locale.text("staff-show-replies-on-the-public-timelines"))
             }
             span.settings-field__hint {
-                "Off (like Mastodon), the federated and local timelines carry "
-                "posts and their authors' own threads, not replies to other "
-                "people. Hashtag timelines always carry replies, and the home "
-                "and list timelines are unaffected."
+                (locale.text("staff-off-like-mastodon-the-federated-and-local-timelines-carry-posts"))
             }
         }
-        (disclosure_field("show_domain_blocks", "Show the moderated-server list",
+        (disclosure_field(locale, "show_domain_blocks", &locale.text("staff-show-the-moderated-server-list"),
             settings.show_domain_blocks(),
-            "Who may read the limited and suspended domains on \
-             /api/v1/instance/domain_blocks.", ""))
-        (disclosure_field("show_domain_blocks_rationale", "Show why they were moderated",
+            &locale.text("staff-who-may-read-the-limited-and-suspended-domains-on-api"), ""))
+        (disclosure_field(locale, "show_domain_blocks_rationale", &locale.text("staff-show-why-they-were-moderated"),
             settings.show_domain_blocks_rationale(),
-            "Who may read each entry's public comment.",
+            &locale.text("staff-who-may-read-each-entry-s-public-comment"),
             "show_domain_blocks!=disabled"))
     }
 }
 
 /// What a signed-out visitor may browse. Profiles and individual public posts
 /// stay visible regardless of these.
-fn anonymous_access_fields(settings: &InstanceSettings) -> Markup {
+fn anonymous_access_fields(
+    locale: crate::web::i18n::Locale,
+    settings: &InstanceSettings,
+) -> Markup {
     html! {
         p.settings-field__hint {
-            "Profiles and individual public posts are always visible to "
-            "signed-out visitors; these switches cover the browsing surfaces."
+            (locale.text("staff-profiles-and-individual-public-posts-are-always-visible-to-signed"))
         }
         label {
             span.admin-check {
                 input type="checkbox" name="timeline_preview_federated" value="1"
                     checked[settings.timeline_preview_federated];
-                " Federated timeline"
+                " " (locale.text("staff-federated-timeline"))
             }
         }
         label {
             span.admin-check {
                 input type="checkbox" name="timeline_preview_local" value="1"
                     checked[settings.timeline_preview_local];
-                " Local timeline"
+                " " (locale.text("staff-local-timeline"))
             }
         }
         label {
             span.admin-check {
                 input type="checkbox" name="timeline_preview_tag" value="1"
                     checked[settings.timeline_preview_tag];
-                " Hashtag timelines"
+                " " (locale.text("staff-hashtag-timelines"))
             }
         }
         label {
             span.admin-check {
                 input type="checkbox" name="public_search" value="1"
                     checked[settings.public_search];
-                " Search"
+                " " (locale.text("staff-search"))
             }
         }
         label data-show-when="trends_enabled" {
             span.admin-check {
                 input type="checkbox" name="anon_trends" value="1"
                     checked[settings.anon_trends];
-                " Trending pages"
+                " " (locale.text("staff-trending-pages"))
             }
             span.settings-field__hint {
-                "Web only — the trends API is public whenever trends are enabled."
+                (locale.text("staff-web-only-the-trends-api-is-public-whenever-trends-are"))
             }
         }
         label data-show-when="profile_directory" {
             span.admin-check {
                 input type="checkbox" name="anon_directory" value="1"
                     checked[settings.anon_directory];
-                " People directory"
+                " " (locale.text("staff-people-directory"))
             }
             span.settings-field__hint {
-                "Web only — the directory API is public whenever the profile "
-                "directory is enabled."
+                (locale.text("staff-web-only-the-directory-api-is-public-whenever-the-profile"))
             }
         }
         label.admin-form__nested data-show-when="anon_directory" {
             span.admin-check {
                 input type="checkbox" name="anon_directory_federated" value="1"
                     checked[settings.anon_directory_federated];
-                " …including remote profiles"
+                " " (locale.text("staff-including-remote-profiles"))
             }
             span.settings-field__hint {
-                "Off, signed-out visitors see only this server's accounts there."
+                (locale.text("staff-off-signed-out-visitors-see-only-this-server-s-accounts"))
             }
         }
         label {
             span.admin-check {
                 input type="checkbox" name="anon_groups" value="1"
                     checked[settings.anon_groups];
-                " Groups directory"
+                " " (locale.text("staff-groups-directory"))
             }
         }
     }
@@ -656,7 +646,11 @@ fn anonymous_access_fields(settings: &InstanceSettings) -> Markup {
 /// Federation posture overrides (O4). Every knob here also exists in
 /// plamenu.toml as the bootstrap default; a value chosen here wins and takes
 /// effect within the settings-cache TTL.
-fn federation_fields(settings: &InstanceSettings, config: &crate::config::Config) -> Markup {
+fn federation_fields(
+    locale: crate::web::i18n::Locale,
+    settings: &InstanceSettings,
+    config: &crate::config::Config,
+) -> Markup {
     // The carve-out only bites under secure mode, which may be on either
     // because it was forced here or because the config file defaults it on.
     let when_secure = if config.authorized_fetch {
@@ -665,46 +659,38 @@ fn federation_fields(settings: &InstanceSettings, config: &crate::config::Config
         "authorized_fetch=on"
     };
     html! {
-        (override_toggle("authorized_fetch", "Authorized fetch (secure mode)",
+        (override_toggle(locale, "authorized_fetch", &locale.text("staff-authorized-fetch-secure-mode"),
             settings.authorized_fetch, config.authorized_fetch,
-            "Require an HTTP signature on ActivityPub fetches of actors, posts \
-             and collections, so blocked servers cannot read this one.", ""))
-        (override_toggle("authorized_fetch_unsigned_profile",
-            "Serve profiles to unsigned fetchers",
+            &locale.text("staff-require-an-http-signature-on-activitypub-fetches-of-actors-posts"), ""))
+        (override_toggle(locale, "authorized_fetch_unsigned_profile",
+            &locale.text("staff-serve-profiles-to-unsigned-fetchers"),
             settings.authorized_fetch_unsigned_profile,
             config.authorized_fetch_unsigned_profile,
-            "Answer an unsigned actor fetch with the full profile instead of a \
-             key-only one. Keep this on: default-config Lemmy dereferences \
-             unsigned and otherwise drops our deliveries.", when_secure))
+            &locale.text("staff-answer-an-unsigned-actor-fetch-with-the-full-profile-instead"), when_secure))
         label {
             span.admin-check {
                 input type="checkbox" name="emit_integrity_proofs" value="1"
                     checked[settings.emit_integrity_proofs];
-                " Sign outgoing activities with integrity proofs (FEP-8b32)"
+                " " (locale.text("staff-sign-outgoing-activities-with-integrity-proofs-fep-8b32"))
             }
             span.settings-field__hint {
-                "An Ed25519 proof travels with the activity, so receivers — and "
-                "anyone they forward it to — can authenticate it without "
-                "refetching the origin."
+                (locale.text("staff-an-ed25519-proof-travels-with-the-activity-so-receivers-and"))
             }
         }
         label {
             span.admin-check {
                 input type="checkbox" name="emit_rfc9421" value="1"
                     checked[settings.emit_rfc9421];
-                " Offer RFC 9421 HTTP signatures (double-knock)"
+                " " (locale.text("staff-offer-rfc-9421-http-signatures-double-knock"))
             }
             span.settings-field__hint {
-                "Try the modern dialect on deliveries first, remembering per host "
-                "which peers reject it and falling back to draft-cavage."
+                (locale.text("staff-try-the-modern-dialect-on-deliveries-first-remembering-per-host"))
             }
         }
-        (override_toggle("conversation_containers",
-            "Own conversation containers (FEP-171b)",
+        (override_toggle(locale, "conversation_containers",
+            &locale.text("staff-own-conversation-containers-fep-171b"),
             settings.conversation_containers, config.conversation_containers,
-            "Publish a container collection for private conversations rooted \
-             here, letting participants' servers backfill the thread. Consuming \
-             other servers' containers is always on.", ""))
+            &locale.text("staff-publish-a-container-collection-for-private-conversations-rooted-here-letting"), ""))
     }
 }
 
@@ -724,148 +710,138 @@ const WHEN_REENCODE: &str =
 /// avatars/headers are always a Mastodon-compatible photo (never AVIF) and
 /// are not configurable here.
 #[allow(clippy::too_many_lines, reason = "one flat form section")]
-fn image_fields(settings: &InstanceSettings) -> Markup {
+fn image_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
     let full = settings.media_full_processing.as_str();
     let remote_full = settings.media_remote_full_processing.as_str();
     let preview = settings.media_preview_processing.as_str();
     let cached = settings.media_cached_image_processing.as_str();
     html! {
-        h4.admin-section__label { "Renditions" }
+        h4.admin-section__label { (locale.text("staff-renditions")) }
         label {
-            "Uploaded image originals"
-            (full_processing_select("media_full_processing", full, "Keep as uploaded"))
+            (locale.text("staff-uploaded-image-originals"))
+            (full_processing_select(locale, "media_full_processing", full, &locale.text("staff-keep-as-uploaded")))
             span.settings-field__hint {
-                "\u{201c}Keep as uploaded\u{201d} preserves format and quality, "
-                "stripping only EXIF/GPS. Re-encoding also downscales oversized "
-                "images. Members' avatars and headers stay JPEG/PNG regardless — "
-                "other servers fetch those and not all accept AVIF."
+                (locale.text("staff-keep-as-uploaded-preserves-format-and-quality-stripping-only-exif"))
             }
         }
         label {
-            "Incoming image originals"
-            (full_processing_select("media_remote_full_processing", remote_full,
-                "Keep as they arrived"))
+            (locale.text("staff-incoming-image-originals"))
+            (full_processing_select(locale, "media_remote_full_processing", remote_full,
+                &locale.text("staff-keep-as-they-arrived")))
             span.settings-field__hint {
-                "The same choice for full-size images arriving in other servers' posts."
+                (locale.text("staff-the-same-choice-for-full-size-images-arriving-in-other"))
             }
         }
         label {
-            "Preview thumbnails"
+            (locale.text("staff-preview-thumbnails"))
             select name="media_preview_processing" {
-                option value="avif" selected[preview == "avif"] { "AVIF (smallest)" }
-                option value="jpeg" selected[preview == "jpeg"] { "JPEG" }
+                option value="avif" selected[preview == "avif"] { (locale.text("staff-avif-smallest")) }
+                option value="jpeg" selected[preview == "jpeg"] { (locale.text("staff-jpeg")) }
             }
             span.settings-field__hint {
-                "The downscaled preview shown in timelines, local and remote alike."
+                (locale.text("staff-the-downscaled-preview-shown-in-timelines-local-and-remote-alike"))
             }
         }
         label {
-            "Incoming emoji, avatar & link-card images"
+            (locale.text("staff-incoming-emoji-avatar-link-card-images"))
             select name="media_cached_image_processing" {
-                option value="avif" selected[cached == "avif"] { "Re-encode to AVIF (smallest)" }
+                option value="avif" selected[cached == "avif"] { (locale.text("staff-re-encode-to-avif-smallest")) }
                 option value="passthrough" selected[cached == "passthrough"] {
-                    "Keep as they arrived"
+                    (locale.text("staff-keep-as-they-arrived"))
                 }
             }
             span.settings-field__hint {
-                "Served only to this server's own users, so AVIF is safe here. "
-                "Animated images are always kept as they arrived."
+                (locale.text("staff-served-only-to-this-server-s-own-users-so-avif"))
             }
         }
 
-        h4.admin-section__label { "Encoder settings" }
+        h4.admin-section__label { (locale.text("staff-encoder-settings")) }
         div.admin-form__grid {
             label data-show-when=(WHEN_AVIF) {
-                "AVIF quality (1-100)"
+                (locale.text("staff-avif-quality-1-100"))
                 input type="number" name="media_avif_quality" min="1" max="100" step="1"
                     value=(settings.media_avif_quality);
             }
             label data-show-when=(WHEN_AVIF_FULL) {
-                "AVIF speed, originals (1-10)"
+                (locale.text("staff-avif-speed-originals-1-10"))
                 input type="number" name="media_avif_speed_full" min="1" max="10" step="1"
                     value=(settings.media_avif_speed_full);
                 span.settings-field__hint {
-                    "Higher is faster but larger. Originals may encode while a "
-                    "viewer waits — keep them fast."
+                    (locale.text("staff-higher-is-faster-but-larger-originals-may-encode-while-a"))
                 }
             }
             label data-show-when=(WHEN_AVIF_PREVIEW) {
-                "AVIF speed, previews (1-10)"
+                (locale.text("staff-avif-speed-previews-1-10"))
                 input type="number" name="media_avif_speed_preview" min="1" max="10" step="1"
                     value=(settings.media_avif_speed_preview);
                 span.settings-field__hint {
-                    "Off the hot path; can afford a denser (slower) setting."
+                    (locale.text("staff-off-the-hot-path-can-afford-a-denser-slower-setting"))
                 }
             }
             label data-show-when=(WHEN_JPEG) {
-                "JPEG quality (1-100)"
+                (locale.text("staff-jpeg-quality-1-100"))
                 input type="number" name="media_jpeg_quality" min="1" max="100" step="1"
                     value=(settings.media_jpeg_quality);
             }
             label data-show-when=(WHEN_JXL) {
-                "JPEG XL distance (0-15)"
+                (locale.text("staff-jpeg-xl-distance-0-15"))
                 input type="number" name="media_jxl_distance" min="0" max="15" step="0.1"
                     value=(settings.media_jxl_distance);
                 span.settings-field__hint {
-                    "1.0 is visually lossless, 0 mathematically lossless. Needs an "
-                    "ffmpeg built with libjxl (the official image has it); only "
-                    "Safari displays JXL out of the box today."
+                    (locale.text("staff-1-0-is-visually-lossless-0-mathematically-lossless-needs-an"))
                 }
             }
             label data-show-when=(WHEN_JXL) {
-                "JPEG XL effort (1-9)"
+                (locale.text("staff-jpeg-xl-effort-1-9"))
                 input type="number" name="media_jxl_effort" min="1" max="9" step="1"
                     value=(settings.media_jxl_effort);
-                span.settings-field__hint { "Higher is denser but slower." }
+                span.settings-field__hint { (locale.text("staff-higher-is-denser-but-slower")) }
             }
             label data-show-when=(WHEN_REENCODE) {
-                "Re-encoded size cap (px, longest edge)"
+                (locale.text("staff-re-encoded-size-cap-px-longest-edge"))
                 input type="number" name="media_max_edge" min="320" max="8192" step="1"
                     value=(settings.media_max_edge);
                 span.settings-field__hint {
-                    "\u{201c}Keep as uploaded\u{201d} images are never resized."
+                    (locale.text("staff-keep-as-uploaded-images-are-never-resized"))
                 }
             }
             label {
-                "Largest image upload (MiB)"
+                (locale.text("staff-largest-image-upload-mib"))
                 input type="number" name="media_max_image_mb" min="1" max="16" step="1"
                     value=(settings.media_max_image_mb);
             }
         }
 
-        h4.admin-section__label { "Animated GIFs" }
+        h4.admin-section__label { (locale.text("staff-animated-gifs")) }
         label {
-            "Uploaded GIFs"
+            (locale.text("staff-uploaded-gifs"))
             select name="media_local_gif_handling" {
                 option value="gifv" selected[settings.media_local_gif_handling == "gifv"] {
-                    "Convert to looping video (Mastodon-style gifv)"
+                    (locale.text("staff-convert-to-looping-video-mastodon-style-gifv"))
                 }
                 option value="keep" selected[settings.media_local_gif_handling == "keep"] {
-                    "Keep as GIF"
+                    (locale.text("staff-keep-as-gif"))
                 }
             }
             span.settings-field__hint {
-                "The looping video is much smaller, but H.264 cannot carry "
-                "transparency — GIFs with transparent regions stay GIFs either way."
+                (locale.text("staff-the-looping-video-is-much-smaller-but-h-264-cannot"))
             }
         }
         label {
-            "Incoming GIFs"
+            (locale.text("staff-incoming-gifs"))
             select name="media_remote_gif_handling" {
                 option value="keep" selected[settings.media_remote_gif_handling == "keep"] {
-                    "Keep as they arrived"
+                    (locale.text("staff-keep-as-they-arrived"))
                 }
                 option value="gifv" selected[settings.media_remote_gif_handling == "gifv"] {
-                    "Convert opaque ones to looping video"
+                    (locale.text("staff-convert-opaque-ones-to-looping-video"))
                 }
                 option value="webp" selected[settings.media_remote_gif_handling == "webp"] {
-                    "Re-encode to animated WebP (alpha-safe)"
+                    (locale.text("staff-re-encode-to-animated-webp-alpha-safe"))
                 }
             }
             span.settings-field__hint {
-                "Keeping the origin's bytes preserves pixel art and transparency "
-                "exactly; the conversions save disk and bandwidth. Animated WebP "
-                "needs an ffmpeg built with libwebp_anim (the official image has it)."
+                (locale.text("staff-keeping-the-origin-s-bytes-preserves-pixel-art-and-transparency"))
             }
         }
     }
@@ -873,15 +849,20 @@ fn image_fields(settings: &InstanceSettings) -> Markup {
 
 /// The four-way original-rendition selector, shared by the local-upload and
 /// incoming-attachment settings.
-fn full_processing_select(name: &str, value: &str, keep_label: &str) -> Markup {
+fn full_processing_select(
+    locale: crate::web::i18n::Locale,
+    name: &str,
+    value: &str,
+    keep_label: &str,
+) -> Markup {
     html! {
         select name=(name) {
             option value="passthrough" selected[value == "passthrough"] {
-                (keep_label) " (strip metadata only)"
+                (keep_label) " " (locale.text("staff-strip-metadata-only"))
             }
-            option value="avif" selected[value == "avif"] { "Re-encode to AVIF (smallest)" }
-            option value="jpeg" selected[value == "jpeg"] { "Re-encode to JPEG" }
-            option value="jxl" selected[value == "jxl"] { "Re-encode to JPEG XL (experimental)" }
+            option value="avif" selected[value == "avif"] { (locale.text("staff-re-encode-to-avif-smallest")) }
+            option value="jpeg" selected[value == "jpeg"] { (locale.text("staff-re-encode-to-jpeg")) }
+            option value="jxl" selected[value == "jxl"] { (locale.text("staff-re-encode-to-jpeg-xl-experimental")) }
         }
     }
 }
@@ -889,7 +870,7 @@ fn full_processing_select(name: &str, value: &str, keep_label: &str) -> Markup {
 /// Video/audio transcode parameters, upload caps and the heavy-work
 /// concurrency knob. Remote video is remux-only by design and unaffected by
 /// the encoder settings here.
-fn video_fields(settings: &InstanceSettings) -> Markup {
+fn video_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
     const PRESETS: &[&str] = &[
         "ultrafast",
         "superfast",
@@ -901,171 +882,156 @@ fn video_fields(settings: &InstanceSettings) -> Markup {
     ];
     html! {
         p.settings-field__hint {
-            "Applies to uploads that need re-encoding; already-compatible files "
-            "are stream-copied untouched, and remote video is only remuxed."
+            (locale.text("staff-applies-to-uploads-that-need-re-encoding-already-compatible-files"))
         }
         label {
-            "x264 preset"
+            (locale.text("staff-x264-preset"))
             select name="media_video_preset" {
                 @for preset in PRESETS {
                     option value=(preset) selected[settings.media_video_preset == *preset] {
-                        (preset)
+                        (locale.text(&format!("staff-x264-{preset}")))
                     }
                 }
             }
             span.settings-field__hint {
-                "Slower presets fit more quality into the same bitrate, at CPU cost."
+                (locale.text("staff-slower-presets-fit-more-quality-into-the-same-bitrate-at"))
             }
         }
         label {
-            "Rate control"
+            (locale.text("staff-rate-control"))
             select name="media_video_rate_mode" {
                 option value="abr" selected[settings.media_video_rate_mode == "abr"] {
-                    "Bitrate budget (Mastodon-compatible sizes)"
+                    (locale.text("staff-bitrate-budget-mastodon-compatible-sizes"))
                 }
                 option value="crf" selected[settings.media_video_rate_mode == "crf"] {
-                    "Constant quality (CRF)"
+                    (locale.text("staff-constant-quality-crf"))
                 }
             }
             span.settings-field__hint {
-                "The budget caps file size predictably; constant quality spends "
-                "bytes where the picture needs them and usually looks better when "
-                "disk is not scarce."
+                (locale.text("staff-the-budget-caps-file-size-predictably-constant-quality-spends-bytes"))
             }
         }
         div.admin-form__grid {
             label data-show-when="media_video_rate_mode=crf" {
-                "CRF (0-51, lower is better)"
+                (locale.text("staff-crf-0-51-lower-is-better"))
                 input type="number" name="media_video_crf" min="0" max="51" step="1"
                     value=(settings.media_video_crf);
             }
             label {
-                "Audio bitrate (kbps)"
+                (locale.text("staff-audio-bitrate-kbps"))
                 input type="number" name="media_audio_bitrate_kbps" min="32" max="320" step="1"
                     value=(settings.media_audio_bitrate_kbps);
-                span.settings-field__hint { "AAC, for transcoded sound tracks." }
+                span.settings-field__hint { (locale.text("staff-aac-for-transcoded-sound-tracks")) }
             }
             label {
-                "Largest video/audio upload (MiB)"
+                (locale.text("staff-largest-video-audio-upload-mib"))
                 input type="number" name="media_max_av_mb" min="1" max="99" step="1"
                     value=(settings.media_max_av_mb);
                 span.settings-field__hint {
-                    "Also the size the bitrate budget squeezes long videos into."
+                    (locale.text("staff-also-the-size-the-bitrate-budget-squeezes-long-videos-into"))
                 }
             }
             label {
-                "Soundless video treated as a GIF, up to (s)"
+                (locale.text("staff-soundless-video-treated-as-a-gif-up-to-s"))
                 input type="number" name="media_gifv_max_seconds" min="1" max="3600" step="1"
                     value=(settings.media_gifv_max_seconds);
                 span.settings-field__hint {
-                    "Shorter soundless videos autoplay and loop (Mastodon's gifv); "
-                    "longer ones present as normal videos."
+                    (locale.text("staff-shorter-soundless-videos-autoplay-and-loop-mastodon-s-gifv-longer"))
                 }
             }
             label {
-                "Concurrent heavy media jobs"
+                (locale.text("staff-concurrent-heavy-media-jobs"))
                 input type="number" name="media_processing_concurrency" min="0" max="64" step="1"
                     value=(settings.media_processing_concurrency);
                 span.settings-field__hint {
-                    "How many re-encodes (ffmpeg or image) run at once; further "
-                    "jobs queue. 0 = half the CPU cores. Applied at the next restart."
+                    (locale.text("staff-how-many-re-encodes-ffmpeg-or-image-run-at-once"))
                 }
             }
         }
     }
 }
 
-fn retention_fields(settings: &InstanceSettings) -> Markup {
+fn retention_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
     html! {
         p.settings-field__hint {
-            "Only cached copies of other servers' content are evicted — posts "
-            "and your own members' uploads are never touched. Evicted media is "
-            "refetched on demand."
+            (locale.text("staff-only-cached-copies-of-other-servers-content-are-evicted-posts"))
         }
-        h4.admin-section__label { "Remote video" }
+        h4.admin-section__label { (locale.text("staff-remote-video")) }
         label {
-            "Cache budget per video (MiB)"
+            (locale.text("staff-cache-budget-per-video-mib"))
             input type="number" name="remote_video_max_mb" min="0" step="1"
                 value=(settings.remote_video_max_mb);
             span.settings-field__hint {
-                "Long-form remote video (PeerTube) is downloaded on its first "
-                "play — never just from a timeline — remuxed and served from "
-                "here. Videos over this budget stay uncached, and play only for "
-                "viewers who opted in to direct remote fetches. 0 turns remote "
-                "video caching off."
+                (locale.text("staff-long-form-remote-video-peertube-is-downloaded-on-its-first"))
             }
         }
         div.admin-form__grid data-show-when="remote_video_max_mb!=0" {
             label {
-                "Preferred resolution cap (px tall)"
+                (locale.text("staff-preferred-resolution-cap-px-tall"))
                 input type="number" name="remote_video_max_height" min="0" step="1"
                     value=(settings.remote_video_max_height);
                 span.settings-field__hint {
-                    "The tallest rendition at or under this height is cached. "
-                    "0 = no cap."
+                    (locale.text("staff-the-tallest-rendition-at-or-under-this-height-is-cached"))
                 }
             }
             label {
-                "Retention (days)"
+                (locale.text("staff-retention-days"))
                 input type="number" name="media_video_retention_days" min="0" step="1"
                     value=[settings.media_video_retention_days]
-                    placeholder="same as images";
+                    placeholder=(locale.text("staff-same-as-images"));
                 span.settings-field__hint {
-                    "Videos are big and cheap to refetch, so they can go on a "
-                    "shorter clock than images. Blank follows the image period; "
-                    "0 keeps them forever."
+                    (locale.text("staff-videos-are-big-and-cheap-to-refetch-so-they-can"))
                 }
             }
             label {
-                "Cache size cap (GiB)"
+                (locale.text("staff-cache-size-cap-gib"))
                 input type="number" name="media_video_cache_max_gb" min="0" step="1"
                     value=(settings.media_video_cache_max_gb);
                 span.settings-field__hint {
-                    "Least recently watched evicted first. 0 = no cap."
+                    (locale.text("staff-least-recently-watched-evicted-first-0-no-cap"))
                 }
             }
         }
-        h4.admin-section__label { "Remote images" }
+        h4.admin-section__label { (locale.text("staff-remote-images")) }
         div.admin-form__grid {
             label {
-                "Attachment retention (days)"
+                (locale.text("staff-attachment-retention-days"))
                 input type="number" name="media_cache_retention_days" min="0" step="1"
                     value=(settings.media_cache_retention_days);
-                span.settings-field__hint { "0 disables eviction." }
+                span.settings-field__hint { (locale.text("staff-0-disables-eviction")) }
             }
             label {
-                "Avatar & header retention (days)"
+                (locale.text("staff-avatar-header-retention-days"))
                 input type="number" name="media_profile_retention_days" min="0" step="1"
                     value=(settings.media_profile_retention_days);
-                span.settings-field__hint { "0 keeps them forever." }
+                span.settings-field__hint { (locale.text("staff-0-keeps-them-forever")) }
             }
             label {
-                "Link-card image retention (days)"
+                (locale.text("staff-link-card-image-retention-days"))
                 input type="number" name="media_card_retention_days" min="0" step="1"
                     value=(settings.media_card_retention_days);
-                span.settings-field__hint { "0 keeps them forever." }
+                span.settings-field__hint { (locale.text("staff-0-keeps-them-forever")) }
             }
             label {
-                "Custom emoji retention (days)"
+                (locale.text("staff-custom-emoji-retention-days"))
                 input type="number" name="media_emoji_retention_days" min="0" step="1"
                     value=(settings.media_emoji_retention_days);
-                span.settings-field__hint { "0 keeps them forever." }
+                span.settings-field__hint { (locale.text("staff-0-keeps-them-forever")) }
             }
             label {
-                "Image cache size cap (GiB)"
+                (locale.text("staff-image-cache-size-cap-gib"))
                 input type="number" name="media_cache_max_gb" min="0" step="1"
                     value=(settings.media_cache_max_gb);
-                span.settings-field__hint { "Oldest evicted first. 0 = no cap." }
+                span.settings-field__hint { (locale.text("staff-oldest-evicted-first-0-no-cap")) }
             }
         }
-        h4.admin-section__label { "Sign-in log" }
+        h4.admin-section__label { (locale.text("staff-sign-in-log")) }
         label {
-            "IP & sign-in log retention (days)"
+            (locale.text("staff-ip-sign-in-log-retention-days"))
             input type="number" name="ip_retention_days" min="1" step="1"
                 value=(settings.ip_retention_days);
             span.settings-field__hint {
-                "Stored IP addresses and sign-in log entries older than this are "
-                "scrubbed daily. Must be at least 1."
+                (locale.text("staff-stored-ip-addresses-and-sign-in-log-entries-older-than"))
             }
         }
     }
@@ -1074,49 +1040,48 @@ fn retention_fields(settings: &InstanceSettings) -> Markup {
 /// The status-translation cache and backend-protection knobs. Rendered
 /// whether or not a backend is configured — the backend itself lives in the
 /// config file.
-fn translation_fields(settings: &InstanceSettings, configured: bool) -> Markup {
+fn translation_fields(
+    locale: crate::web::i18n::Locale,
+    settings: &InstanceSettings,
+    configured: bool,
+) -> Markup {
     html! {
         @if !configured {
             p.settings-field__hint {
-                "No [translation] section in plamenu.toml, so translation is off "
-                "and these values are inert until a backend is configured there."
+                (locale.text("staff-no-translation-section-in-plamenu-toml-so-translation-is-off"))
             }
         }
         div.admin-form__grid {
             label {
-                "Cached translation retention (days)"
+                (locale.text("staff-cached-translation-retention-days"))
                 input type="number" name="translation_cache_retention_days" min="0" step="1"
                     value=(settings.translation_cache_retention_days);
                 span.settings-field__hint {
-                    "Unused translations are pruned after this. Editing or "
-                    "deleting a post always invalidates its translations. "
-                    "0 keeps them until then."
+                    (locale.text("staff-unused-translations-are-pruned-after-this-editing-or-deleting-a"))
                 }
             }
             label {
-                "Cached translation row cap"
+                (locale.text("staff-cached-translation-row-cap"))
                 input type="number" name="translation_cache_max_rows" min="0" step="1"
                     value=(settings.translation_cache_max_rows);
                 span.settings-field__hint {
-                    "Least recently used evicted beyond it. 0 = no cap."
+                    (locale.text("staff-least-recently-used-evicted-beyond-it-0-no-cap"))
                 }
             }
             label {
-                "Backend concurrency"
+                (locale.text("staff-backend-concurrency"))
                 input type="number" name="translation_backend_concurrency" min="1" step="1"
                     value=(settings.translation_backend_concurrency);
                 span.settings-field__hint {
-                    "Match a self-hosted backend's parallel slots (2 for the "
-                    "default llama.cpp setup); commercial APIs tolerate more."
+                    (locale.text("staff-match-a-self-hosted-backend-s-parallel-slots-2-for"))
                 }
             }
             label {
-                "Per-user translations per hour"
+                (locale.text("staff-per-user-translations-per-hour"))
                 input type="number" name="translation_user_rate_limit_per_hour" min="0" step="1"
                     value=(settings.translation_user_rate_limit_per_hour);
                 span.settings-field__hint {
-                    "Only translations that reach the backend count — cache hits "
-                    "are free. 0 disables the limit."
+                    (locale.text("staff-only-translations-that-reach-the-backend-count-cache-hits-are"))
                 }
             }
         }
@@ -1124,114 +1089,110 @@ fn translation_fields(settings: &InstanceSettings, configured: bool) -> Markup {
             span.admin-check {
                 input type="checkbox" name="translation_refresh_on_provider_change" value="1"
                     checked[settings.translation_refresh_on_provider_change];
-                " Re-translate cached posts when the backend changes"
+                " " (locale.text("staff-re-translate-cached-posts-when-the-backend-changes"))
             }
             span.settings-field__hint {
-                "Off, translations cached under a previous backend are served with "
-                "their original attribution until they expire."
+                (locale.text("staff-off-translations-cached-under-a-previous-backend-are-served-with"))
             }
         }
     }
 }
 
-fn rate_limit_fields(settings: &InstanceSettings) -> Markup {
+fn rate_limit_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
     html! {
         label {
             span.admin-check {
                 input type="checkbox" name="rate_limiting_enabled" value="1"
                     checked[settings.rate_limiting_enabled];
-                " Enable rate limiting"
+                " " (locale.text("staff-enable-rate-limiting"))
             }
             span.settings-field__hint {
-                "The counts are editable; the windows are fixed, matching Mastodon's."
+                (locale.text("staff-the-counts-are-editable-the-windows-are-fixed-matching-mastodon"))
             }
         }
         div.admin-form__grid data-show-when="rate_limiting_enabled" {
-            (limit_field("rate_limit_authenticated_api", "API requests per user",
-                settings.rate_limit_authenticated_api, "Across /api, per 5 min."))
-            (limit_field("rate_limit_per_token_api", "API requests per token",
-                settings.rate_limit_per_token_api, "Across /api, per 5 min."))
-            (limit_field("rate_limit_unauthenticated_api", "API requests per IP, signed out",
-                settings.rate_limit_unauthenticated_api, "Across /api, per 5 min."))
-            (limit_field("rate_limit_paging", "Paged requests",
-                settings.rate_limit_paging, "Per user or IP, per 15 min."))
-            (limit_field("rate_limit_api_media", "Media uploads per user",
-                settings.rate_limit_api_media, "Per 30 min."))
-            (limit_field("rate_limit_api_delete", "Post deletions per user",
-                settings.rate_limit_api_delete, "Deletes and un-boosts, per 30 min."))
-            (limit_field("rate_limit_api_sign_up", "API sign-ups per IP",
-                settings.rate_limit_api_sign_up, "Per 30 min."))
-            (limit_field("rate_limit_sign_up_web", "Web sign-up attempts per IP",
-                settings.rate_limit_sign_up_web, "Per 5 min."))
-            (limit_field("rate_limit_app_registrations", "App registrations per IP",
-                settings.rate_limit_app_registrations, "Per 10 min."))
-            (limit_field("rate_limit_login_attempts", "Login attempts",
+            (limit_field("rate_limit_authenticated_api", &locale.text("staff-rate-api-requests-per-user"),
+                settings.rate_limit_authenticated_api, &locale.text("staff-across-api-per-5-min")))
+            (limit_field("rate_limit_per_token_api", &locale.text("staff-rate-api-requests-per-token"),
+                settings.rate_limit_per_token_api, &locale.text("staff-across-api-per-5-min")))
+            (limit_field("rate_limit_unauthenticated_api", &locale.text("staff-rate-api-requests-per-ip-signed-out"),
+                settings.rate_limit_unauthenticated_api, &locale.text("staff-across-api-per-5-min")))
+            (limit_field("rate_limit_paging", &locale.text("staff-paged-requests"),
+                settings.rate_limit_paging, &locale.text("staff-per-user-or-ip-per-15-min")))
+            (limit_field("rate_limit_api_media", &locale.text("staff-media-uploads-per-user"),
+                settings.rate_limit_api_media, &locale.text("staff-per-30-min")))
+            (limit_field("rate_limit_api_delete", &locale.text("staff-post-deletions-per-user"),
+                settings.rate_limit_api_delete, &locale.text("staff-deletes-and-un-boosts-per-30-min")))
+            (limit_field("rate_limit_api_sign_up", &locale.text("staff-rate-api-sign-ups-per-ip"),
+                settings.rate_limit_api_sign_up, &locale.text("staff-per-30-min")))
+            (limit_field("rate_limit_sign_up_web", &locale.text("staff-web-sign-up-attempts-per-ip"),
+                settings.rate_limit_sign_up_web, &locale.text("staff-per-5-min")))
+            (limit_field("rate_limit_app_registrations", &locale.text("staff-app-registrations-per-ip"),
+                settings.rate_limit_app_registrations, &locale.text("staff-per-10-min")))
+            (limit_field("rate_limit_login_attempts", &locale.text("staff-login-attempts"),
                 settings.rate_limit_login_attempts,
-                "Per IP per 5 min, and per e-mail address per hour."))
-            (limit_field("rate_limit_password_resets", "Password resets per e-mail",
-                settings.rate_limit_password_resets, "Per 30 min."))
+                &locale.text("staff-per-ip-per-5-min-and-per-e-mail-address")))
+            (limit_field("rate_limit_password_resets", &locale.text("staff-password-resets-per-e-mail"),
+                settings.rate_limit_password_resets, &locale.text("staff-per-30-min")))
         }
     }
 }
 
-fn appearance_fields(settings: &InstanceSettings) -> Markup {
+fn appearance_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
     html! {
         label {
-            "Custom CSS"
+            (locale.text("staff-custom-css"))
             textarea name="custom_css" rows="10" spellcheck="false" {
                 (settings.custom_css)
             }
             span.settings-field__hint {
-                "Served at /custom.css after the built-in styles, so any selector "
-                "here wins. Overriding the :root design tokens re-themes the whole "
+                (locale.text("staff-served-at-custom-css-after-the-built-in-styles-so")) " "
                 "client."
             }
         }
     }
 }
 
-fn email_fields(smtp_configured: bool, csrf: &str) -> Markup {
+fn email_fields(locale: crate::web::i18n::Locale, smtp_configured: bool, csrf: &str) -> Markup {
     html! {
         @if smtp_configured {
             form.admin-form method="post" action="/web/admin/settings/test-email" {
                 input type="hidden" name="csrf" value=(csrf);
                 p.settings-field__hint {
-                    "An SMTP relay is configured ([smtp] in plamenu.toml). Send "
-                    "yourself a test message to check it end to end — the relay's "
-                    "verdict is reported here."
+                    (locale.text("staff-an-smtp-relay-is-configured-smtp-in-plamenu-toml-send"))
                 }
-                div.admin-actions { button type="submit" { "Send a test e-mail" } }
+                div.admin-actions { button type="submit" { (locale.text("staff-send-a-test-e-mail")) } }
             }
         } @else {
             p.settings-field__hint {
-                "No [smtp] section in plamenu.toml. Confirmation and password-reset "
-                "e-mails are unavailable until a relay is configured there "
-                "(file-only; needs a restart)."
+                (locale.text("staff-no-smtp-section-in-plamenu-toml-confirmation-and-password-reset"))
             }
         }
     }
 }
 
-fn maintenance_fields(csrf: &str) -> Markup {
+fn maintenance_fields(locale: crate::web::i18n::Locale, csrf: &str) -> Markup {
     html! {
         form.admin-form method="post" action="/web/admin/settings/backfill-sizes" {
             input type="hidden" name="csrf" value=(csrf);
             p.settings-field__hint {
-                "One-shot migration aid: stat every stored file whose byte size is "
-                "still unrecorded, so the storage metrics account for media from "
-                "before sizes were tracked. Runs in the background; the result "
-                "lands in the server log."
+                (locale.text("staff-one-shot-migration-aid-stat-every-stored-file-whose-byte"))
             }
-            div.admin-actions { button type="submit" { "Backfill stored file sizes" } }
+            div.admin-actions { button type="submit" { (locale.text("staff-backfill-stored-file-sizes")) } }
         }
     }
 }
 
-fn site_images_fields(domain: &str, uploads: &[SiteUpload], csrf: &str) -> Markup {
+fn site_images_fields(
+    locale: crate::web::i18n::Locale,
+    domain: &str,
+    uploads: &[SiteUpload],
+    csrf: &str,
+) -> Markup {
     html! {
         div.admin-list {
             @for (var, label, hint) in UPLOAD_SLOTS {
-                (upload_slot(domain, var, label, hint,
+                (upload_slot(locale, domain, var, label, hint,
                     uploads.iter().find(|u| u.var == *var), csrf))
             }
         }
@@ -1244,6 +1205,7 @@ fn site_images_fields(domain: &str, uploads: &[SiteUpload], csrf: &str) -> Marku
 /// plamenu.toml bootstrap default (stored as NULL) or force the flag on/off,
 /// applying live without a restart.
 fn override_toggle(
+    locale: crate::web::i18n::Locale,
     name: &str,
     label: &str,
     value: Option<bool>,
@@ -1251,7 +1213,11 @@ fn override_toggle(
     hint: &str,
     when: &str,
 ) -> Markup {
-    let default_word = if config_default { "on" } else { "off" };
+    let default_word = locale.text(if config_default {
+        "staff-enabled"
+    } else {
+        "staff-disabled"
+    });
     // A toggle that only bites under another one is also indented under it.
     let nested = !when.is_empty();
     html! {
@@ -1259,10 +1225,10 @@ fn override_toggle(
             (label)
             select name=(name) {
                 option value="" selected[value.is_none()] {
-                    "Server default (currently " (default_word) ")"
+                    (locale.text("staff-server-default-currently")) " " (default_word) ")"
                 }
-                option value="on" selected[value == Some(true)] { "Enabled" }
-                option value="off" selected[value == Some(false)] { "Disabled" }
+                option value="on" selected[value == Some(true)] { (locale.text("staff-enabled")) }
+                option value="off" selected[value == Some(false)] { (locale.text("staff-disabled")) }
             }
             span.settings-field__hint { (hint) }
         }
@@ -1270,6 +1236,7 @@ fn override_toggle(
 }
 
 fn disclosure_field(
+    locale: crate::web::i18n::Locale,
     name: &str,
     label: &str,
     value: DomainBlocksDisclosure,
@@ -1281,12 +1248,12 @@ fn disclosure_field(
             (label)
             select name=(name) {
                 option value="disabled" selected[value == DomainBlocksDisclosure::Disabled] {
-                    "Nobody"
+                    (locale.text("staff-nobody"))
                 }
                 option value="users" selected[value == DomainBlocksDisclosure::Users] {
-                    "Signed-in users"
+                    (locale.text("staff-signed-in-users"))
                 }
-                option value="all" selected[value == DomainBlocksDisclosure::All] { "Everyone" }
+                option value="all" selected[value == DomainBlocksDisclosure::All] { (locale.text("staff-everyone")) }
             }
             span.settings-field__hint { (hint) }
         }
@@ -1307,23 +1274,28 @@ fn limit_field(name: &str, label: &str, value: i32, hint: &str) -> Markup {
 const UPLOAD_SLOTS: &[(&str, &str, &str)] = &[
     (
         "thumbnail",
-        "Server thumbnail",
-        "Shown in link previews and the instance API (cropped to 1200×630).",
+        "staff-image-server-thumbnail",
+        "staff-image-shown-in-link-previews-and-the",
     ),
-    ("mascot", "Mascot", "Shown on the sign-in page."),
+    (
+        "mascot",
+        "staff-image-mascot",
+        "staff-image-shown-on-the-sign-in-page",
+    ),
     (
         "favicon",
-        "Favicon",
-        "Served at /favicon.ico (resized to 16/32/48).",
+        "staff-image-favicon",
+        "staff-image-served-at-favicon-ico-resized-to",
     ),
     (
         "app_icon",
-        "App icon",
-        "Served through the instance API for client home screens.",
+        "staff-image-app-icon",
+        "staff-image-served-through-the-instance-api-for",
     ),
 ];
 
 fn upload_slot(
+    locale: crate::web::i18n::Locale,
     domain: &str,
     var: &str,
     label: &str,
@@ -1334,8 +1306,8 @@ fn upload_slot(
     html! {
         article.admin-record {
             div.admin-record__head {
-                strong { (label) }
-                span.admin-table__sub { (hint) }
+                strong { (locale.text(label)) }
+                span.admin-table__sub { (locale.text(hint)) }
             }
             @if let Some(upload) = upload {
                 div.admin-upload__current {
@@ -1351,27 +1323,27 @@ fn upload_slot(
                         action="/web/admin/site-uploads/thumbnail/description" {
                         input type="hidden" name="csrf" value=(csrf);
                         label {
-                            "Description"
+                            (locale.text("staff-description"))
                             input type="text" name="description" value=(upload.description)
                                 maxlength=(DESCRIPTION_LIMIT);
                         }
-                        button type="submit" { "Save description" }
+                        button type="submit" { (locale.text("staff-save-description")) }
                     }
                 }
                 form method="post" action=(format!("/web/admin/site-uploads/{var}/delete")) {
                     input type="hidden" name="csrf" value=(csrf);
-                    button.admin-danger type="submit" { "Remove" }
+                    button.admin-danger type="submit" { (locale.text("staff-remove")) }
                 }
             }
             form.admin-form method="post" enctype="multipart/form-data"
                 action=(format!("/web/admin/site-uploads/{var}")) {
                 input type="hidden" name="csrf" value=(csrf);
                 label {
-                    @if upload.is_some() { "Replace image" } @else { "Upload image" }
+                    @if upload.is_some() { (locale.text("staff-replace-image")) } @else { (locale.text("staff-upload-image")) }
                     input type="file" name="image"
                         accept="image/png,image/jpeg,image/gif,image/webp" required;
                 }
-                button type="submit" { "Upload" }
+                button type="submit" { (locale.text("staff-upload")) }
             }
         }
     }
@@ -2196,18 +2168,24 @@ pub async fn upload_site_image(
 
     let mut csrf = String::new();
     let mut image = Vec::new();
-    while let Some(field) = multipart
-        .next_field()
-        .await
-        .map_err(|e| bad_request(format!("invalid multipart body: {e}")))?
-    {
+    while let Some(field) = multipart.next_field().await.map_err(|e| {
+        bad_request(crate::web::i18n::Locale::current().plain_with(
+            "web-error-invalid-multipart-body-e",
+            &[("e", (e).to_string())].into_iter().collect(),
+        ))
+    })? {
         match field.name().unwrap_or_default() {
             "csrf" => csrf = field.text().await.unwrap_or_default(),
             "image" => {
                 image = field
                     .bytes()
                     .await
-                    .map_err(|e| bad_request(format!("upload failed: {e}")))?
+                    .map_err(|e| {
+                        bad_request(crate::web::i18n::Locale::current().plain_with(
+                            "web-error-upload-failed-e",
+                            &[("e", (e).to_string())].into_iter().collect(),
+                        ))
+                    })?
                     .to_vec();
             }
             _ => {}
@@ -2229,7 +2207,12 @@ pub async fn upload_site_image(
         .media
         .put(&file_name, processed.original.bytes.clone())
         .await
-        .map_err(|e| bad_request(format!("upload failed: {e}")))?;
+        .map_err(|e| {
+            bad_request(crate::web::i18n::Locale::current().plain_with(
+                "web-error-upload-failed-e",
+                &[("e", (e).to_string())].into_iter().collect(),
+            ))
+        })?;
     let mut variants = Vec::with_capacity(processed.styles.len());
     for style in &processed.styles {
         let variant_name = format!("{}.png", plamenu_db::id::next());
@@ -2237,7 +2220,12 @@ pub async fn upload_site_image(
             .media
             .put(&variant_name, style.bytes.clone())
             .await
-            .map_err(|e| bad_request(format!("upload failed: {e}")))?;
+            .map_err(|e| {
+                bad_request(crate::web::i18n::Locale::current().plain_with(
+                    "web-error-upload-failed-e",
+                    &[("e", (e).to_string())].into_iter().collect(),
+                ))
+            })?;
         variants.push(NewVariant {
             style: style.style.clone(),
             file_name: variant_name,
@@ -2387,47 +2375,57 @@ fn bad_request(message: String) -> Response {
 
 /// Settings-specific flash codes, falling through to the shared banner.
 /// `detail` carries the test-e-mail recipient or relay error.
-fn flash_banner(flash: Option<&str>, detail: Option<&str>) -> Markup {
+fn flash_banner(
+    locale: crate::web::i18n::Locale,
+    flash: Option<&str>,
+    detail: Option<&str>,
+) -> Markup {
     let detail = detail.unwrap_or_default();
     match flash {
-        Some("applied") => html! { p.admin-flash role="status" { "Settings saved." } },
+        Some("applied") => {
+            html! { p.admin-flash role="status" { (locale.text("staff-settings-saved")) } }
+        }
         Some("no_such_account") => html! {
             p.admin-flash.is-error role="alert" {
-                "The contact username does not match any local account."
+                (locale.text("staff-the-contact-username-does-not-match-any-local-account"))
             }
         },
         Some("upload_error") => html! {
-            p.admin-flash.is-error role="alert" { "That image could not be processed." }
+            p.admin-flash.is-error role="alert" { (locale.text("staff-that-image-could-not-be-processed")) }
         },
         Some("test_email_sent") => html! {
             p.admin-flash role="status" {
-                "Test e-mail accepted by the relay — check the inbox of " (detail) "."
+                (locale.text("staff-test-e-mail-accepted-by-the-relay-check-the-inbox")) " " (detail) "."
             }
         },
         Some("test_email_failed") => html! {
             p.admin-flash.is-error role="alert" {
-                "The test e-mail could not be sent: " (detail)
+                (locale.text("staff-the-test-e-mail-could-not-be-sent")) " " (detail)
             }
         },
         Some("no_email") => html! {
             p.admin-flash.is-error role="alert" {
-                "Your account has no e-mail address to send the test message to."
+                (locale.text("staff-your-account-has-no-e-mail-address-to-send-the"))
             }
         },
         Some("no_smtp") => html! {
-            p.admin-flash.is-error role="alert" { "No SMTP relay is configured." }
+            p.admin-flash.is-error role="alert" { (locale.text("staff-no-smtp-relay-is-configured")) }
         },
         Some("backfill_started") => html! {
             p.admin-flash role="status" {
-                "Stored-size backfill started — the result lands in the server log."
+                (locale.text("staff-stored-size-backfill-started-the-result-lands-in-the-server"))
             }
         },
         Some("backfill_running") => html! {
             p.admin-flash role="status" {
-                "A stored-size backfill is already running — its result lands in the server log."
+                (locale.text("staff-a-stored-size-backfill-is-already-running-its-result-lands"))
             }
         },
-        _ => super::flash_banner(flash, "The settings could not be saved."),
+        _ => super::flash_banner(
+            locale,
+            flash,
+            &locale.text("staff-the-settings-could-not-be-saved"),
+        ),
     }
 }
 

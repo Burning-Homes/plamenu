@@ -38,18 +38,14 @@ pub async fn index(
 ) -> Result<Response, Response> {
     admin.require(permission::VIEW_AUDIT_LOG)?;
 
-    let target_type = query
-        .target_type
-        .as_deref()
-        .map(str::trim)
-        .filter(|t| !t.is_empty())
-        .map(str::to_owned);
-    let action = query
-        .action
-        .as_deref()
-        .map(str::trim)
-        .filter(|a| !a.is_empty())
-        .map(str::to_owned);
+    let nonempty = |value: Option<&str>| {
+        value
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(str::to_owned)
+    };
+    let target_type = nonempty(query.target_type.as_deref());
+    let action = nonempty(query.action.as_deref());
     let filter = LogFilter {
         account_id: query.account_id,
         action: action.clone(),
@@ -75,15 +71,14 @@ pub async fn index(
 
     let body = html! {
         p.admin__lead {
-            "Every moderation and server-administration action, newest first. "
-            "Entries are recorded permanently and cannot be edited."
+            (admin.user.locale.text("staff-every-moderation-and-server-administration-action-newest-first-entries-are"))
         }
         (zone_chip(admin.clock()))
         form.admin-filter method="get" action="/admin/audit-log" {
             label {
-                "Moderator"
+                (admin.user.locale.text("staff-moderator"))
                 select name="account_id" {
-                    option value="" selected[query.account_id.is_none()] { "Any" }
+                    option value="" selected[query.account_id.is_none()] { (admin.user.locale.text("staff-any")) }
                     @for actor in &actors {
                         option value=(actor.account_id)
                             selected[query.account_id == Some(actor.account_id)] {
@@ -93,9 +88,9 @@ pub async fn index(
                 }
             }
             label {
-                "Action"
+                (admin.user.locale.text("staff-action"))
                 select name="action" {
-                    option value="" selected[action.is_none()] { "Any" }
+                    option value="" selected[action.is_none()] { (admin.user.locale.text("staff-any")) }
                     @for verb in &actions {
                         option value=(verb) selected[action.as_deref() == Some(verb)] {
                             (verb)
@@ -104,9 +99,9 @@ pub async fn index(
                 }
             }
             label {
-                "Target"
+                (admin.user.locale.text("staff-target"))
                 select name="target_type" {
-                    option value="" selected[target_type.is_none()] { "Any" }
+                    option value="" selected[target_type.is_none()] { (admin.user.locale.text("staff-any")) }
                     @for kind in &target_types {
                         option value=(kind) selected[target_type.as_deref() == Some(kind)] {
                             (kind)
@@ -114,11 +109,11 @@ pub async fn index(
                     }
                 }
             }
-            button type="submit" { "Filter" }
+            button type="submit" { (admin.user.locale.text("staff-filter")) }
         }
         section.admin-list data-paged {
             @if logs.is_empty() {
-                p.empty { "No actions have been recorded." }
+                p.empty { (admin.user.locale.text("staff-no-actions-have-been-recorded")) }
             }
             @for log in &logs {
                 (log_row(log, admin.clock()))
@@ -127,12 +122,18 @@ pub async fn index(
         @if let Some(max) = next_max {
             p.admin-pager {
                 a href=(older_href(max, query.account_id, action.as_deref(), target_type.as_deref())) {
-                    "Older →"
+                    (admin.user.locale.text("staff-older"))
                 }
             }
         }
     };
-    Ok(admin_shell(&admin, "/admin/audit-log", "Audit log", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/audit-log",
+        &admin.user.locale.text("staff-audit-log"),
+        &body,
+    )
+    .into_response())
 }
 
 fn log_row(log: &AdminActionLog, clock: &ViewerClock) -> Markup {

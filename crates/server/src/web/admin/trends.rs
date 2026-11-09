@@ -77,109 +77,112 @@ pub async fn index(
     };
     let csrf = admin.user.csrf.as_str();
     let body = html! {
-        (super::flash_banner(query.flash.as_deref(), "That review could not be saved."))
+        (super::flash_banner(admin.user.locale, query.flash.as_deref(), &admin.user.locale.text("staff-that-review-could-not-be-saved")))
         p.admin__lead {
-            "Review what is allowed to trend. Approving marks the item trendable "
-            "— it surfaces publicly after the next trends refresh. A rejected "
-            "post or link leaves this queue; a rejected publisher or hashtag "
-            "stays listed, marked as rejected."
+            (admin.user.locale.text("staff-review-what-is-allowed-to-trend-approving-marks-the-item"))
         }
         section.admin-list {
-            h3 { "Trending posts" }
-            @if entities.is_empty() { p.empty { "Nothing is trending." } }
+            h3 { (admin.user.locale.text("staff-trending-posts")) }
+            @if entities.is_empty() { p.empty { (admin.user.locale.text("staff-nothing-is-trending")) } }
             @for entity in &entities {
                 @let status = view::Status(entity);
                 @let sid = status.id().parse::<i64>().unwrap_or_default();
                 article.admin-record {
                     div.admin-record__head {
                         @if unreviewed.contains(&sid) {
-                            span.admin-badge.is-pending { "Pending review" }
+                            span.admin-badge.is-pending { (admin.user.locale.text("staff-pending-review")) }
                         } @else {
-                            span.admin-badge.is-active { "Approved" }
+                            span.admin-badge.is-active { (admin.user.locale.text("staff-approved")) }
                         }
                         a.admin-record__open href=(format!("/web/statuses/{sid}"))
-                            target="_blank" rel="noopener" { "Open in Plamenu" }
+                            target="_blank" rel="noopener" { (admin.user.locale.text("staff-open-in-plamenu")) }
                     }
                     div.admin-trend-preview {
                         (view::status_preview(&status, &ctx))
                     }
-                    (review_forms("statuses", sid, csrf))
+                    (review_forms(admin.user.locale, "statuses", sid, csrf))
                 }
             }
         }
         section.admin-list {
-            h3 { "Trending links" }
-            @if links.is_empty() { p.empty { "No links are trending." } }
+            h3 { (admin.user.locale.text("staff-trending-links")) }
+            @if links.is_empty() { p.empty { (admin.user.locale.text("staff-no-links-are-trending")) } }
             @for card in &links {
                 article.admin-record {
                     div.admin-record__head {
                         strong { (card.title) }
                         @if link_unreviewed.contains(&card.id) {
-                            span.admin-badge.is-pending { "Pending review" }
+                            span.admin-badge.is-pending { (admin.user.locale.text("staff-pending-review")) }
                         } @else {
-                            span.admin-badge.is-active { "Approved" }
+                            span.admin-badge.is-active { (admin.user.locale.text("staff-approved")) }
                         }
                     }
                     p.admin-table__sub { (card.provider_name) }
                     p { a href=(card.url) target="_blank" rel="noopener" { (card.url) } }
-                    (review_forms("links", card.id, csrf))
+                    (review_forms(admin.user.locale, "links", card.id, csrf))
                 }
             }
         }
         section.admin-list {
-            h3 { "Link publishers" }
-            @if publishers.is_empty() { p.empty { "No publishers recorded." } }
+            h3 { (admin.user.locale.text("staff-link-publishers")) }
+            @if publishers.is_empty() { p.empty { (admin.user.locale.text("staff-no-publishers-recorded")) } }
             @for provider in &publishers {
                 article.admin-record {
                     div.admin-record__head {
                         strong { (provider.domain) }
-                        (trendable_badge(provider.trendable))
+                        (trendable_badge(admin.user.locale, provider.trendable))
                     }
-                    (review_forms("publishers", provider.id, csrf))
+                    (review_forms(admin.user.locale, "publishers", provider.id, csrf))
                 }
             }
         }
         section.admin-list {
-            h3 { "Trending hashtags" }
-            @if tags.is_empty() { p.empty { "No hashtags are trending." } }
+            h3 { (admin.user.locale.text("staff-trending-hashtags")) }
+            @if tags.is_empty() { p.empty { (admin.user.locale.text("staff-no-hashtags-are-trending")) } }
             @for tag in &tags {
                 article.admin-record {
                     div.admin-record__head {
                         strong { "#" (tag.display()) }
-                        (trendable_badge(tag.trendable))
+                        (trendable_badge(admin.user.locale, tag.trendable))
                     }
-                    (review_forms("tags", tag.id, csrf))
+                    (review_forms(admin.user.locale, "tags", tag.id, csrf))
                 }
             }
         }
     };
-    Ok(admin_shell(&admin, "/admin/trends", "Trends", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/trends",
+        &admin.user.locale.text("staff-trends"),
+        &body,
+    )
+    .into_response())
 }
 
 /// The paired approve/reject forms for one reviewable item.
-fn review_forms(kind: &str, id: i64, csrf: &str) -> Markup {
+fn review_forms(locale: crate::web::i18n::Locale, kind: &str, id: i64, csrf: &str) -> Markup {
     html! {
         div.admin-actions {
             form method="post" action=(format!("/web/admin/trends/{kind}/{id}/review")) {
                 input type="hidden" name="csrf" value=(csrf);
                 input type="hidden" name="op" value="approve";
-                button type="submit" { "Approve" }
+                button type="submit" { (locale.text("staff-approve")) }
             }
             form method="post" action=(format!("/web/admin/trends/{kind}/{id}/review")) {
                 input type="hidden" name="csrf" value=(csrf);
                 input type="hidden" name="op" value="reject";
-                button.admin-danger type="submit" { "Reject" }
+                button.admin-danger type="submit" { (locale.text("staff-reject")) }
             }
         }
     }
 }
 
-fn trendable_badge(trendable: Option<bool>) -> Markup {
+fn trendable_badge(locale: crate::web::i18n::Locale, trendable: Option<bool>) -> Markup {
     html! {
         @match trendable {
-            Some(true) => span.admin-badge.is-active { "Approved" }
-            Some(false) => span.admin-badge.is-disabled { "Rejected" }
-            None => span.admin-badge.is-pending { "Pending review" }
+            Some(true) => span.admin-badge.is-active { (locale.text("staff-approved")) }
+            Some(false) => span.admin-badge.is-disabled { (locale.text("staff-rejected")) }
+            None => span.admin-badge.is-pending { (locale.text("staff-pending-review")) }
         }
     }
 }

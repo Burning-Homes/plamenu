@@ -48,52 +48,57 @@ pub async fn index(
         .unwrap_or("");
     let csrf = admin.user.csrf.as_str();
     let body = html! {
-        (super::flash_banner(
+        (super::flash_banner(admin.user.locale,
             query.flash.as_deref(),
-            "The terms could not be saved — text is required and the effective date must be a valid date.",
+            &admin.user.locale.text("staff-the-terms-could-not-be-saved-text-is-required-and"),
         ))
         section.admin-form {
-            h3 { @if draft.is_some() { "Draft" } @else { "New draft" } }
+            h3 { @if draft.is_some() { (admin.user.locale.text("staff-draft")) } @else { (admin.user.locale.text("staff-new-draft")) } }
             p.admin-table__sub {
-                "Markdown. Saving keeps the draft private; publishing makes it "
-                "the terms served at "
+                (admin.user.locale.text("staff-markdown-saving-keeps-the-draft-private-publishing-makes-it-the")) " "
                 a href="/terms-of-service" { "/terms-of-service" }
-                " once the effective date arrives (immediately when left empty)."
+                " " (admin.user.locale.text("staff-once-the-effective-date-arrives-immediately-when-left-empty"))
             }
             form method="post" action="/web/admin/terms-of-service" {
                 input type="hidden" name="csrf" value=(csrf);
                 label {
-                    "Text"
+                    (admin.user.locale.text("staff-text"))
                     textarea name="text" rows="16" required { (seed_text) }
                 }
                 label {
-                    "Changelog (what changed, shown to users)"
+                    (admin.user.locale.text("staff-changelog-what-changed-shown-to-users"))
                     textarea name="changelog" rows="3" {
                         (draft.as_ref().map_or("", |d| d.changelog.as_str()))
                     }
                 }
                 label {
-                    "Effective date"
+                    (admin.user.locale.text("staff-effective-date"))
                     input type="date" name="effective_date"
                         value=(draft.as_ref().and_then(|d| d.effective_date).map(date_value).unwrap_or_default());
                 }
                 div.admin-actions {
-                    button type="submit" name="op" value="save" { "Save draft" }
-                    button type="submit" name="op" value="publish" { "Publish" }
+                    button type="submit" name="op" value="save" { (admin.user.locale.text("staff-save-draft")) }
+                    button type="submit" name="op" value="publish" { (admin.user.locale.text("staff-publish")) }
                 }
             }
         }
         section.admin-list {
-            h3 { "Published versions" }
+            h3 { (admin.user.locale.text("staff-published-versions")) }
             @if versions.is_empty() {
-                p.empty { "No terms of service have been published." }
+                p.empty { (admin.user.locale.text("staff-no-terms-of-service-have-been-published")) }
             }
             @for version in &versions {
-                (version_row(version, current.as_ref()))
+                (version_row(admin.user.locale, version, current.as_ref()))
             }
         }
     };
-    Ok(admin_shell(&admin, "/admin/terms-of-service", "Terms of service", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/terms-of-service",
+        &admin.user.locale.text("staff-terms-of-service"),
+        &body,
+    )
+    .into_response())
 }
 
 /// **Deliberately not zone-aware.** `effective_date` is a `DATE` column: a
@@ -107,14 +112,18 @@ fn date_value(date: Date) -> String {
         .unwrap_or_default()
 }
 
-fn version_row(version: &TermsOfService, current: Option<&TermsOfService>) -> Markup {
+fn version_row(
+    locale: crate::web::i18n::Locale,
+    version: &TermsOfService,
+    current: Option<&TermsOfService>,
+) -> Markup {
     html! {
         article.admin-record {
             div.admin-record__head {
                 strong {
                     @match version.effective_date {
-                        Some(date) => { "Effective " (date_value(date)) }
-                        None => { "Effective on publication" }
+                        Some(date) => { (locale.text("staff-effective")) " " (date_value(date)) }
+                        None => { (locale.text("staff-effective-on-publication")) }
                     }
                 }
                 @if current.is_some_and(|c| c.id == version.id) {
@@ -125,7 +134,7 @@ fn version_row(version: &TermsOfService, current: Option<&TermsOfService>) -> Ma
                 p.admin-table__sub { (version.changelog) }
             }
             details {
-                summary { "Show text" }
+                summary { (locale.text("staff-show-text")) }
                 pre.admin-tos__text { (version.text) }
             }
         }

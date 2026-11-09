@@ -157,7 +157,8 @@ pub async fn action(
         "clear" => {
             if settings::field(&pairs, "confirm") != Some("true") {
                 return Err(ApiError::Unprocessable(
-                    "Confirm deleting all notifications".into(),
+                    crate::web::i18n::Locale::current()
+                        .plain("web-error-confirm-deleting-all-notifications"),
                 ));
             }
             notification::clear(&state.pool, user.current.account.id).await?;
@@ -176,7 +177,11 @@ pub async fn action(
                 return Err(ApiError::NotFound);
             }
         }
-        _ => return Err(ApiError::Unprocessable("Unknown inbox operation".into())),
+        _ => {
+            return Err(ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-unknown-inbox-operation"),
+            ));
+        }
     }
     let back =
         super::actions::safe_return(settings::field(&pairs, "return_to"), "/notifications/inbox");

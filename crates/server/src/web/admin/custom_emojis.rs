@@ -69,80 +69,86 @@ pub async fn index(
     }
     let csrf = admin.user.csrf.as_str();
     let body = html! {
-        (super::flash_banner(query.flash.as_deref(), "That emoji change could not be saved."))
-        (borrow_result_banner(&query))
+        (super::flash_banner(admin.user.locale, query.flash.as_deref(), &admin.user.locale.text("staff-that-emoji-change-could-not-be-saved")))
+        (borrow_result_banner(admin.user.locale, &query))
         (personal_controls(&admin))
         datalist #emoji-categories {
             @for category in &categories { option value=(category) {} }
         }
         section.admin-form {
-            h3 { "Upload emoji" }
+            h3 { (admin.user.locale.text("staff-upload-emoji")) }
             form method="post" action="/web/admin/custom-emojis" enctype="multipart/form-data" {
                 input type="hidden" name="csrf" value=(csrf);
                 div.admin-form__grid {
                     label {
-                        "Shortcode"
+                        (admin.user.locale.text("staff-shortcode"))
                         input type="text" name="shortcode" pattern="[A-Za-z0-9_]{2,128}" required;
                     }
                     label {
-                        "Category"
+                        (admin.user.locale.text("staff-category"))
                         input type="text" name="category" maxlength="100"
-                            list="emoji-categories" placeholder="Uncategorized";
+                            list="emoji-categories" placeholder=(admin.user.locale.text("staff-uncategorized"));
                     }
                     label {
-                        "Image"
+                        (admin.user.locale.text("staff-image"))
                         input type="file" name="image" accept="image/png,image/gif,image/webp" required;
                         span.settings-field__hint {
-                            "PNG, GIF or WebP, up to " (emoji_settings.max_file_size_kb) " KiB."
+                            (admin.user.locale.text("staff-png-gif-or-webp-up-to")) " " (emoji_settings.max_file_size_kb) " " (admin.user.locale.text("staff-kib"))
                         }
                     }
                 }
                 div.admin-actions {
-                    button type="submit" { "Upload" }
+                    button type="submit" { (admin.user.locale.text("staff-upload")) }
                 }
             }
         }
         section.admin-list {
-            h3 { "Local emoji" }
+            h3 { (admin.user.locale.text("staff-local-emoji")) }
             @if emojis.is_empty() {
-                p.empty { "No local custom emoji." }
+                p.empty { (admin.user.locale.text("staff-no-local-custom-emoji")) }
             }
             @for (category, members) in &groups {
                 @if groups.len() > 1 || category.is_some() {
-                    h4.admin-emoji__category { (category.unwrap_or("Uncategorized")) }
+                    h4.admin-emoji__category { (category.unwrap_or(&admin.user.locale.text("staff-uncategorized"))) }
                 }
                 @for emoji in members {
-                    (emoji_row(&state.config.domain, emoji, csrf))
+                    (emoji_row(admin.user.locale, &state.config.domain, emoji, csrf))
                 }
             }
         }
     };
-    Ok(admin_shell(&admin, "/admin/custom-emojis", "Custom emoji", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/custom-emojis",
+        &admin.user.locale.text("staff-custom-emoji-title"),
+        &body,
+    )
+    .into_response())
 }
 
 fn personal_controls(admin: &WebAdmin) -> Markup {
     html! {
         section.admin-form.admin-emoji-overview {
             div.admin-record__head {
-                h3 { "Personal emoji" }
+                h3 { (admin.user.locale.text("staff-personal-emoji")) }
             }
             p.admin__lead {
-                "Moderate a member's collection from their local account page, or review emoji gaining use across the server."
+                (admin.user.locale.text("staff-moderate-a-member-s-collection-from-their-local-account-page"))
             }
             div.admin-actions {
-                a.pill-button href="/admin/custom-emojis/trending" { "Review trending custom emoji" }
+                a.pill-button href="/admin/custom-emojis/trending" { (admin.user.locale.text("staff-review-trending-custom-emoji")) }
                 @if admin.user.can(permission::MANAGE_USERS) {
-                    a.pill-button href="/admin/accounts?origin=local" { "Find a local member" }
+                    a.pill-button href="/admin/accounts?origin=local" { (admin.user.locale.text("staff-find-a-local-member")) }
                 }
                 @if admin.user.can(permission::MANAGE_SETTINGS) {
-                    a.pill-button href="/admin/settings?open=custom-emoji" { "Custom emoji settings" }
+                    a.pill-button href="/admin/settings?open=custom-emoji" { (admin.user.locale.text("staff-custom-emoji-settings")) }
                 }
             }
         }
     }
 }
 
-fn borrow_result_banner(query: &IndexQuery) -> Markup {
+fn borrow_result_banner(locale: crate::web::i18n::Locale, query: &IndexQuery) -> Markup {
     let Some(borrowed) = query.borrowed else {
         return Markup::default();
     };
@@ -151,16 +157,16 @@ fn borrow_result_banner(query: &IndexQuery) -> Markup {
     html! {
         @if borrowed == 0 && failed > 0 {
             p.admin-flash.is-error role="alert" {
-                (borrowed) " custom emoji imported."
-                @if skipped > 0 { " " (skipped) " already existed and were skipped." }
-                " " (failed) " could not be imported."
+                (borrowed) " " (locale.text("staff-custom-emoji-imported"))
+                @if skipped > 0 { " " (skipped) " " (locale.text("staff-already-existed-and-were-skipped")) }
+                " " (failed) " " (locale.text("staff-could-not-be-imported"))
                 @if let Some(reason) = &query.reason { " " (reason) }
             }
         } @else {
             p.admin-flash role="status" {
-                (borrowed) " custom emoji imported."
-                @if skipped > 0 { " " (skipped) " already existed and were skipped." }
-                @if failed > 0 { " " (failed) " could not be imported." }
+                (borrowed) " " (locale.text("staff-custom-emoji-imported"))
+                @if skipped > 0 { " " (skipped) " " (locale.text("staff-already-existed-and-were-skipped")) }
+                @if failed > 0 { " " (failed) " " (locale.text("staff-could-not-be-imported")) }
                 @if let Some(reason) = &query.reason { " " (reason) }
             }
         }
@@ -192,9 +198,9 @@ pub async fn borrow_account_index(
     let account = account::find_by_id(&state.pool, id)
         .await
         .map_err(api_err)?
-        .ok_or_else(not_found)?;
+        .ok_or_else(|| not_found(admin.user.locale))?;
     let Some(domain) = account.domain.clone() else {
-        return Err(not_found());
+        return Err(not_found(admin.user.locale));
     };
     let text = crate::entities::account_emojifiable_text(&account);
     let emojis = custom_emoji::lookup(
@@ -231,19 +237,19 @@ pub async fn borrow_status_index(
     let mut item = status::find_by_id(&state.pool, id)
         .await
         .map_err(api_err)?
-        .ok_or_else(not_found)?;
+        .ok_or_else(|| not_found(admin.user.locale))?;
     if let Some(target_id) = item.reblog_of_id {
         item = status::find_by_id(&state.pool, target_id)
             .await
             .map_err(api_err)?
-            .ok_or_else(not_found)?;
+            .ok_or_else(|| not_found(admin.user.locale))?;
     }
     let author = account::find_by_id(&state.pool, item.account_id)
         .await
         .map_err(api_err)?
-        .ok_or_else(not_found)?;
+        .ok_or_else(|| not_found(admin.user.locale))?;
     let Some(domain) = author.domain.clone() else {
-        return Err(not_found());
+        return Err(not_found(admin.user.locale));
     };
     let poll = poll::find_by_status(&state.pool, item.id)
         .await
@@ -327,14 +333,14 @@ async fn borrow_index(
         .count();
     let csrf = admin.user.csrf.as_str();
     let body = html! {
-        p.admin-back { a href=(source.href) { "← Back to " (source.label) } }
+        p.admin-back { a href=(source.href) { (admin.user.locale.text("staff-back-to")) " " (source.label) } }
         p {
-            "Choose which referenced emoji to add to this server. Categories are read from each emoji's source server when it advertises them; otherwise that source's domain is used."
+            (admin.user.locale.text("staff-choose-which-referenced-emoji-to-add-to-this-server-categories"))
         }
         form.admin-form method="post" action="/web/admin/custom-emojis/borrow" {
             input type="hidden" name="csrf" value=(csrf);
             @if candidates.is_empty() {
-                p.empty { "No borrowable custom emoji were found in this source." }
+                p.empty { (admin.user.locale.text("staff-no-borrowable-custom-emoji-were-found-in-this-source")) }
             } @else {
                 div.admin-borrow-emojis {
                     @for candidate in &candidates {
@@ -353,20 +359,20 @@ async fn borrow_index(
                                             strong { ":" (candidate.emoji.shortcode) ":" }
                                             span.admin-table__sub {
                                                 @if candidate.category_from_source {
-                                                    "Category from source"
+                                                    (admin.user.locale.text("staff-category-from-source"))
                                                 } @else {
-                                                    "Fallback category"
+                                                    (admin.user.locale.text("staff-fallback-category"))
                                                 }
                                             }
                                         }
                                     }
                                 }
                                 @if candidate.already_local {
-                                    span.admin-badge.is-disabled { "Already local" }
+                                    span.admin-badge.is-disabled { (admin.user.locale.text("staff-already-local")) }
                                 }
                             }
                             label {
-                                span { "Category" }
+                                span { (admin.user.locale.text("staff-category")) }
                                 input type="text"
                                     name=(format!("category_{}", candidate.emoji.id))
                                     maxlength="100"
@@ -378,13 +384,19 @@ async fn borrow_index(
                 }
                 div.admin-actions {
                     button type="submit" disabled[available == 0] {
-                        "Import selected"
+                        (admin.user.locale.text("staff-import-selected"))
                     }
                 }
             }
         }
     };
-    Ok(admin_shell(admin, "/admin/custom-emojis", "Borrow custom emoji", &body).into_response())
+    Ok(admin_shell(
+        admin,
+        "/admin/custom-emojis",
+        &admin.user.locale.text("staff-borrow-custom-emoji"),
+        &body,
+    )
+    .into_response())
 }
 
 async fn source_category_catalogs(
@@ -458,7 +470,12 @@ fn category_map(entries: &[Value], name_key: &str) -> HashMap<String, String> {
         .collect()
 }
 
-fn emoji_row(domain: &str, emoji: &CustomEmoji, csrf: &str) -> Markup {
+fn emoji_row(
+    locale: crate::web::i18n::Locale,
+    domain: &str,
+    emoji: &CustomEmoji,
+    csrf: &str,
+) -> Markup {
     let edit_form_id = format!("instance-emoji-edit-{}", emoji.id);
     html! {
         article.admin-record.admin-emoji {
@@ -471,8 +488,8 @@ fn emoji_row(domain: &str, emoji: &CustomEmoji, csrf: &str) -> Markup {
                     }
                 }
                 div.admin-actions {
-                    @if emoji.disabled { span.admin-badge.is-disabled { "Disabled" } }
-                    @if !emoji.visible_in_picker { span.admin-badge.is-pending { "Hidden" } }
+                    @if emoji.disabled { span.admin-badge.is-disabled { (locale.text("staff-disabled")) } }
+                    @if !emoji.visible_in_picker { span.admin-badge.is-pending { (locale.text("staff-hidden")) } }
                 }
             }
             form.admin-emoji__edit id=(&edit_form_id) method="post" action=(format!("/web/admin/custom-emojis/{}/update", emoji.id)) {
@@ -480,25 +497,25 @@ fn emoji_row(domain: &str, emoji: &CustomEmoji, csrf: &str) -> Markup {
                 div.admin-form__checks {
                     label.admin-check {
                         input type="checkbox" name="visible_in_picker" value="1" checked[emoji.visible_in_picker];
-                        span { "Visible in picker" }
+                        span { (locale.text("staff-visible-in-picker")) }
                     }
                     label.admin-check {
                         input type="checkbox" name="disabled" value="1" checked[emoji.disabled];
-                        span { "Disabled" }
+                        span { (locale.text("staff-disabled")) }
                     }
                 }
                 label.admin-emoji__field {
-                    span { "Category" }
+                    span { (locale.text("staff-category")) }
                     input type="text" name="category" maxlength="100"
                         value=(emoji.category.as_deref().unwrap_or(""))
-                        list="emoji-categories" placeholder="Uncategorized";
+                        list="emoji-categories" placeholder=(locale.text("staff-uncategorized"));
                 }
             }
             div.admin-actions.admin-emoji__actions {
-                button type="submit" form=(&edit_form_id) { "Save" }
+                button type="submit" form=(&edit_form_id) { (locale.text("staff-save")) }
                 form.settings-inline-form method="post" action=(format!("/web/admin/custom-emojis/{}/delete", emoji.id)) {
                     input type="hidden" name="csrf" value=(csrf);
-                    button.admin-danger type="submit" { "Delete" }
+                    button.admin-danger type="submit" { (locale.text("staff-delete")) }
                 }
             }
         }
@@ -517,11 +534,12 @@ pub async fn create(
     let mut shortcode = String::new();
     let mut category = String::new();
     let mut image = Vec::new();
-    while let Some(field) = multipart
-        .next_field()
-        .await
-        .map_err(|e| bad_request(format!("invalid multipart body: {e}")))?
-    {
+    while let Some(field) = multipart.next_field().await.map_err(|e| {
+        bad_request(crate::web::i18n::Locale::current().plain_with(
+            "web-error-invalid-multipart-body-e",
+            &[("e", (e).to_string())].into_iter().collect(),
+        ))
+    })? {
         match field.name().unwrap_or_default() {
             "csrf" => csrf = field.text().await.unwrap_or_default(),
             "shortcode" => shortcode = field.text().await.unwrap_or_default(),
@@ -530,7 +548,12 @@ pub async fn create(
                 image = field
                     .bytes()
                     .await
-                    .map_err(|e| bad_request(format!("upload failed: {e}")))?
+                    .map_err(|e| {
+                        bad_request(crate::web::i18n::Locale::current().plain_with(
+                            "web-error-upload-failed-e",
+                            &[("e", (e).to_string())].into_iter().collect(),
+                        ))
+                    })?
                     .to_vec();
             }
             _ => {}
@@ -542,26 +565,36 @@ pub async fn create(
     }
     let shortcode = shortcode.trim();
     if !plamenu_ap::emoji::is_valid_shortcode(shortcode, plamenu_ap::emoji::MAX_SHORTCODE_LEN) {
-        return Err(bad_request(
-            "Use 2–128 letters, numbers, or underscores for the shortcode.".into(),
-        ));
+        return Err(bad_request(admin.user.locale.text(
+            "staff-use-2-128-letters-numbers-or-underscores-for-the-shortcode",
+        )));
     }
     if image.is_empty() {
-        return Err(bad_request("Choose an emoji image to upload.".into()));
+        return Err(bad_request(
+            admin
+                .user
+                .locale
+                .text("staff-choose-an-emoji-image-to-upload"),
+        ));
     }
     let max_bytes = custom_emoji::settings(&state.pool)
         .await
         .map_err(api_err)?
         .max_file_size_bytes();
-    let (content_type, extension) = validate_emoji_image(&image, max_bytes)
-        .map_err(|error| bad_request(format!("The emoji image was rejected: {error}")))?;
+    let (content_type, extension) = validate_emoji_image(&image, max_bytes).map_err(|error| {
+        bad_request(crate::web::i18n::Locale::current().plain_with(
+            "web-error-the-emoji-image-was-rejected-error",
+            &[("error", (error).to_string())].into_iter().collect(),
+        ))
+    })?;
     let file_name = format!("{}.{extension}", plamenu_db::id::next());
     let file_size = i64::try_from(image.len()).unwrap_or(i64::MAX);
-    state
-        .media
-        .put(&file_name, image)
-        .await
-        .map_err(|e| bad_request(format!("upload failed: {e}")))?;
+    state.media.put(&file_name, image).await.map_err(|e| {
+        bad_request(crate::web::i18n::Locale::current().plain_with(
+            "web-error-upload-failed-e",
+            &[("e", (e).to_string())].into_iter().collect(),
+        ))
+    })?;
     let category = category.trim();
     let category: Option<String> =
         (!category.is_empty()).then(|| category.chars().take(100).collect());
@@ -577,9 +610,14 @@ pub async fn create(
     .map_err(api_err)?;
     let Some(emoji) = created else {
         let _ = state.media.delete(&file_name).await;
-        return Err(bad_request(format!(
-            "The instance shortcode :{shortcode}: is already in use."
-        )));
+        return Err(bad_request(
+            crate::web::i18n::Locale::current().plain_with(
+                "web-error-the-instance-shortcode-shortcode-is-already-in-use",
+                &[("shortcode", (shortcode).to_string())]
+                    .into_iter()
+                    .collect(),
+            ),
+        ));
     };
     admin_log::record(
         &state.pool,
@@ -922,35 +960,54 @@ pub async fn user_emojis(
         .await
         .map_err(api_err)?
         .filter(|account| account.domain.is_none())
-        .ok_or_else(|| bad_request("No local account has that ID.".into()))?;
+        .ok_or_else(|| bad_request(admin.user.locale.text("staff-no-local-account-has-that-id")))?;
     let emojis = custom_emoji::list_personal_for_moderation(&state.pool, owner.id)
         .await
         .map_err(api_err)?;
     let error = match query.error.as_deref() {
-        Some("shortcode") => Some("That user already has an active emoji with that shortcode."),
-        Some("promotion-shortcode") => Some(
-            "An instance-wide emoji already has that shortcode. Choose another before promoting.",
+        Some("shortcode") => Some(
+            &admin
+                .user
+                .locale
+                .text("staff-that-user-already-has-an-active-emoji-with-that-shortcode"),
         ),
-        Some("missing") => Some("That personal emoji no longer exists."),
+        Some("promotion-shortcode") => Some(
+            &admin
+                .user
+                .locale
+                .text("staff-an-instance-wide-emoji-already-has-that-shortcode-choose-another"),
+        ),
+        Some("missing") => Some(
+            &admin
+                .user
+                .locale
+                .text("staff-that-personal-emoji-no-longer-exists"),
+        ),
         _ => None,
     };
     let body = html! {
-        p.admin-back { a href="/admin/custom-emojis" { "← Custom emoji" } }
+        p.admin-back { a href="/admin/custom-emojis" { (admin.user.locale.text("staff-custom-emoji")) } }
         div.admin-record__head {
-            h3 { "Personal emoji for @" (&owner.username) }
-            a.admin-record__open href="/admin/custom-emojis/trending" { "Review trending emoji" }
+            h3 { (admin.user.locale.text("staff-personal-emoji-for")) (&owner.username) }
+            a.admin-record__open href="/admin/custom-emojis/trending" { (admin.user.locale.text("staff-review-trending-emoji")) }
         }
-        p.admin__lead { "Changes here affect this member's personal collection only." }
-        @if query.saved.is_some() { p.admin-flash role="status" { "Emoji change saved." } }
+        p.admin__lead { (admin.user.locale.text("staff-changes-here-affect-this-member-s-personal-collection-only")) }
+        @if query.saved.is_some() { p.admin-flash role="status" { (admin.user.locale.text("staff-emoji-change-saved")) } }
         @if let Some(error) = error { p.admin-flash.is-error role="alert" { (error) } }
         section.admin-list {
-            @if emojis.is_empty() { p.empty { "This user has no current or retired personal emoji." } }
+            @if emojis.is_empty() { p.empty { (admin.user.locale.text("staff-this-user-has-no-current-or-retired-personal-emoji")) } }
             @for emoji in &emojis {
                 (personal_moderation_row(&state.config.domain, &admin, &owner, emoji))
             }
         }
     };
-    Ok(admin_shell(&admin, "/admin/custom-emojis", "User custom emoji", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/custom-emojis",
+        &admin.user.locale.text("staff-user-custom-emoji"),
+        &body,
+    )
+    .into_response())
 }
 
 fn personal_moderation_row(
@@ -973,58 +1030,58 @@ fn personal_moderation_row(
                     }
                 }
                 div.admin-actions.admin-emoji__badges {
-                    @if emoji.retired { span.admin-badge.is-disabled { "Retired" } }
-                    @if emoji.borrowed { span.admin-badge { "Borrowed" } }
-                    @if emoji.disabled && !emoji.retired { span.admin-badge.is-disabled { "Disabled" } }
+                    @if emoji.retired { span.admin-badge.is-disabled { (admin.user.locale.text("staff-retired")) } }
+                    @if emoji.borrowed { span.admin-badge { (admin.user.locale.text("staff-borrowed")) } }
+                    @if emoji.disabled && !emoji.retired { span.admin-badge.is-disabled { (admin.user.locale.text("staff-disabled")) } }
                 }
             }
             @if emoji.retired {
-                p.admin-record__stats { "This emoji has been removed from the member's collection." }
+                p.admin-record__stats { (admin.user.locale.text("staff-this-emoji-has-been-removed-from-the-member-s-collection")) }
             } @else {
                 form.admin-emoji__moderation id=(&edit_form_id) method="post" action=(format!("/web/admin/custom-emojis/{}/moderate", emoji.id)) {
                     input type="hidden" name="csrf" value=(&admin.user.csrf);
                     input type="hidden" name="owner_id" value=(owner.id);
                     label.admin-emoji__field {
-                        span { "Shortcode" }
+                        span { (admin.user.locale.text("staff-shortcode")) }
                         input type="text" name="shortcode" value=(&emoji.shortcode) pattern="[A-Za-z0-9_]{2,128}" required;
                     }
                     label.admin-emoji__field {
-                        span { "Category" }
-                        input type="text" name="category" value=(emoji.category.as_deref().unwrap_or("")) maxlength="100" placeholder="Uncategorized";
+                        span { (admin.user.locale.text("staff-category")) }
+                        input type="text" name="category" value=(emoji.category.as_deref().unwrap_or("")) maxlength="100" placeholder=(admin.user.locale.text("staff-uncategorized"));
                     }
                     label.admin-check {
                         input type="checkbox" name="disabled" value="1" checked[emoji.disabled];
-                        span { "Disabled" }
+                        span { (admin.user.locale.text("staff-disabled")) }
                     }
                 }
                 div.admin-actions.admin-emoji__actions {
-                    button type="submit" form=(&edit_form_id) { "Save moderation" }
+                    button type="submit" form=(&edit_form_id) { (admin.user.locale.text("staff-save-moderation")) }
                     @let retire_action = format!("/web/admin/custom-emojis/{}/retire", emoji.id);
-                    @let retire_message = "Remove this emoji from the user's collection?";
+                    @let retire_message = admin.user.locale.text("confirm-custom-emojis");
                     form.settings-inline-form method="post" action=(crate::web::view::CONFIRM_PATH)
                         data-confirm=(retire_message) data-confirm-action=(&retire_action) {
                         input type="hidden" name="csrf" value=(&admin.user.csrf);
                         input type="hidden" name="owner_id" value=(owner.id);
                         input type="hidden" name="return_to" value=(format!("/admin/custom-emojis/users/{}", owner.id));
-                        (crate::web::view::confirmation_fields(&retire_action, Some(retire_message)))
-                        button.admin-danger type="submit" { "Remove" }
+                        (crate::web::view::confirmation_fields(&retire_action, Some(&retire_message)))
+                        button.admin-danger type="submit" { (admin.user.locale.text("staff-remove")) }
                     }
                 }
                 div.admin-emoji__promotion {
-                    strong { "Make available to everyone" }
-                    p.admin-record__stats { "Promotion removes this emoji from the member's personal limit." }
+                    strong { (admin.user.locale.text("staff-make-available-to-everyone")) }
+                    p.admin-record__stats { (admin.user.locale.text("staff-promotion-removes-this-emoji-from-the-member-s-personal-limit")) }
                     form.admin-emoji__promote method="post" action=(format!("/web/admin/custom-emojis/{}/promote", emoji.id)) {
                         input type="hidden" name="csrf" value=(&admin.user.csrf);
                         input type="hidden" name="return_owner" value=(owner.id);
                         label.admin-emoji__field {
-                            span { "Instance shortcode" }
+                            span { (admin.user.locale.text("staff-instance-shortcode")) }
                             input type="text" name="shortcode" value=(&emoji.shortcode) pattern="[A-Za-z0-9_]{2,128}" required;
                         }
                         label.admin-emoji__field {
-                            span { "Instance category" }
-                            input type="text" name="category" value=(emoji.category.as_deref().unwrap_or("")) maxlength="100" placeholder="Uncategorized";
+                            span { (admin.user.locale.text("staff-instance-category")) }
+                            input type="text" name="category" value=(emoji.category.as_deref().unwrap_or("")) maxlength="100" placeholder=(admin.user.locale.text("staff-uncategorized"));
                         }
-                        button type="submit" { "Promote instance-wide" }
+                        button type="submit" { (admin.user.locale.text("staff-promote-instance-wide")) }
                     }
                 }
             }
@@ -1053,9 +1110,9 @@ pub async fn moderate_personal(
     }
     let shortcode = form.shortcode.trim();
     if !plamenu_ap::emoji::is_valid_shortcode(shortcode, plamenu_ap::emoji::MAX_SHORTCODE_LEN) {
-        return Err(bad_request(
-            "Use 2–128 letters, numbers, or underscores for the shortcode.".into(),
-        ));
+        return Err(bad_request(admin.user.locale.text(
+            "staff-use-2-128-letters-numbers-or-underscores-for-the-shortcode",
+        )));
     }
     if custom_emoji::list_personal(&state.pool, form.owner_id)
         .await
@@ -1157,9 +1214,9 @@ pub async fn promote_personal(
     }
     let shortcode = form.shortcode.trim();
     if !plamenu_ap::emoji::is_valid_shortcode(shortcode, plamenu_ap::emoji::MAX_SHORTCODE_LEN) {
-        return Err(bad_request(
-            "Use 2–128 letters, numbers, or underscores for the promoted shortcode.".into(),
-        ));
+        return Err(bad_request(admin.user.locale.text(
+            "staff-use-2-128-letters-numbers-or-underscores-for-the-promoted",
+        )));
     }
     let category = form.category.trim();
     let category = (!category.is_empty()).then_some(category);
@@ -1167,7 +1224,14 @@ pub async fn promote_personal(
         .await
         .map_err(api_err)?
         .filter(|emoji| !emoji.retired)
-        .ok_or_else(|| bad_request("That custom emoji is no longer available.".into()))?;
+        .ok_or_else(|| {
+            bad_request(
+                admin
+                    .user
+                    .locale
+                    .text("staff-that-custom-emoji-is-no-longer-available"),
+            )
+        })?;
     let query = if source.owner_account_id.is_some() {
         match custom_emoji::promote_personal(&state.pool, id, shortcode, category)
             .await
@@ -1183,29 +1247,44 @@ pub async fn promote_personal(
             .await
             .map_err(api_err)?
         {
-            return Err(bad_request(format!(
-                "Images from {remote_domain} are blocked by this server's media policy."
-            )));
+            return Err(bad_request(
+                crate::web::i18n::Locale::current().plain_with(
+                    "web-error-images-from-remote-domain-are-blocked-by-this-server",
+                    &[("remote_domain", (remote_domain).to_string())]
+                        .into_iter()
+                        .collect(),
+                ),
+            ));
         }
-        let remote_url = source
-            .image_remote_url
-            .as_deref()
-            .ok_or_else(|| bad_request("The remote emoji has no downloadable image.".into()))?;
+        let remote_url = source.image_remote_url.as_deref().ok_or_else(|| {
+            bad_request(
+                admin
+                    .user
+                    .locale
+                    .text("staff-the-remote-emoji-has-no-downloadable-image"),
+            )
+        })?;
         let download = state
             .federation
             .fetch_media(remote_url)
             .await
             .map_err(|error| {
-                bad_request(format!(
-                    "The remote emoji image could not be downloaded: {error}"
+                bad_request(crate::web::i18n::Locale::current().plain_with(
+                    "web-error-the-remote-emoji-image-could-not-be-downloaded-error",
+                    &[("error", (error).to_string())].into_iter().collect(),
                 ))
             })?;
         let max_bytes = custom_emoji::settings(&state.pool)
             .await
             .map_err(api_err)?
             .max_file_size_bytes();
-        let (content_type, extension) = validate_emoji_image(&download.bytes, max_bytes)
-            .map_err(|error| bad_request(format!("The downloaded image was rejected: {error}")))?;
+        let (content_type, extension) =
+            validate_emoji_image(&download.bytes, max_bytes).map_err(|error| {
+                bad_request(crate::web::i18n::Locale::current().plain_with(
+                    "web-error-the-downloaded-image-was-rejected-error",
+                    &[("error", (error).to_string())].into_iter().collect(),
+                ))
+            })?;
         let file_name = format!("{}.{}", plamenu_db::id::next(), extension);
         let file_size = i64::try_from(download.bytes.len()).unwrap_or(i64::MAX);
         state
@@ -1213,7 +1292,10 @@ pub async fn promote_personal(
             .put(&file_name, download.bytes)
             .await
             .map_err(|error| {
-                bad_request(format!("The emoji image could not be stored: {error}"))
+                bad_request(crate::web::i18n::Locale::current().plain_with(
+                    "web-error-the-emoji-image-could-not-be-stored-error",
+                    &[("error", (error).to_string())].into_iter().collect(),
+                ))
             })?;
         let created = custom_emoji::create_global_borrow_as(
             &state.pool,
@@ -1233,8 +1315,9 @@ pub async fn promote_personal(
             }
             Err(error) => {
                 let _ = state.media.delete(&file_name).await;
-                return Err(bad_request(format!(
-                    "The promoted emoji could not be recorded: {error}"
+                return Err(bad_request(crate::web::i18n::Locale::current().plain_with(
+                    "web-error-the-promoted-emoji-could-not-be-recorded-error",
+                    &[("error", (error).to_string())].into_iter().collect(),
                 )));
             }
         }
@@ -1278,31 +1361,34 @@ pub async fn trending(
     let rows = custom_emoji::trending(&state.pool, scope, 100)
         .await
         .map_err(api_err)?;
+    let federated_label = admin.user.locale.text("staff-federated");
+    let local_label = admin.user.locale.text("staff-local");
+    let local_users_only_label = admin.user.locale.text("staff-local-users-only");
     let tabs = [
         crate::web::view::Tab::new(
             "/admin/custom-emojis/trending?scope=federated",
-            "Federated",
+            &federated_label,
             scope_name == "federated",
         ),
         crate::web::view::Tab::new(
             "/admin/custom-emojis/trending?scope=local",
-            "Local",
+            &local_label,
             scope_name == "local",
         ),
         crate::web::view::Tab::new(
             "/admin/custom-emojis/trending?scope=personal",
-            "Local users only",
+            &local_users_only_label,
             scope_name == "personal",
         ),
     ];
     let body = html! {
-        p.admin-back { a href="/admin/custom-emojis" { "← Custom emoji" } }
-        (crate::web::view::tab_strip("Trend scope", &tabs))
-        p.admin__lead { "Trailing seven days, ranked by unique users and then total post and reaction uses." }
-        @if query.saved.is_some() { p.admin-flash role="status" { "Emoji promoted instance-wide." } }
-        @if query.error.as_deref() == Some("promotion-shortcode") { p.admin-flash.is-error role="alert" { "That instance shortcode is occupied. Enter a different shortcode." } }
+        p.admin-back { a href="/admin/custom-emojis" { (admin.user.locale.text("staff-custom-emoji")) } }
+        (crate::web::view::tab_strip(&admin.user.locale.text("staff-trend-scope"), &tabs))
+        p.admin__lead { (admin.user.locale.text("staff-trailing-seven-days-ranked-by-unique-users-and-then-total")) }
+        @if query.saved.is_some() { p.admin-flash role="status" { (admin.user.locale.text("staff-emoji-promoted-instance-wide")) } }
+        @if query.error.as_deref() == Some("promotion-shortcode") { p.admin-flash.is-error role="alert" { (admin.user.locale.text("staff-that-instance-shortcode-is-occupied-enter-a-different-shortcode")) } }
         section.admin-list {
-            @if rows.is_empty() { p.empty { "No custom emoji usage in this scope during the last seven days." } }
+            @if rows.is_empty() { p.empty { (admin.user.locale.text("staff-no-custom-emoji-usage-in-this-scope-during-the-last")) } }
             @for row in &rows {
                 (trending_row(&state.config.domain, &admin, row))
             }
@@ -1311,7 +1397,7 @@ pub async fn trending(
     Ok(admin_shell(
         &admin,
         "/admin/custom-emojis",
-        "Trending custom emoji",
+        &admin.user.locale.text("staff-trending-custom-emoji"),
         &body,
     )
     .into_response())
@@ -1329,8 +1415,8 @@ fn trending_row(domain: &str, admin: &WebAdmin, row: &custom_emoji::TrendingCust
     };
     let activity_word = if row.total_uses == 1 { "use" } else { "uses" };
     let source_label = match row.origin_source.as_str() {
-        "federated" => "Federated",
-        "local" => "Local",
+        "federated" => &admin.user.locale.text("staff-federated"),
+        "local" => &admin.user.locale.text("staff-local"),
         _ => row.origin_source.as_str(),
     };
     let promotable = row.owner_account_id.is_some() || row.domain.is_some();
@@ -1349,23 +1435,23 @@ fn trending_row(domain: &str, admin: &WebAdmin, row: &custom_emoji::TrendingCust
                 @if promotable {
                     span.admin-badge { (source_label) }
                 } @else {
-                    span.admin-badge { "Instance-wide" }
+                    span.admin-badge { (admin.user.locale.text("staff-instance-wide")) }
                 }
             }
             @if promotable {
                 div.admin-emoji__promotion {
-                    strong { "Make available to everyone" }
+                    strong { (admin.user.locale.text("staff-make-available-to-everyone")) }
                     form.admin-emoji__promote method="post" action=(format!("/web/admin/custom-emojis/{}/promote", row.emoji_id)) {
                         input type="hidden" name="csrf" value=(&admin.user.csrf);
                         label.admin-emoji__field {
-                            span { "Instance shortcode" }
+                            span { (admin.user.locale.text("staff-instance-shortcode")) }
                             input type="text" name="shortcode" value=(&row.shortcode) pattern="[A-Za-z0-9_]{2,128}" required;
                         }
                         label.admin-emoji__field {
-                            span { "Instance category" }
-                            input type="text" name="category" value=(row.category.as_deref().unwrap_or("")) maxlength="100" placeholder="Uncategorized";
+                            span { (admin.user.locale.text("staff-instance-category")) }
+                            input type="text" name="category" value=(row.category.as_deref().unwrap_or("")) maxlength="100" placeholder=(admin.user.locale.text("staff-uncategorized"));
                         }
-                        button type="submit" { "Promote instance-wide" }
+                        button type="submit" { (admin.user.locale.text("staff-promote-instance-wide")) }
                     }
                 }
             }
@@ -1399,8 +1485,12 @@ fn bad_request(message: String) -> Response {
     (StatusCode::BAD_REQUEST, message).into_response()
 }
 
-fn not_found() -> Response {
-    (StatusCode::NOT_FOUND, "Custom emoji source not found.").into_response()
+fn not_found(locale: crate::web::i18n::Locale) -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        locale.text("staff-custom-emoji-source-not-found"),
+    )
+        .into_response()
 }
 
 fn api_err(err: plamenu_db::DbError) -> Response {

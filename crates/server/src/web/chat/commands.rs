@@ -9,7 +9,10 @@ fn bad(message: &str) -> ApiError {
     ApiError::BadRequest(message.into())
 }
 fn denied() -> ApiError {
-    ApiError::Forbidden("This action requires a channel moderator".into())
+    ApiError::Forbidden(
+        crate::web::i18n::Locale::current()
+            .plain("web-error-this-action-requires-a-channel-moderator"),
+    )
 }
 
 pub(super) async fn settings(state: &AppState, channel: i64) -> Result<Value, ApiError> {
@@ -39,7 +42,9 @@ async fn role(state: &AppState, room: &Room, key: &str) -> Result<&'static str, 
             .await?
             .ok_or(ApiError::NotFound)?;
         if account.suspended() {
-            return Err(ApiError::Forbidden("Account unavailable".into()));
+            return Err(ApiError::Forbidden(
+                crate::web::i18n::Locale::current().plain("web-error-account-unavailable"),
+            ));
         }
         let role = plamenu_db::role::for_account(&state.pool, id).await?;
         if id == room.owner_id
@@ -80,14 +85,18 @@ pub(super) async fn authorize(
             .actor_url
             .as_deref()
             .and_then(|url| url::Url::parse(url).ok())
-            .ok_or(ApiError::Forbidden("Account unavailable".into()))?;
+            .ok_or(ApiError::Forbidden(
+                crate::web::i18n::Locale::current().plain("web-error-account-unavailable"),
+            ))?;
         if !plamenu_db::instance_policy::domain_allows_federation(
             &state.pool,
             origin.host_str().unwrap_or_default(),
         )
         .await?
         {
-            return Err(ApiError::Forbidden("Home instance unavailable".into()));
+            return Err(ApiError::Forbidden(
+                crate::web::i18n::Locale::current().plain("web-error-home-instance-unavailable"),
+            ));
         }
     }
     if user.kind == "viewer" {
@@ -104,7 +113,8 @@ pub(super) async fn authorize(
     .flatten();
     if banned == Some(true) {
         return Err(ApiError::Forbidden(
-            "You are banned or timed out from this channel".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-you-are-banned-or-timed-out-from-this-channel"),
         ));
     }
     let options = settings(state, room.channel_id).await?;
@@ -112,7 +122,7 @@ pub(super) async fn authorize(
         || (options["accessMode"] == "no_guests" && user.kind == "guest")
     {
         return Err(ApiError::Forbidden(
-            "This sign-in method is disabled".into(),
+            crate::web::i18n::Locale::current().plain("web-error-this-sign-in-method-is-disabled"),
         ));
     }
     user.role = role(state, &current, &user.subject_key).await?.into();
@@ -131,13 +141,19 @@ pub(super) async fn handle(
     let _guard = channel.writes.lock().await;
     authorize(state, room, user).await?;
     if user.kind == "viewer" {
-        return Err(ApiError::Unauthorized("Sign in to chat".into()));
+        return Err(ApiError::Unauthorized(
+            crate::web::i18n::Locale::current().plain("web-error-sign-in-to-chat"),
+        ));
     }
     match request["type"].as_str() {
         Some("chat" | "edit_message") => message(state, room, channel, user, request).await?,
         Some("list_moderation") => return Ok(Some(moderation_list(state, room, user).await?)),
         Some("moderate") => return moderate(state, room, channel, user, request).await,
-        _ => return Err(bad("Unknown chat command")),
+        _ => {
+            return Err(bad(
+                &crate::web::i18n::Locale::current().plain("web-error-unknown-chat-command")
+            ));
+        }
     }
     Ok(None)
 }
@@ -150,7 +166,9 @@ async fn message(
 ) -> Result<(), ApiError> {
     let text = request["body"]
         .as_str()
-        .ok_or(bad("Enter a message"))?
+        .ok_or(bad(
+            &crate::web::i18n::Locale::current().plain("web-error-enter-a-message")
+        ))?
         .replace("\r\n", "\n");
     let body = text.trim();
     if body.is_empty()
@@ -160,13 +178,14 @@ async fn message(
             .chars()
             .any(|c| c.is_control() && c != '\n' && c != '\t')
     {
-        return Err(bad("Use up to 1,000 characters and six lines"));
+        return Err(bad(&crate::web::i18n::Locale::current()
+            .plain("web-error-use-up-to-1-000-characters-and-six-lines")));
     }
     if request["type"] == "edit_message" {
         let id = message_id(request)?;
         let saved=sqlx::query_scalar!(r#"UPDATE live_chat_messages SET body=$4,edited_at=now()
             WHERE media_id=$1 AND id=$2 AND author_key=$3 AND created_at>now()-interval '7 days' RETURNING live_chat_message(live_chat_messages) AS "message!""#,room.media_id,id,user.subject_key,body)
-            .fetch_optional(&state.pool).await?.ok_or(ApiError::Forbidden("Only the author can edit this message".into()))?;
+            .fetch_optional(&state.pool).await?.ok_or(ApiError::Forbidden(crate::web::i18n::Locale::current().plain("web-error-only-the-author-can-edit-this-message")))?;
         channel.emit(
             Some(room.media_id),
             json!({"type":"message_edited","message":saved}),
@@ -196,7 +215,8 @@ async fn message(
         .fetch_one(&state.pool)
         .await?;
         if rate.sent.unwrap_or(0) >= limit || rate.wait == Some(true) {
-            return Err(bad("Please wait before sending another message"));
+            return Err(bad(&crate::web::i18n::Locale::current()
+                .plain("web-error-please-wait-before-sending-another-message")));
         }
     }
     let id = plamenu_db::id::next();
@@ -210,12 +230,82 @@ async fn message(
     channel.emit(Some(room.media_id), json!({"type":"chat","message":saved}));
     Ok(())
 }
+/// Saved in the system row's body so history and live delivery can be rendered
+/// for each reader. Old, plain-text system rows are kept verbatim.
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(super) enum Notice {
+    Joined {
+        name: String,
+    },
+    Left {
+        name: String,
+    },
+    Banned {
+        actor: String,
+        name: String,
+    },
+    TimedOut {
+        actor: String,
+        name: String,
+        minutes: i64,
+    },
+    Deleted {
+        actor: String,
+        name: String,
+    },
+}
+
+pub(super) fn localize_notice(message: &mut Value, locale: crate::web::i18n::Locale) {
+    if message["messageType"] != "system" {
+        return;
+    }
+    let Some(notice) = message["body"]
+        .as_str()
+        .and_then(|body| serde_json::from_str::<Notice>(body).ok())
+    else {
+        return;
+    };
+    let mut args = fluent_bundle::FluentArgs::new();
+    let key = match notice {
+        Notice::Joined { name } => {
+            args.set("name", name);
+            "chat-notice-joined"
+        }
+        Notice::Left { name } => {
+            args.set("name", name);
+            "chat-notice-left"
+        }
+        Notice::Banned { actor, name } => {
+            args.set("actor", actor);
+            args.set("name", name);
+            "chat-notice-banned"
+        }
+        Notice::TimedOut {
+            actor,
+            name,
+            minutes,
+        } => {
+            args.set("actor", actor);
+            args.set("name", name);
+            args.set("minutes", minutes);
+            "chat-notice-timed-out"
+        }
+        Notice::Deleted { actor, name } => {
+            args.set("actor", actor);
+            args.set("name", name);
+            "chat-notice-deleted"
+        }
+    };
+    message["body"] = Value::String(locale.plain_with(key, &args));
+}
+
 pub(super) async fn announce(
     state: &AppState,
     room: &Room,
     channel: &Channel,
-    body: &str,
+    notice: Notice,
 ) -> Result<(), ApiError> {
+    let body = serde_json::to_string(&notice).expect("serialize system notice");
     let id = plamenu_db::id::next();
     let mut tx = state.pool.begin().await?;
     let message=sqlx::query_scalar!(r#"INSERT INTO live_chat_messages(id,media_id,channel_id,author_key,author_name,author_kind,author_role,body)
@@ -236,7 +326,9 @@ fn message_id(request: &Value) -> Result<i64, ApiError> {
         .as_str()
         .and_then(|v| v.parse().ok())
         .or_else(|| request["messageId"].as_i64())
-        .ok_or(bad("Invalid message ID"))
+        .ok_or(bad(
+            &crate::web::i18n::Locale::current().plain("web-error-invalid-message-id")
+        ))
 }
 async fn moderation_list(
     state: &AppState,
@@ -291,9 +383,13 @@ async fn moderate(
         let key = r["subjectKey"]
             .as_str()
             .filter(|k| (3..=300).contains(&k.len()) && !k.chars().any(char::is_control))
-            .ok_or(bad("Invalid identity"))?;
+            .ok_or(bad(
+                &crate::web::i18n::Locale::current().plain("web-error-invalid-identity")
+            ))?;
         if key == user.subject_key {
-            return Err(bad("Choose another chatter"));
+            return Err(bad(
+                &crate::web::i18n::Locale::current().plain("web-error-choose-another-chatter")
+            ));
         }
         let target = role(state, &super::room(state, &room.uuid).await?, key).await?;
         if target == "admin" || (target == "moderator" && user.role != "admin") {
@@ -315,7 +411,8 @@ async fn moderate(
                             r["timeoutMinutes"]
                                 .as_i64()
                                 .filter(|v| (1..=43200).contains(v))
-                                .ok_or(bad("Invalid timeout"))?,
+                                .ok_or(bad(&crate::web::i18n::Locale::current()
+                                    .plain("web-error-invalid-timeout")))?,
                         ),
                 )
             } else {
@@ -338,18 +435,24 @@ async fn moderate(
             }
             channel.emit(None, json!({"type":"access_changed"}));
             let notice = match action {
-                "ban" => Some(format!("{} banned {name}.", user.display_name)),
-                "timeout" => Some(format!(
-                    "{} timed out {name} for {} min.",
-                    user.display_name, r["timeoutMinutes"]
-                )),
+                "ban" => Some(Notice::Banned {
+                    actor: user.display_name.clone(),
+                    name,
+                }),
+                "timeout" => Some(Notice::TimedOut {
+                    actor: user.display_name.clone(),
+                    name,
+                    minutes: r["timeoutMinutes"].as_i64().unwrap_or_default(),
+                }),
                 _ => None,
             };
             if let Some(notice) = notice {
-                announce(state, room, channel, &notice).await?;
+                announce(state, room, channel, notice).await?;
             }
         } else {
-            return Err(bad("Unknown moderation action"));
+            return Err(bad(
+                &crate::web::i18n::Locale::current().plain("web-error-unknown-moderation-action")
+            ));
         }
     }
     Ok(Some(moderation_list(state, room, user).await?))
@@ -381,12 +484,15 @@ async fn apply_settings(
             let presets = r["timeoutPresets"]
                 .as_array()
                 .filter(|v| (1..=6).contains(&v.len()))
-                .ok_or(bad("Choose one to six timeouts"))?;
+                .ok_or(bad(&crate::web::i18n::Locale::current()
+                    .plain("web-error-choose-one-to-six-timeouts")))?;
             if !presets
                 .iter()
                 .all(|v| v.as_i64().is_some_and(|n| (1..=43200).contains(&n)))
             {
-                return Err(bad("Invalid timeout"));
+                return Err(bad(
+                    &crate::web::i18n::Locale::current().plain("web-error-invalid-timeout")
+                ));
             }
             options["timeoutPresets"] = json!(presets);
         }
@@ -406,7 +512,11 @@ async fn apply_settings(
         {
             options["linkMode"] = r["linkMode"].clone();
         }
-        _ => return Err(bad("Invalid channel settings")),
+        _ => {
+            return Err(bad(
+                &crate::web::i18n::Locale::current().plain("web-error-invalid-channel-settings")
+            ));
+        }
     }
     sqlx::query!("INSERT INTO live_chat_settings(channel_id,slow_mode,rate_window,guest_rate,member_rate,access_mode,link_mode,timeouts)
             SELECT $1,(j->>'slowModeSeconds')::integer,(j->>'rateWindowSeconds')::integer,(j->>'guestRateLimit')::integer,
@@ -463,10 +573,10 @@ async fn delete_message(
         state,
         room,
         channel,
-        &format!(
-            "{} deleted {}'s message.",
-            user.display_name, message.author_name
-        ),
+        Notice::Deleted {
+            actor: user.display_name.clone(),
+            name: message.author_name,
+        },
     )
     .await?;
     Ok(())

@@ -86,8 +86,11 @@ pub async fn index(
         .topic
         .as_deref()
         .map(|t| {
-            db::normalize_topic(t)
-                .ok_or_else(|| ApiError::BadRequest("Invalid discovery topic".into()))
+            db::normalize_topic(t).ok_or_else(|| {
+                ApiError::BadRequest(
+                    crate::web::i18n::Locale::current().plain("web-error-invalid-discovery-topic"),
+                )
+            })
         })
         .transpose()?;
     let body = if let Some(topic) = topic {
@@ -162,7 +165,11 @@ pub async fn save(
         .topic
         .as_deref()
         .and_then(db::normalize_topic)
-        .ok_or_else(|| ApiError::BadRequest("Invalid discovery topic".into()))?;
+        .ok_or_else(|| {
+            ApiError::BadRequest(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-discovery-topic"),
+            )
+        })?;
     let mut destination = topic_url(&topic);
     match form.action.as_str() {
         "save" => {
@@ -171,7 +178,11 @@ pub async fn save(
             }
         }
         "remove" => db::remove_topics(&state.pool, user.current.account.id, Some(&topic)).await?,
-        _ => return Err(ApiError::BadRequest("Invalid discovery action".into())),
+        _ => {
+            return Err(ApiError::BadRequest(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-discovery-action"),
+            ));
+        }
     }
     Ok(Redirect::to(&destination).into_response())
 }

@@ -187,7 +187,8 @@ async fn prepare_inner(
         let revision = field(&pairs, "revision")
             .and_then(|v| v.parse().ok())
             .ok_or(ApiError::Unprocessable(
-                "Review the current film first".into(),
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-review-the-current-film-first"),
             ))?;
         let operation = match field(&pairs, "operation") {
             Some("reprocess") => crate::video_source_edit::Operation::Reprocess,
@@ -196,9 +197,9 @@ async fn prepare_inner(
                     field(&pairs, key)
                         .and_then(|v| v.parse().ok())
                         .ok_or(ApiError::Unprocessable(
-                        "Choose start and end times in seconds, with up to three decimal places"
-                            .into(),
-                    ))
+                            crate::web::i18n::Locale::current()
+                                .plain("web-error-choose-start-and-end-times-in-seconds-with-up"),
+                        ))
                 };
                 crate::video_source_edit::Operation::Trim(crate::video_clip::Window::from_seconds(
                     number("start")?,
@@ -207,7 +208,8 @@ async fn prepare_inner(
             }
             _ => {
                 return Err(ApiError::Unprocessable(
-                    "Choose reprocessing or trimming".into(),
+                    crate::web::i18n::Locale::current()
+                        .plain("web-error-choose-reprocessing-or-trimming"),
                 ));
             }
         };
@@ -260,11 +262,13 @@ async fn apply_inner(
     user.current.require_scope("write:statuses")?;
     let candidate = field(&pairs, "candidate")
         .and_then(|s| s.parse().ok())
-        .ok_or(ApiError::Unprocessable("Choose a replacement draft".into()))?;
+        .ok_or(ApiError::Unprocessable(
+            crate::web::i18n::Locale::current().plain("web-error-choose-a-replacement-draft"),
+        ))?;
     let revision = field(&pairs, "revision")
         .and_then(|s| s.parse().ok())
         .ok_or(ApiError::Unprocessable(
-            "Review the current film first".into(),
+            crate::web::i18n::Locale::current().plain("web-error-review-the-current-film-first"),
         ))?;
     if field(&pairs, "confirm") != Some("yes") {
         return render(

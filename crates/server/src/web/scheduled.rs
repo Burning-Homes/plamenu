@@ -54,7 +54,8 @@ pub(super) async fn resolve_schedule_input(
     user: &WebUser,
     raw: &str,
 ) -> Result<OffsetDateTime, ApiError> {
-    let instant = resolve_local_instant(state, user, raw, "Scheduled at").await?;
+    let instant =
+        resolve_local_instant(state, user, raw, &user.locale.text("scheduled-time-field")).await?;
     validate_future(instant)?;
     Ok(instant)
 }
@@ -72,8 +73,12 @@ pub(super) async fn resolve_local_instant(
     raw: &str,
     field: &str,
 ) -> Result<OffsetDateTime, ApiError> {
-    let local = parse_datetime_local(raw)
-        .ok_or_else(|| ApiError::Unprocessable(format!("Validation failed: {field} is invalid")))?;
+    let local = parse_datetime_local(raw).ok_or_else(|| {
+        ApiError::Unprocessable(crate::web::i18n::Locale::current().plain_with(
+            "web-error-validation-failed-field-is-invalid",
+            &[("field", (field).to_string())].into_iter().collect(),
+        ))
+    })?;
     Ok(tz::local_to_utc(&state.pool, local, user.clock.name()).await?)
 }
 
@@ -202,7 +207,7 @@ async fn render_page(
         ))
         @if let Some(error) = query.error.as_deref() {
             // Shared schedule validation details are currently English.
-            p.settings__error id="form-error" role="alert" lang="en" tabindex="-1" autofocus { (error) }
+            p.settings__error id="form-error" role="alert" lang=(locale.tag()) tabindex="-1" autofocus { (error) }
         }
         p.settings-field__hint { (zone_hint) }
         @if rows.is_empty() {

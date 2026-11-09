@@ -316,8 +316,11 @@ pub async fn command(
     if field("action") == "add" {
         input["sources"] = json!([{"asset_id":settings::field(&pairs,"asset_id"),"status_id":settings::field(&pairs,"status_id"),"episode_id":settings::field(&pairs,"episode_id"),"remote_id":settings::field(&pairs,"remote_id")}]);
     }
-    let input = serde_json::from_value(input)
-        .map_err(|_| ApiError::Unprocessable("Invalid playback command".into()))?;
+    let input = serde_json::from_value(input).map_err(|_| {
+        ApiError::Unprocessable(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-playback-command"),
+        )
+    })?;
     let queue =
         music_queues::change(&state, user.current.account.id, field("device"), &input).await?;
     if headers
@@ -450,7 +453,9 @@ async fn play_selection(
         .iter()
         .any(|id| id.is_some())
         {
-            return Err(ApiError::Unprocessable("Choose one song".into()));
+            return Err(ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-choose-one-song"),
+            ));
         }
         let resource = crate::music_remote::import(state, user.current.account.id, url).await?;
         source.remote_id = Some(resource.id.to_string());
@@ -525,7 +530,7 @@ async fn selection_sources(
         && (groups.len() != 1 || groups[0].0 != "collection")
     {
         return Err(ApiError::Unprocessable(
-            "Choose a playlist for this entry".into(),
+            crate::web::i18n::Locale::current().plain("web-error-choose-a-playlist-for-this-entry"),
         ));
     }
     if groups.is_empty() {
@@ -542,7 +547,7 @@ async fn selection_sources(
         .any(|id| id.is_some())
     {
         return Err(ApiError::Unprocessable(
-            "Choose one song or collection".into(),
+            crate::web::i18n::Locale::current().plain("web-error-choose-one-song-or-collection"),
         ));
     }
     let (kind, id) = groups[0];

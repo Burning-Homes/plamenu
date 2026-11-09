@@ -59,7 +59,9 @@ pub async fn index(State(state): State<AppState>, user: WebUser) -> Result<Respo
 fn form(body: &Bytes, user: &WebUser) -> Result<Vec<(String, String)>, ApiError> {
     let pairs = settings::form_pairs(body).map_err(ApiError::Unprocessable)?;
     if settings::field(&pairs, "csrf") != Some(user.csrf.as_str()) {
-        return Err(ApiError::Forbidden("Invalid form token".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-form-token"),
+        ));
     }
     Ok(pairs)
 }
@@ -72,7 +74,9 @@ pub async fn assign(
     if !user.role.as_ref().is_some_and(|role| {
         role.can(permission::MANAGE_SETTINGS) && role.can(permission::MANAGE_USERS)
     }) {
-        return Err(ApiError::Forbidden("Operator permission required".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-operator-permission-required"),
+        ));
     }
     let pairs = form(&body, &user)?;
     let username = settings::field(&pairs, "username")
@@ -81,7 +85,12 @@ pub async fn assign(
         .trim_start_matches('@');
     let owner = plamenu_db::account::find_local_by_username(&state.pool, username)
         .await?
-        .ok_or_else(|| ApiError::Unprocessable("Choose an existing local account".into()))?;
+        .ok_or_else(|| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-choose-an-existing-local-account"),
+            )
+        })?;
     let input = folders::New {
         owner_id: owner.id,
         root_id: settings::field(&pairs, "root_id")
@@ -207,7 +216,11 @@ pub async fn mutate_file(
             revision,
             confirm: settings::field(&pairs, "confirm") == Some("true"),
         },
-        _ => return Err(ApiError::Unprocessable("Invalid source operation".into())),
+        _ => {
+            return Err(ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-source-operation"),
+            ));
+        }
     };
     crate::music_local::files::mutate(&state, user.current.account.id, folder, file, &input)
         .await?;

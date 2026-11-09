@@ -30,16 +30,28 @@ const ROWS: u16 = 25;
 
 fn size(bytes: i64) -> String {
     for (unit, name) in [
-        (1_i64 << 40, "TiB"),
-        (1 << 30, "GiB"),
-        (1 << 20, "MiB"),
-        (1 << 10, "KiB"),
+        (1_i64 << 40, "storage-unit-tib"),
+        (1 << 30, "storage-unit-gib"),
+        (1 << 20, "storage-unit-mib"),
+        (1 << 10, "storage-unit-kib"),
     ] {
         if bytes >= unit {
-            return format!("{}.{} {name}", bytes / unit, (bytes % unit) * 10 / unit);
+            return Locale::current().plain_with(
+                "storage-size-decimal",
+                &[
+                    ("whole", (bytes / unit).to_string()),
+                    ("fraction", ((bytes % unit) * 10 / unit).to_string()),
+                    ("unit", Locale::current().text(name)),
+                ]
+                .into_iter()
+                .collect(),
+            );
         }
     }
-    format!("{bytes} B")
+    Locale::current().plain_with(
+        "size-bytes",
+        &[("size", bytes.to_string())].into_iter().collect(),
+    )
 }
 
 impl Browse {
@@ -146,15 +158,14 @@ struct FileRow {
 }
 
 async fn files(
+    locale: crate::web::i18n::Locale,
     state: &AppState,
     owner: Option<i64>,
     q: &Browse,
     base: &str,
-    personal_locale: Option<Locale>,
+    personal: bool,
     csrf: Option<&str>,
 ) -> Result<Markup, ApiError> {
-    let personal = personal_locale.is_some();
-    let locale = personal_locale.unwrap_or_default();
     let rows: Vec<FileRow> = sqlx::query_as("WITH page AS (SELECT f.* FROM storage_files f
         WHERE ($1::bigint IS NULL OR f.owner_id=$1 OR ($1=0 AND f.owner_id IS NULL) OR ($2 AND f.uploader_id=$1)) AND ($3='' OR f.category=$3)
         ORDER BY CASE WHEN $4='name' THEN lower(f.label) END,
@@ -196,11 +207,11 @@ async fn files(
                             }}
                             span {(file.bytes.map_or_else(||locale.text("upload-unmeasured"),size))}
                             @if let Some(token)=csrf.filter(|_|file.owner.is_some() && !file.promoted && file.reusable) {
-                                details {summary {"Promote"}
+                                details {summary {(locale.text("ui-upload-storage-promote"))}
                                     form method="post" action="/web/admin/storage/promote" {
                                         input type="hidden" name="csrf" value=(token);input type="hidden" name="asset" value=(&file.asset);
-                                        p {"Everyone on this instance will be able to reuse this upload."}
-                                        button type="submit" {"Add to instance library"}
+                                        p {(locale.text("ui-upload-storage-everyone-on-this-instance-will-be-able-to-reuse-this"))}
+                                        button type="submit" {(locale.text("ui-upload-storage-add-to-instance-library"))}
                                     }
                                 }
                             }
@@ -222,7 +233,7 @@ pub async fn personal(
     let base = "/settings/storage";
     let body = html! {
         (balance(&state,owner,&q,base,user.locale).await?)
-        (files(&state,owner,&q,base,Some(user.locale),None).await?)
+        (files(user.locale, &state,owner,&q,base,true,None).await?)
     };
     Ok(settings_shell(
         &user,
@@ -232,7 +243,11 @@ pub async fn personal(
     ))
 }
 
-async fn accounts(state: &AppState, q: &Browse) -> Result<Markup, ApiError> {
+async fn accounts(
+    locale: crate::web::i18n::Locale,
+    state: &AppState,
+    q: &Browse,
+) -> Result<Markup, ApiError> {
     let rows:Vec<(i64,String,i64)>=sqlx::query_as("SELECT a.id,a.username,coalesce(b.bytes,0)::bigint
         FROM users u JOIN accounts a ON a.id=u.account_id LEFT JOIN storage_balances b ON b.account_id=a.id
         ORDER BY CASE WHEN $1='name' THEN lower(a.username) END,coalesce(b.bytes,0) DESC,a.id LIMIT $2 OFFSET $3")
@@ -240,10 +255,10 @@ async fn accounts(state: &AppState, q: &Browse) -> Result<Markup, ApiError> {
     let base = "/admin/storage";
     Ok(html! {
         section.storage-section{
-            h3 {"Local users"}
-            nav.upload-pages aria-label="User order" {
-                @for (sort,label) in [("large","Largest"),("name","Name")]{
-                    a href=(q.url(base,&[("users_sort",sort.into()),("users_page","0".into())])) {(label)}
+            h3 {(locale.text("ui-upload-storage-local-users"))}
+            nav.upload-pages aria-label=(locale.text("ui-upload-storage-user-order")) {
+                @for (sort,label) in [("large","upload-large"),("name","upload-name")]{
+                    a href=(q.url(base,&[("users_sort",sort.into()),("users_page","0".into())])) {(locale.text(label))}
                 }
             }
             ul.storage-users{
@@ -251,7 +266,7 @@ async fn accounts(state: &AppState, q: &Browse) -> Result<Markup, ApiError> {
                     li {a href=(q.url(base,&[("owner",id.to_string()),("page","0".into()),("category",String::new())])) {"@" (name)} span {(size(*used))}}
                 }
             }
-            (pagination(q,base,"users_page",q.users_page,rows.len()>usize::from(ROWS),Locale::default()))
+            (pagination(q,base,"users_page",q.users_page,rows.len()>usize::from(ROWS),locale))
         }
     })
 }
@@ -275,16 +290,22 @@ pub async fn admin(
     }
     let body = html! {
         @if q.owner.is_some(){
-            a href=(base) {"All storage"}
-            h3 { @if let Some(name)=user {"@" (name)} @else {"Instance-owned files"} }
+            a href=(base) {(admin.user.locale.text("ui-upload-storage-all-storage"))}
+            h3 { @if let Some(name)=user {"@" (name)} @else {(admin.user.locale.text("ui-upload-storage-instance-owned-files"))} }
         } @else {
-            a href="/admin/storage?owner=0" {"Instance-owned files"}
+            a href="/admin/storage?owner=0" {(admin.user.locale.text("ui-upload-storage-instance-owned-files"))}
         }
-        (balance(&state,q.owner,&q,base,Locale::default()).await.map_err(IntoResponse::into_response)?)
-        @if q.owner.is_none(){(accounts(&state,&q).await.map_err(IntoResponse::into_response)?)}
-        (files(&state,q.owner,&q,base,None,admin.role.can(permission::MANAGE_UPLOADS).then_some(admin.user.csrf.as_str())).await.map_err(IntoResponse::into_response)?)
+        (balance(&state,q.owner,&q,base,admin.user.locale).await.map_err(IntoResponse::into_response)?)
+        @if q.owner.is_none(){(accounts(admin.user.locale, &state,&q).await.map_err(IntoResponse::into_response)?)}
+        (files(admin.user.locale, &state,q.owner,&q,base,false,admin.role.can(permission::MANAGE_UPLOADS).then_some(admin.user.csrf.as_str())).await.map_err(IntoResponse::into_response)?)
     };
-    Ok(admin_shell(&admin, base, "Storage", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        base,
+        &admin.user.locale.text("settings-section-storage"),
+        &body,
+    )
+    .into_response())
 }
 
 #[derive(Deserialize)]
@@ -316,8 +337,8 @@ pub(super) async fn quota_response(
         .get(axum::http::header::ACCEPT)
         .and_then(|v| v.to_str().ok())
         .is_some_and(|v| v.contains("text/html"));
-    let locale = Locale::from_headers(request.headers());
     let response = next.run(request).await;
+    let locale = Locale::current();
     if html
         && response
             .extensions()

@@ -112,7 +112,11 @@ pub async fn action(
         Some("reject") => {
             crate::actions::reject_follow_request(&state, &channel, &requester).await?;
         }
-        _ => return Err(ApiError::Unprocessable("Unknown request action".into())),
+        _ => {
+            return Err(ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-unknown-request-action"),
+            ));
+        }
     }
     authority
         .commit()

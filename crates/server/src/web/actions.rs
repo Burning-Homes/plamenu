@@ -266,11 +266,15 @@ pub(crate) fn parse_caption_vtt(bytes: &[u8]) -> Result<Option<String>, ApiError
     }
     if bytes.len() > MAX_CAPTION_BYTES {
         return Err(ApiError::Unprocessable(
-            "Captions must be a WebVTT file no larger than 256 KiB".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-captions-must-be-a-webvtt-file-no-larger-than"),
         ));
     }
-    let text = std::str::from_utf8(bytes)
-        .map_err(|_| ApiError::Unprocessable("Captions must be UTF-8 WebVTT".into()))?;
+    let text = std::str::from_utf8(bytes).map_err(|_| {
+        ApiError::Unprocessable(
+            crate::web::i18n::Locale::current().plain("web-error-captions-must-be-utf-8-webvtt"),
+        )
+    })?;
     let text = text.strip_prefix('\u{feff}').unwrap_or(text);
     let header = text
         .lines()
@@ -281,7 +285,8 @@ pub(crate) fn parse_caption_vtt(bytes: &[u8]) -> Result<Option<String>, ApiError
         header == "WEBVTT" || header.starts_with("WEBVTT ") || header.starts_with("WEBVTT\t");
     if !valid_header || !text.contains("-->") || text.contains('\0') {
         return Err(ApiError::Unprocessable(
-            "Captions must be a WebVTT file with at least one timed cue".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-captions-must-be-a-webvtt-file-with-at-least"),
         ));
     }
     Ok(Some(text.to_owned()))
@@ -291,7 +296,8 @@ fn compose_transcript(raw: &str) -> Result<Option<String>, ApiError> {
     let trimmed = raw.trim();
     if trimmed.chars().count() > MAX_TRANSCRIPT_CHARS {
         return Err(ApiError::Unprocessable(
-            "Transcript must be 50,000 characters or fewer".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-transcript-must-be-50-000-characters-or-fewer"),
         ));
     }
     Ok((!trimmed.is_empty()).then(|| trimmed.to_owned()))
@@ -358,18 +364,21 @@ async fn read_compose(
     let mut pending_visual_audio = String::new();
     let mut pending_inline = false;
     let mut pending_inline_token: Option<String> = None;
-    while let Some(field) = multipart
-        .next_field()
-        .await
-        .map_err(|e| ApiError::BadRequest(format!("invalid multipart body: {e}")))?
-    {
+    while let Some(field) = multipart.next_field().await.map_err(|e| {
+        ApiError::BadRequest(crate::web::i18n::Locale::current().plain_with(
+            "web-error-invalid-multipart-body-e",
+            &[("e", (e).to_string())].into_iter().collect(),
+        ))
+    })? {
         let name = field.name().unwrap_or_default().to_owned();
         match name.as_str() {
             "media[]" | "media" => {
-                let bytes = field
-                    .bytes()
-                    .await
-                    .map_err(|e| ApiError::BadRequest(format!("invalid upload: {e}")))?;
+                let bytes = field.bytes().await.map_err(|e| {
+                    ApiError::BadRequest(crate::web::i18n::Locale::current().plain_with(
+                        "web-error-invalid-upload-e",
+                        &[("e", (e).to_string())].into_iter().collect(),
+                    ))
+                })?;
                 // An untouched file input submits an empty part — skip it so an
                 // attachment-free post still goes through.
                 if bytes.is_empty() {
@@ -408,10 +417,12 @@ async fn read_compose(
                 pending_transcript = compose_transcript(&text)?;
             }
             "media_captions[]" | "media_captions" => {
-                let bytes = field
-                    .bytes()
-                    .await
-                    .map_err(|e| ApiError::BadRequest(format!("invalid caption upload: {e}")))?;
+                let bytes = field.bytes().await.map_err(|e| {
+                    ApiError::BadRequest(crate::web::i18n::Locale::current().plain_with(
+                        "web-error-invalid-caption-upload-e",
+                        &[("e", (e).to_string())].into_iter().collect(),
+                    ))
+                })?;
                 pending_caption_vtt = parse_caption_vtt(&bytes)?;
             }
             "media_decorative[]" | "media_decorative" => {
@@ -533,7 +544,8 @@ async fn compose_multipart(state: &AppState, request: Request) -> Result<Multipa
         .and_then(|v| v.parse::<usize>().ok());
     if announced.is_some_and(|len| len > body_limit) {
         return Err(ApiError::Unprocessable(
-            "Validation failed: attachments exceed the size limit".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-validation-failed-attachments-exceed-the-size-limit"),
         )
         .into_response());
     }
@@ -541,7 +553,13 @@ async fn compose_multipart(state: &AppState, request: Request) -> Result<Multipa
     let limited = Body::new(http_body_util::Limited::new(body, body_limit));
     Multipart::from_request(Request::from_parts(parts, limited), state)
         .await
-        .map_err(|e| ApiError::BadRequest(format!("invalid multipart body: {e}")).into_response())
+        .map_err(|e| {
+            ApiError::BadRequest(crate::web::i18n::Locale::current().plain_with(
+                "web-error-invalid-multipart-body-e",
+                &[("e", (e).to_string())].into_iter().collect(),
+            ))
+            .into_response()
+        })
 }
 
 /// `POST /web/compose` — publish a new status, or render a server-side
@@ -1101,7 +1119,11 @@ async fn build_compose_preview_card(
         actions::ensure_status_has_content(&composed.html, media_ids, has_typed_content)?;
     }
     let quote_approval_policy = plamenu_ap::quote_policy::from_client_string(&fields.quote_policy)
-        .ok_or_else(|| ApiError::BadRequest("invalid quote policy".into()))?;
+        .ok_or_else(|| {
+            ApiError::BadRequest(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-quote-policy"),
+            )
+        })?;
     let in_reply_to_id = parse_id(fields.in_reply_to_id.as_deref()).ok().flatten();
     let mut value = crate::entities::preview_status_json(
         state,
@@ -2466,8 +2488,10 @@ pub async fn redraft(
     };
     if stored.object_type.as_deref() == Some("Video") {
         return ApiError::Unprocessable(
-            "Use Edit to update this video. Delete-and-redraft cannot preserve its channel and media yet.".into(),
-        ).into_response();
+            crate::web::i18n::Locale::current()
+                .plain("web-error-use-edit-to-update-this-video-delete-and-redraft"),
+        )
+        .into_response();
     }
     // The source must be read before the delete cascades it away.
     let source = match status::source_of(&state.pool, stored.id).await {
@@ -2567,7 +2591,12 @@ pub async fn remote_history(
         "initial" => plamenu_db::remote_history::JobKind::Initial,
         "refresh" => plamenu_db::remote_history::JobKind::Refresh,
         "older" => plamenu_db::remote_history::JobKind::Older,
-        _ => return ApiError::Unprocessable("invalid history mode".into()).into_response(),
+        _ => {
+            return ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-history-mode"),
+            )
+            .into_response();
+        }
     };
     let outcome =
         match crate::remote_history::request(&state, &target, kind, Some(user.current.account.id))

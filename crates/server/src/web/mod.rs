@@ -1178,8 +1178,10 @@ pub fn router() -> Router<AppState> {
         .route("/web/domains/block", post(actions::block_domain))
         .route("/web/domains/unblock", post(actions::unblock_domain))
         .route("/assets/app.css", get(assets::css))
+        .route("/assets/interface/{tag}", get(assets::browser_messages))
         .route("/assets/app.js", get(assets::js))
         .route("/assets/altcha.min.js", get(assets::altcha_js))
+        .route(assets::EMOJI_CATALOG_RU_PATH, get(assets::emoji_catalog_ru))
         .route(assets::EMOJI_CATALOG_PATH, get(assets::emoji_catalog))
         .route("/assets/webxdc-host.js", get(assets::webxdc_host_js))
         .route("/assets/hls.min.js", get(assets::hls_js))
@@ -1208,6 +1210,7 @@ pub fn router() -> Router<AppState> {
         .route("/{handle}/{status_id}", get(pages::thread))
         .route("/{handle}/{status_id}/{list}", get(pages::engagement))
         .layer(axum::middleware::from_fn(upload_storage::quota_response))
+        .layer(axum::middleware::from_fn(i18n::request_scope))
 }
 
 /// The CSV-import upload endpoint, isolated so its 20 MB body limit applies to

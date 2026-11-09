@@ -96,7 +96,9 @@ pub async fn change(
     user.current.require_scope("write:statuses")?;
     let pairs = settings::form_pairs(&body).map_err(ApiError::Unprocessable)?;
     if settings::field(&pairs, "csrf") != Some(user.csrf.as_str()) {
-        return Err(ApiError::Forbidden("Invalid form token".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-form-token"),
+        ));
     }
     let source = Source {
         remote_id: settings::field(&pairs, "remote_id").map(str::to_owned),
@@ -115,7 +117,7 @@ pub async fn change(
         }
         _ => {
             return Err(ApiError::Unprocessable(
-                "Invalid favourite operation".into(),
+                crate::web::i18n::Locale::current().plain("web-error-invalid-favourite-operation"),
             ));
         }
     };

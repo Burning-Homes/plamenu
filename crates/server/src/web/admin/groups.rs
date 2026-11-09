@@ -58,29 +58,28 @@ pub async fn index(
     };
 
     let body = html! {
-        (super::flash_banner(query.flash.as_deref(), "That action could not be completed."))
+        (super::flash_banner(admin.user.locale, query.flash.as_deref(), &admin.user.locale.text("staff-that-action-could-not-be-completed")))
         p.admin-table__sub {
-            "Groups (Lemmy-style communities) hosted on this instance. Suspended and "
-            "deleted groups stay listed here so they can be acted on."
+            (admin.user.locale.text("staff-groups-lemmy-style-communities-hosted-on-this-instance-suspended-and"))
         }
         form.admin-filter method="get" action="/admin/groups" {
             label {
-                "Name"
-                input type="text" name="search" value=(search) placeholder="name or handle";
+                (admin.user.locale.text("staff-name"))
+                input type="text" name="search" value=(search) placeholder=(admin.user.locale.text("staff-name-or-handle"));
             }
-            button type="submit" { "Search" }
+            button type="submit" { (admin.user.locale.text("staff-search")) }
         }
         (crate::web::view::data_table(&html! {
             thead { tr {
-                th scope="col" { "Group" }
-                th scope="col" { "Members" }
-                th scope="col" { "Membership" }
-                th scope="col" { "Status" }
-                th scope="col" { "Created" }
+                th scope="col" { (admin.user.locale.text("staff-group")) }
+                th scope="col" { (admin.user.locale.text("staff-members")) }
+                th scope="col" { (admin.user.locale.text("staff-membership")) }
+                th scope="col" { (admin.user.locale.text("staff-status")) }
+                th scope="col" { (admin.user.locale.text("ui-webxdc-created")) }
             } }
             tbody data-paged {
                 @if rows.is_empty() {
-                    tr { td colspan="5" { "No groups match." } }
+                    tr { td colspan="5" { (admin.user.locale.text("staff-no-groups-match")) } }
                 }
                 @for row in &rows {
                     tr {
@@ -93,8 +92,8 @@ pub async fn index(
                             }
                         }
                         td { (row.member_count) }
-                        td { (policy_label(&row.membership_policy)) }
-                        td { (row_status_badge(row.suspended, row.deleted)) }
+                        td { (admin.user.locale.text(policy_label(&row.membership_policy))) }
+                        td { (row_status_badge(admin.user.locale, row.suspended, row.deleted)) }
                         td { (admin.clock().element_date(row.created_at)) }
                     }
                 }
@@ -102,11 +101,17 @@ pub async fn index(
         }))
         @if let Some(max) = next_max {
             p.admin-pager {
-                a href=(format!("/admin/groups?max_id={max}{carry}")) { "Older →" }
+                a href=(format!("/admin/groups?max_id={max}{carry}")) { (admin.user.locale.text("staff-older")) }
             }
         }
     };
-    Ok(admin_shell(&admin, "/admin/groups", "Groups", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/groups",
+        &admin.user.locale.text("staff-groups"),
+        &body,
+    )
+    .into_response())
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -153,91 +158,90 @@ pub async fn show(
     let csrf = admin.user.csrf.as_str();
 
     let body = html! {
-        (super::flash_banner(query.flash.as_deref(), "That action could not be completed."))
-        p.admin-back { a href="/admin/groups" { "← Back to groups" } }
+        (super::flash_banner(admin.user.locale, query.flash.as_deref(), &admin.user.locale.text("staff-that-action-could-not-be-completed")))
+        p.admin-back { a href="/admin/groups" { (admin.user.locale.text("staff-back-to-groups")) } }
         div.admin-detail {
             h3 { (format!("@{}", account.username)) }
             @if !account.display_name.is_empty() { p.admin-detail__name { (account.display_name) } }
             dl.admin-detail__grid {
-                dt { "Status" } dd { (row_status_badge(suspended, deleted)) }
-                dt { "Owner" } dd {
+                dt { (admin.user.locale.text("staff-status")) } dd { (row_status_badge(admin.user.locale, suspended, deleted)) }
+                dt { (admin.user.locale.text("staff-owner")) } dd {
                     @match &owner {
                         Some(o) => a href=(format!("/admin/accounts/{}", o.id)) { (format!("@{}", o.username)) },
                         None => "—",
                     }
                 }
-                dt { "Moderators" } dd { (mod_count) }
-                dt { "Members" } dd { (members) }
-                dt { "Membership" } dd { (policy_label(&group.membership_policy)) }
-                dt { "Who can post" } dd { (posting_policy_label(&group.posting_policy)) }
-                dt { "Sensitive" } dd { (yes_no(group.sensitive)) }
-                dt { "Created" } dd { (admin.clock().element_date(group.created_at)) }
-                dt { "Profile" } dd { a href=(format!("/@{}", account.username)) { (format!("/@{}", account.username)) } }
+                dt { (admin.user.locale.text("staff-moderators")) } dd { (mod_count) }
+                dt { (admin.user.locale.text("staff-members")) } dd { (members) }
+                dt { (admin.user.locale.text("staff-membership")) } dd { (admin.user.locale.text(policy_label(&group.membership_policy))) }
+                dt { (admin.user.locale.text("staff-who-can-post")) } dd { (admin.user.locale.text(posting_policy_label(&group.posting_policy))) }
+                dt { (admin.user.locale.text("staff-sensitive")) } dd { (admin.user.locale.text(yes_no(group.sensitive))) }
+                dt { (admin.user.locale.text("staff-created")) } dd { (admin.clock().element_date(group.created_at)) }
+                dt { (admin.user.locale.text("staff-profile")) } dd { a href=(format!("/@{}", account.username)) { (format!("/@{}", account.username)) } }
             }
             p.admin-detail__name {
-                a href="/admin/audit-log?target_type=Group" { "View group audit trail →" }
+                a href="/admin/audit-log?target_type=Group" { (admin.user.locale.text("staff-view-group-audit-trail")) }
             }
         }
 
         @if !deleted {
             // ---- Edit settings --------------------------------------------
             details.admin-form open {
-                summary { "Edit settings" }
+                summary { (admin.user.locale.text("staff-edit-settings")) }
                 form method="post" action=(format!("/web/admin/groups/{id}/update")) {
                     input type="hidden" name="csrf" value=(csrf);
                     label {
-                        "Display name"
+                        (admin.user.locale.text("staff-display-name"))
                         input type="text" name="display_name" maxlength="30"
                             value=(account.display_name);
                     }
                     label {
-                        "Description"
+                        (admin.user.locale.text("staff-description"))
                         textarea name="note" rows="3" { (account.note_source) }
                     }
                     label {
-                        "Membership"
+                        (admin.user.locale.text("staff-membership"))
                         select name="membership_policy" {
                             @let policy = group.membership_policy();
-                            option value="open" selected[policy == MembershipPolicy::Open] { "Open (anyone can join)" }
-                            option value="approval" selected[policy == MembershipPolicy::Approval] { "Approval required" }
+                            option value="open" selected[policy == MembershipPolicy::Open] { (admin.user.locale.text("staff-open-anyone-can-join")) }
+                            option value="approval" selected[policy == MembershipPolicy::Approval] { (admin.user.locale.text("staff-approval-required")) }
                         }
                     }
                     label {
-                        "Who can post"
+                        (admin.user.locale.text("staff-who-can-post"))
                         select name="posting_policy" {
                             @let posting = group.posting_policy();
-                            option value="anyone" selected[posting == PostingPolicy::Anyone] { "Anyone" }
-                            option value="members" selected[posting == PostingPolicy::Members] { "Members only" }
-                            option value="mods" selected[posting == PostingPolicy::Mods] { "Moderators only" }
+                            option value="anyone" selected[posting == PostingPolicy::Anyone] { (admin.user.locale.text("staff-anyone")) }
+                            option value="members" selected[posting == PostingPolicy::Members] { (admin.user.locale.text("staff-members-only")) }
+                            option value="mods" selected[posting == PostingPolicy::Mods] { (admin.user.locale.text("staff-moderators-only")) }
                         }
                     }
                     label.admin-check {
                         input type="checkbox" name="sensitive" value="1" checked[group.sensitive];
-                        span { "Mark all posts sensitive" }
+                        span { (admin.user.locale.text("staff-mark-all-posts-sensitive")) }
                     }
                     label.admin-check {
                         input type="checkbox" name="discoverable" value="1"
                             checked[account.discoverable.unwrap_or(true)];
-                        span { "List in the groups directory" }
+                        span { (admin.user.locale.text("staff-list-in-the-groups-directory")) }
                     }
-                    button type="submit" { "Save settings" }
+                    button type="submit" { (admin.user.locale.text("staff-save-settings")) }
                 }
             }
 
             // ---- Transfer ownership ---------------------------------------
             details.admin-form {
-                summary { "Transfer ownership" }
+                summary { (admin.user.locale.text("staff-transfer-ownership")) }
                 form method="post" action=(format!("/web/admin/groups/{id}/transfer")) {
                     input type="hidden" name="csrf" value=(csrf);
                     p.admin-table__sub {
-                        "The new owner must be a local member. The current owner is "
-                        "demoted to moderator."
+                        (admin.user.locale.text("staff-the-new-owner-must-be-a-local-member-the-current"))
                     }
                     label {
-                        "New owner's handle"
+                        (admin.user.locale.text("staff-new-owner-s-handle"))
                         input type="text" name="handle" placeholder="@user" autocomplete="off";
                     }
-                    button type="submit" { "Transfer" }
+                    button type="submit" { (admin.user.locale.text("staff-transfer")) }
                 }
             }
         }
@@ -246,11 +250,11 @@ pub async fn show(
         div.admin-actions {
             @if !deleted {
                 @if suspended {
-                    (op_form(id, "unsuspend", "Unsuspend", csrf, false))
+                    (op_form(id, "unsuspend", &admin.user.locale.text("staff-unsuspend"), csrf, false))
                 } @else {
-                    (op_form(id, "suspend", "Suspend", csrf, false))
+                    (op_form(id, "suspend", &admin.user.locale.text("staff-suspend"), csrf, false))
                 }
-                (op_form(id, "delete", "Delete group", csrf, true))
+                (op_form(id, "delete", &admin.user.locale.text("staff-delete-group"), csrf, true))
             }
         }
     };
@@ -472,34 +476,34 @@ async fn log_group(
 
 fn policy_label(policy: &str) -> &'static str {
     match MembershipPolicy::parse(policy) {
-        MembershipPolicy::Approval => "Approval",
-        MembershipPolicy::Open => "Open",
+        MembershipPolicy::Approval => "staff-approval",
+        MembershipPolicy::Open => "staff-open",
     }
 }
 
 fn posting_policy_label(policy: &str) -> &'static str {
     match PostingPolicy::parse(policy) {
-        PostingPolicy::Anyone => "Anyone",
-        PostingPolicy::Members => "Members only",
-        PostingPolicy::Mods => "Moderators only",
+        PostingPolicy::Anyone => "staff-anyone",
+        PostingPolicy::Members => "staff-members-only",
+        PostingPolicy::Mods => "staff-moderators-only",
     }
 }
 
-fn row_status_badge(suspended: bool, deleted: bool) -> Markup {
+fn row_status_badge(locale: crate::web::i18n::Locale, suspended: bool, deleted: bool) -> Markup {
     // Reuse the account console's badge modifiers (`is-disabled`/`is-suspended`
     // both render danger-red; `Active` is the base pill).
     let (label, class) = if deleted {
-        ("Deleted", "is-disabled")
+        (&locale.text("staff-deleted"), "is-disabled")
     } else if suspended {
-        ("Suspended", "is-suspended")
+        (&locale.text("staff-suspended"), "is-suspended")
     } else {
-        ("Active", "is-active")
+        (&locale.text("staff-active"), "is-active")
     };
     html! { span class=(format!("admin-badge {class}")) { (label) } }
 }
 
 fn yes_no(value: bool) -> &'static str {
-    if value { "Yes" } else { "No" }
+    if value { "staff-yes" } else { "staff-no" }
 }
 
 /// Percent-encodes a search term for the pager query string (spaces and the few
@@ -534,10 +538,15 @@ fn redirect_show(id: i64, flash: &str) -> Response {
 }
 
 fn not_found(admin: &WebAdmin) -> Response {
-    let body = html! { p { "No such group." } };
+    let body = html! { p { (admin.user.locale.text("staff-no-such-group")) } };
     (
         StatusCode::NOT_FOUND,
-        admin_shell(admin, "/admin/groups", "Groups", &body),
+        admin_shell(
+            admin,
+            "/admin/groups",
+            &admin.user.locale.text("staff-groups"),
+            &body,
+        ),
     )
         .into_response()
 }

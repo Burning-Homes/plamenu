@@ -115,7 +115,9 @@ fn pairs(user: &WebUser, body: &Bytes) -> Result<Vec<(String, String)>, ApiError
     user.current.require_scope("write:media")?;
     let fields = settings::form_pairs(body).map_err(ApiError::Unprocessable)?;
     if settings::field(&fields, "csrf") != Some(user.csrf.as_str()) {
-        return Err(ApiError::Forbidden("Invalid form token".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-form-token"),
+        ));
     }
     Ok(fields)
 }
@@ -136,7 +138,11 @@ pub async fn create(
         Some("week") => Some(time::Duration::weeks(1)),
         Some("month") => Some(time::Duration::days(30)),
         Some("never") => None,
-        _ => return Err(ApiError::Unprocessable("Choose a link expiration".into())),
+        _ => {
+            return Err(ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-choose-a-link-expiration"),
+            ));
+        }
     };
     let expires_at = duration
         .map(|v| crate::entities::rfc3339(time::OffsetDateTime::now_utc() + v))

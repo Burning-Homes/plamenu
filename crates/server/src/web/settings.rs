@@ -298,9 +298,9 @@ fn profile_page(
         @if let Some(error) = error {
             div.settings__error id="profile-errors" role="alert" tabindex="-1" autofocus {
                 p { (locale.text("settings-profile-error")) }
-                // API validation details currently use English. Mark the language
-                // explicitly instead of presenting them as the interface locale.
-                p lang="en" { (error) }
+
+
+                p lang=(locale.tag()) { (error) }
                 p { (locale.text(if had_upload {
                     "settings-profile-error-upload-hint"
                 } else {
@@ -1229,7 +1229,7 @@ pub async fn languages_page(
                     span.settings-field__label {
                         (locale.text("settings-preferences-translate-into"))
                     }
-                    (view::language_combo_optional(
+                    (view::language_combo_optional(locale,
                         "reading_translate_language",
                         &locale.text("settings-preferences-translate-into"),
                         &languages::enabled(None),
@@ -1424,8 +1424,8 @@ async fn privacy_page(
         @if let Some(error) = error {
             div.settings__error id="form-error" role="alert" tabindex="-1" autofocus {
                 p { (locale.text("settings-privacy-error")) }
-                // Shared API validation details are English, independently of UI locale.
-                p id="privacy-domain-error" lang="en" { (error) }
+
+                p id="privacy-domain-error" lang=(locale.tag()) { (error) }
             }
         }
         form.settings-form method="post" action="/web/settings/privacy" {

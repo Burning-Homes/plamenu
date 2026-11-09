@@ -13,7 +13,7 @@ if (root) {
     console.error('[XXIV Chat] Could not open standalone chat.', error)
     root.replaceChildren(Object.assign(document.createElement('p'), {
       className: 'xxivchat-standalone__error',
-      textContent: error.message || 'Could not open this chat.'
+      textContent: error.message || window.plamenuText("chat-could-not-open-this-chat")
     }))
   })
 }

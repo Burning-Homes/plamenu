@@ -8,7 +8,7 @@
     fullscreenButton.hidden = false;
     document.addEventListener("fullscreenchange", () => {
       const active = document.fullscreenElement === frame;
-      fullscreenButton.textContent = active ? "Exit fullscreen" : "Fullscreen";
+      fullscreenButton.textContent = active ? window.plamenuText("browser-exit-fullscreen") : window.plamenuText("browser-fullscreen");
       fullscreenButton.setAttribute("aria-pressed", String(active));
     });
     fullscreenButton.addEventListener("click", async () => {
@@ -46,7 +46,7 @@
     const notice = document.querySelector(".webxdc-player__notice");
     if (notice) {
       notice.hidden = false;
-      notice.textContent = "This session has ended or access is no longer available. Open session details to continue.";
+      notice.textContent = window.plamenuText("browser-this-session-has-ended-or-access-is-no-longer-available-open");
       notice.setAttribute("role", "status");
     }
   }

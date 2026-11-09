@@ -6425,7 +6425,11 @@ async fn settings_profile_upload_error_keeps_draft_without_saving(pool: PgPool) 
                 .body
                 .contains("name=\"locked\" value=\"true\" checked")
         );
-        assert!(response.body.contains("<p lang=\"en\">Validation failed:"));
+        assert!(
+            response
+                .body
+                .contains("<p lang=\"en-US\">Validation failed:")
+        );
         let stored = account::find_local_by_username(&pool, "alice")
             .await
             .unwrap()
@@ -6680,7 +6684,7 @@ async fn settings_privacy_domain_error_retains_draft_without_writes(pool: PgPool
     assert!(
         rejected
             .body
-            .contains("id=\"privacy-domain-error\" lang=\"en\"")
+            .contains("id=\"privacy-domain-error\" lang=\"ru\">Некорректное доменное имя")
     );
     assert!(
         rejected
@@ -7008,6 +7012,62 @@ async fn make_staff(pool: &PgPool, account_id: i64) {
     role::assign_to_account(pool, account_id, Some(OWNER_ROLE_ID))
         .await
         .unwrap();
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn translated_interface_covers_staff_member_and_anonymous_pages(pool: PgPool) {
+    let alice = seed_alice(&pool).await;
+    make_staff(&pool, alice.id).await;
+    let user = user::find_by_account_id(&pool, alice.id)
+        .await
+        .unwrap()
+        .unwrap();
+    user::update_locale(&pool, user.id, Some("ru"))
+        .await
+        .unwrap();
+    common::open_previews(&pool).await;
+    let app = common::test_app(pool);
+    let cookie = login_as(&app, EMAIL, PASSWORD).await;
+    for (uri, expected) in [
+        ("/admin/rules", "Добавить правило"),
+        ("/admin/accounts", "Искать в регистрационных данных"),
+        ("/admin/settings", "Минимальный возраст для регистрации"),
+        ("/admin/storage", "Локальные пользователи"),
+        ("/admin/instance-policy", "Запретить регистрацию"),
+        ("/admin/webhooks", "Аккаунт одобрен"),
+        ("/settings/custom-emojis", "Ваши эмодзи"),
+        ("/webxdc", "Открыть приглашение"),
+    ] {
+        let request = Request::builder()
+            .uri(uri)
+            .header(header::COOKIE, &cookie)
+            .header(header::ACCEPT_LANGUAGE, "en")
+            .body(Body::empty())
+            .unwrap();
+        let response = send(&app, request).await;
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert!(response.body.contains(r#"<html lang="ru""#), "{uri}");
+        assert!(
+            response.body.contains(expected),
+            "{uri}: missing {expected}"
+        );
+    }
+    let manifest = get(&app, "/manifest.webmanifest", Some(&cookie)).await;
+    let manifest: serde_json::Value = serde_json::from_str(&manifest.body).unwrap();
+    assert_eq!(manifest["lang"], "ru");
+    assert_eq!(manifest["shortcuts"][0]["name"], "Новая публикация");
+    assert_eq!(manifest["shortcuts"][0]["url"], "/compose");
+    for uri in ["/offline", "/music"] {
+        let request = Request::builder()
+            .uri(uri)
+            .header(header::ACCEPT_LANGUAGE, "ru-RU")
+            .body(Body::empty())
+            .unwrap();
+        let response = send(&app, request).await;
+        assert_eq!(response.status, StatusCode::OK, "{uri}");
+        assert!(response.body.contains(r#"<html lang="ru""#), "{uri}");
+        assert!(response.body.contains("/assets/interface/ru?"), "{uri}");
+    }
 }
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
@@ -16525,7 +16585,7 @@ async fn scheduled_page_lists_reschedules_and_cancels(pool: PgPool) {
     assert!(resp.body.contains("aria-describedby=\"form-error\""));
     assert!(
         resp.body
-            .contains("id=\"form-error\" role=\"alert\" lang=\"en\" tabindex=\"-1\" autofocus")
+            .contains("id=\"form-error\" role=\"alert\" lang=\"en-US\" tabindex=\"-1\" autofocus")
     );
     assert!(
         resp.body

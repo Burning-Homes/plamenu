@@ -317,7 +317,7 @@ pub async fn links(
                 div.trend-links data-paged {
                     @for (entity, people) in &entities {
                         article.trend-link {
-                            (view::link_card(entity))
+                            (view::link_card(locale, entity))
                             p.trend-row__meta { (talking_blurb(*people, locale)) }
                         }
                     }

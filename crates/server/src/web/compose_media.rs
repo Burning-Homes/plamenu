@@ -617,7 +617,8 @@ pub(super) async fn promote(state: &AppState, staff: i64, key: &str) -> Result<(
         .await?;
     if !sponsored {
         return Err(ApiError::Conflict(
-            "This upload changed. Refresh Storage and try again.".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-this-upload-changed-refresh-storage-and-try-again"),
         ));
     }
     if item.main_file.is_none()
@@ -700,7 +701,8 @@ async fn promote_emoji(state: &AppState, id: i64) -> Result<(), ApiError> {
     {
         PromoteOutcome::Promoted(_) | PromoteOutcome::AlreadyPromoted(_) => Ok(()),
         PromoteOutcome::ShortcodeTaken => Err(ApiError::Conflict(
-            "That shortcode is in use. Choose a new shortcode in Custom emoji.".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-that-shortcode-is-in-use-choose-a-new-shortcode"),
         )),
         PromoteOutcome::NotPersonal => Err(ApiError::NotFound),
     }

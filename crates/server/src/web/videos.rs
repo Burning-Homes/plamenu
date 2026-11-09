@@ -565,7 +565,10 @@ async fn preview_inner(
 
 pub async fn create_channel(State(state): State<AppState>, user: WebUser, body: Bytes) -> Response {
     let Ok(pairs) = form_pairs(&body) else {
-        return ApiError::BadRequest("Invalid form".into()).into_response();
+        return ApiError::BadRequest(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-form"),
+        )
+        .into_response();
     };
     if !user.csrf_ok(field(&pairs, "csrf").unwrap_or_default()) {
         return csrf_rejection();
@@ -673,7 +676,12 @@ async fn submit_inner(
         let field = match multipart.next_field().await {
             Ok(Some(field)) => field,
             Ok(None) => break,
-            Err(_) => return Err(ApiError::BadRequest("Invalid or oversized upload".into())),
+            Err(_) => {
+                return Err(ApiError::BadRequest(
+                    crate::web::i18n::Locale::current()
+                        .plain("web-error-invalid-or-oversized-upload"),
+                ));
+            }
         };
         let name = field.name().unwrap_or_default().to_owned();
         if name == "file" {
@@ -684,7 +692,8 @@ async fn submit_inner(
             }
             if reserved.is_some() || draft.media_id.is_some() {
                 return Err(ApiError::BadRequest(
-                    "Choose one video or audio file".into(),
+                    crate::web::i18n::Locale::current()
+                        .plain("web-error-choose-one-video-or-audio-file"),
                 ));
             }
             let id = reserve_upload(state, user, headers, draft, None, None, None).await?;
@@ -710,7 +719,8 @@ async fn submit_inner(
             )
         {
             return Err(ApiError::BadRequest(
-                "Video details must precede the file".into(),
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-video-details-must-precede-the-file"),
             ));
         }
         let limit = if name == "captions" {
@@ -726,7 +736,9 @@ async fn submit_inner(
             continue;
         }
         let Ok(value) = String::from_utf8(bytes) else {
-            return Err(ApiError::BadRequest("Invalid text encoding".into()));
+            return Err(ApiError::BadRequest(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-text-encoding"),
+            ));
         };
         match name.as_str() {
             "csrf" => csrf = value,
@@ -755,7 +767,10 @@ async fn submit_inner(
     if let Some(id) = *reserved {
         validate_alternatives(draft)?;
         let (file, length) = upload.ok_or_else(|| {
-            ApiError::Unprocessable("Choose a non-empty video or audio file".into())
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-choose-a-non-empty-video-or-audio-file"),
+            )
         })?;
         finish_upload(
             state.clone(),
@@ -790,25 +805,32 @@ pub(super) async fn reserve_upload(
     validate_alternatives(draft)?;
     if !(3..=120).contains(&draft.title.trim().chars().count()) {
         return Err(ApiError::Unprocessable(
-            "Give the video a title of 3–120 characters".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-give-the-video-a-title-of-3-120-characters"),
         ));
     }
     if draft.description.chars().count() > 10_000
         || draft.language.chars().count() > 35
         || !matches!(draft.visibility.as_str(), "public" | "unlisted")
     {
-        return Err(ApiError::Unprocessable("Check the video details".into()));
+        return Err(ApiError::Unprocessable(
+            crate::web::i18n::Locale::current().plain("web-error-check-the-video-details"),
+        ));
     }
     let poster_time_seconds = if draft.poster_time.is_empty() {
         0.0
     } else {
         draft.poster_time.parse::<f64>().map_err(|_| {
-            ApiError::Unprocessable("Choose a poster time from 0 to 86400 seconds".into())
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-choose-a-poster-time-from-0-to-86400-seconds"),
+            )
         })?
     };
     if !poster_time_seconds.is_finite() || !(0.0..=86400.0).contains(&poster_time_seconds) {
         return Err(ApiError::Unprocessable(
-            "Choose a poster time from 0 to 86400 seconds".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-choose-a-poster-time-from-0-to-86400-seconds"),
         ));
     }
     let max = state.config.native_video.max_upload_bytes();
@@ -821,7 +843,9 @@ pub(super) async fn reserve_upload(
                 .bytes()
                 .all(|byte| byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase())
     }) {
-        return Err(ApiError::BadRequest("Invalid video fingerprint".into()));
+        return Err(ApiError::BadRequest(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-video-fingerprint"),
+        ));
     }
     // Content-Length includes multipart framing. A smaller advertised body
     // bounds the source; missing/chunked length reserves the full upload cap.
@@ -855,10 +879,11 @@ pub(super) async fn reserve_upload(
             .await?
             .id
     } else {
-        draft
-            .channel
-            .parse()
-            .map_err(|_| ApiError::Unprocessable("Choose a video channel".into()))?
+        draft.channel.parse().map_err(|_| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-choose-a-video-channel"),
+            )
+        })?
     };
     let new = video_draft::NewDraft {
         media_id: id,
@@ -886,18 +911,21 @@ pub(super) async fn reserve_upload(
                 return Err(error);
             }
             Ok(id)
-        },
+        }
         video_draft::Admission::Forbidden => Err(ApiError::Forbidden(
-            "This is not your video channel".into(),
+            crate::web::i18n::Locale::current().plain("web-error-this-is-not-your-video-channel"),
         )),
         video_draft::Admission::AccountFull => Err(ApiError::Unprocessable(
-            format!(
-                "You can have up to {} unfinished video drafts. Publish or cancel one first.",
-                config.unfinished_drafts
+            crate::web::i18n::Locale::current().plain_with(
+                "web-error-you-can-have-up-to-unfinished-video-drafts-publish",
+                &[("value", (config.unfinished_drafts).to_string())]
+                    .into_iter()
+                    .collect(),
             ),
         )),
         video_draft::Admission::StorageFull => Err(ApiError::Unprocessable(
-            "Video storage is full or temporarily reserved. Try a smaller file or wait for cleanup.".into(),
+            crate::web::i18n::Locale::current()
+                .plain("web-error-video-storage-is-full-or-temporarily-reserved-try-a"),
         )),
     }
 }
@@ -924,7 +952,7 @@ async fn finish_upload(
             .map_err(plamenu_db::DbError::from)?;
         if !video_draft::lock_receiving(&mut tx, id, owner).await? {
             return Err(ApiError::Conflict(
-                "Video upload was cancelled or expired".into(),
+                crate::web::i18n::Locale::current().plain("web-error-video-upload-was-cancelled-or-expired"),
             ));
         }
         state
@@ -949,7 +977,7 @@ async fn finish_upload(
             .execute(&mut *tx).await.map_err(plamenu_db::DbError::from)?;
         if !video_draft::finish_receiving(&mut tx, id, owner, bytes).await? {
             return Err(ApiError::Conflict(
-                "Video upload was cancelled or expired".into(),
+                crate::web::i18n::Locale::current().plain("web-error-video-upload-was-cancelled-or-expired"),
             ));
         }
         tx.commit().await.map_err(plamenu_db::DbError::from)?;
@@ -969,7 +997,9 @@ pub(super) fn validate_alternatives(draft: &Draft) -> Result<(), ApiError> {
             "" | "audio_description" | "soundtrack"
         )
     {
-        return Err(ApiError::Unprocessable("Invalid Video alternatives".into()));
+        return Err(ApiError::Unprocessable(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-video-alternatives"),
+        ));
     }
     Ok(())
 }
@@ -980,19 +1010,24 @@ async fn process(
     draft: &Draft,
     operation: &str,
 ) -> Result<Response, ApiError> {
-    let channel_id: i64 = draft
-        .channel
-        .parse()
-        .map_err(|_| ApiError::Unprocessable("Choose a channel".into()))?;
+    let channel_id: i64 = draft.channel.parse().map_err(|_| {
+        ApiError::Unprocessable(
+            crate::web::i18n::Locale::current().plain("web-error-choose-a-channel"),
+        )
+    })?;
     if plamenu_db::video_channel_access::role(&state.pool, channel_id, user.current.account.id)
         .await?
         .is_none()
     {
-        return Err(ApiError::Forbidden("This is not your channel".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-this-is-not-your-channel"),
+        ));
     }
-    let id = draft
-        .media_id
-        .ok_or_else(|| ApiError::Unprocessable("Choose a video or audio file".into()))?;
+    let id = draft.media_id.ok_or_else(|| {
+        ApiError::Unprocessable(
+            crate::web::i18n::Locale::current().plain("web-error-choose-a-video-or-audio-file"),
+        )
+    })?;
     if operation != "publish" && operation != "schedule" {
         return Ok(page(state, user, draft, None).await?.into_response());
     }

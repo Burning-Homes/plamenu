@@ -79,7 +79,9 @@ fn form(user: &WebUser, body: &Bytes) -> Result<Vec<(String, String)>, ApiError>
     user.current.require_scope("write:statuses")?;
     let pairs = settings::form_pairs(body).map_err(ApiError::Unprocessable)?;
     if settings::field(&pairs, "csrf") != Some(user.csrf.as_str()) {
-        return Err(ApiError::Forbidden("Invalid form token".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-form-token"),
+        ));
     }
     Ok(pairs)
 }
@@ -123,7 +125,11 @@ pub async fn grant(
     let enabled = match settings::field(&pairs, "operation") {
         Some("grant") => true,
         Some("revoke") => false,
-        _ => return Err(ApiError::Unprocessable("Choose grant or revoke".into())),
+        _ => {
+            return Err(ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-choose-grant-or-revoke"),
+            ));
+        }
     };
     music_album_access::grant(&state, user.current.account.id, id, member.id, enabled).await?;
     Ok(settings::redirect_to(&format!("/music/albums/{id}/access")))

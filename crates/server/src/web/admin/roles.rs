@@ -33,99 +33,127 @@ const PERMISSIONS: &[(i64, &str, &str)] = &[
     (
         permission::ADMINISTRATOR,
         "administrator",
-        "Administrator (grants every permission)",
+        "staff-permission-administrator-grants-every-permission",
     ),
-    (permission::VIEW_DEVOPS, "view_devops", "View DevOps"),
+    (
+        permission::VIEW_DEVOPS,
+        "view_devops",
+        "staff-permission-view-devops",
+    ),
     (
         permission::VIEW_AUDIT_LOG,
         "view_audit_log",
-        "View audit log",
+        "staff-permission-view-audit-log",
     ),
     (
         permission::VIEW_DASHBOARD,
         "view_dashboard",
-        "View dashboard",
+        "staff-permission-view-dashboard",
     ),
     (
         permission::MANAGE_REPORTS,
         "manage_reports",
-        "Manage reports",
+        "staff-permission-manage-reports",
     ),
     (
         permission::MANAGE_FEDERATION,
         "manage_federation",
-        "Manage federation",
+        "staff-permission-manage-federation",
     ),
     (
         permission::MANAGE_SETTINGS,
         "manage_settings",
-        "Manage settings",
+        "staff-permission-manage-settings",
     ),
-    (permission::MANAGE_BLOCKS, "manage_blocks", "Manage blocks"),
+    (
+        permission::MANAGE_BLOCKS,
+        "manage_blocks",
+        "staff-permission-manage-blocks",
+    ),
     (
         permission::MANAGE_TAXONOMIES,
         "manage_taxonomies",
-        "Manage taxonomies",
+        "staff-permission-manage-taxonomies",
     ),
     (
         permission::MANAGE_APPEALS,
         "manage_appeals",
-        "Manage appeals",
+        "staff-permission-manage-appeals",
     ),
-    (permission::MANAGE_USERS, "manage_users", "Manage users"),
+    (
+        permission::MANAGE_USERS,
+        "manage_users",
+        "staff-permission-manage-users",
+    ),
     (
         permission::MANAGE_INVITES,
         "manage_invites",
-        "Manage invites",
+        "staff-permission-manage-invites",
     ),
-    (permission::MANAGE_RULES, "manage_rules", "Manage rules"),
+    (
+        permission::MANAGE_RULES,
+        "manage_rules",
+        "staff-permission-manage-rules",
+    ),
     (
         permission::MANAGE_ANNOUNCEMENTS,
         "manage_announcements",
-        "Manage announcements",
+        "staff-permission-manage-announcements",
     ),
     (
         permission::MANAGE_CUSTOM_EMOJIS,
         "manage_custom_emojis",
-        "Manage custom emoji",
+        "staff-permission-manage-custom-emoji",
     ),
     (
         permission::MANAGE_WEBHOOKS,
         "manage_webhooks",
-        "Manage webhooks",
+        "staff-permission-manage-webhooks",
     ),
-    (permission::INVITE_USERS, "invite_users", "Invite users"),
-    (permission::MANAGE_ROLES, "manage_roles", "Manage roles"),
+    (
+        permission::INVITE_USERS,
+        "invite_users",
+        "staff-permission-invite-users",
+    ),
+    (
+        permission::MANAGE_ROLES,
+        "manage_roles",
+        "staff-permission-manage-roles",
+    ),
     (
         permission::MANAGE_USER_ACCESS,
         "manage_user_access",
-        "Manage user access",
+        "staff-permission-manage-user-access",
     ),
     (
         permission::DELETE_USER_DATA,
         "delete_user_data",
-        "Delete user data",
+        "staff-permission-delete-user-data",
     ),
-    (permission::MANAGE_GROUPS, "manage_groups", "Manage groups"),
+    (
+        permission::MANAGE_GROUPS,
+        "manage_groups",
+        "staff-permission-manage-groups",
+    ),
     (
         permission::MANAGE_UPLOADS,
         "manage_uploads",
-        "Manage instance uploads",
+        "staff-permission-manage-instance-uploads",
     ),
     (
         permission::CREATE_WEBXDC,
         "create_webxdc",
-        "Create Webxdc sessions",
+        "staff-permission-create-webxdc-sessions",
     ),
     (
         permission::MANAGE_WEBXDC,
         "manage_webxdc",
-        "Manage all Webxdc sessions",
+        "staff-permission-manage-all-webxdc-sessions",
     ),
     (
         permission::UPLOAD_CUSTOM_EMOJIS,
         "upload_custom_emojis",
-        "Upload and borrow personal custom emoji",
+        "staff-permission-upload-and-borrow-personal-custom-emoji",
     ),
 ];
 
@@ -168,12 +196,12 @@ pub async fn index(
             .map_or(0, |(_, n)| *n)
     };
     let body = html! {
-        (super::flash_banner(query.flash.as_deref(), "That role could not be saved."))
-        p { a href="/admin/roles/new" { "Create role" } }
+        (super::flash_banner(admin.user.locale, query.flash.as_deref(), &admin.user.locale.text("staff-that-role-could-not-be-saved")))
+        p { a href="/admin/roles/new" { (admin.user.locale.text("staff-create-role")) } }
         section.admin-list {
             (crate::web::view::data_table(&html! {
                 thead {
-                    tr { th scope="col" { "Role" } th scope="col" { "Position" } th scope="col" { "Members" } th scope="col" { "Permissions" } }
+                    tr { th scope="col" { (admin.user.locale.text("staff-role")) } th scope="col" { (admin.user.locale.text("staff-role-position")) } th scope="col" { (admin.user.locale.text("staff-members")) } th scope="col" { (admin.user.locale.text("staff-permissions")) } }
                 }
                 tbody {
                     @for item in &roles {
@@ -184,38 +212,55 @@ pub async fn index(
                                     " "
                                 }
                                 a href=(format!("/admin/roles/{}", item.id)) { (item.name) }
-                                @if item.id == role::DEFAULT_ROLE_ID { " " span.admin-badge { "Default" } }
-                                @if item.highlighted { " " span.admin-table__sub { "(shown on profile)" } }
+                                @if item.id == role::DEFAULT_ROLE_ID { " " span.admin-badge { (admin.user.locale.text("staff-default")) } }
+                                @if item.highlighted { " " span.admin-table__sub { (admin.user.locale.text("staff-role-visible")) } }
                             }
                             td { (item.position) }
                             td { (members(item.id)) }
-                            td { (permission_summary(item)) }
+                            td { (permission_summary(item, admin.user.locale)) }
                         }
                     }
                 }
             }))
         }
     };
-    Ok(admin_shell(&admin, "/admin/roles", "Roles", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/roles",
+        &admin.user.locale.text("staff-roles"),
+        &body,
+    )
+    .into_response())
 }
 
 /// A short readout for the list table: "Administrator" or a bit count.
-fn permission_summary(item: &Role) -> String {
+fn permission_summary(item: &Role, locale: crate::web::i18n::Locale) -> String {
     if item.permissions & permission::ADMINISTRATOR != 0 {
-        return "Administrator".to_owned();
+        return locale.text("staff-administrator");
     }
     let granted = PERMISSIONS
         .iter()
         .filter(|(bit, ..)| item.permissions & bit == *bit)
         .count();
-    format!("{granted} granted")
+    locale.text_with(
+        "staff-granted-permissions",
+        &[("count", i64::try_from(granted).unwrap_or(i64::MAX))]
+            .into_iter()
+            .collect(),
+    )
 }
 
 /// `GET /admin/roles/new` — the create form.
 pub async fn new(admin: WebAdmin) -> Result<Response, Response> {
     admin.require(permission::MANAGE_ROLES)?;
     let body = role_form(&admin, None, None);
-    Ok(admin_shell(&admin, "/admin/roles", "Create role", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/roles",
+        &admin.user.locale.text("staff-create-role"),
+        &body,
+    )
+    .into_response())
 }
 
 /// `GET /admin/roles/{id}` — the edit form (read-only summary when the actor
@@ -240,25 +285,27 @@ pub async fn show(
     } else {
         html! {
             p {
-                "This role is positioned at or above your own, so you cannot "
-                "change it."
+                (admin.user.locale.text("staff-this-role-is-positioned-at-or-above-your-own-so"))
             }
-            (role_summary(&target))
+            (role_summary(admin.user.locale, &target))
         }
     };
     Ok(admin_shell(
         &admin,
         "/admin/roles",
-        &format!("Role: {}", target.name),
+        &admin.user.locale.plain_with(
+            "staff-role-title",
+            &[("name", target.name.as_str())].into_iter().collect(),
+        ),
         &body,
     )
     .into_response())
 }
 
-fn role_summary(target: &Role) -> Markup {
+fn role_summary(locale: crate::web::i18n::Locale, target: &Role) -> Markup {
     html! {
         ul {
-            li { "Position: " (target.position) }
+            li { (locale.text("staff-position")) " " (target.position) }
             @for (bit, _, label) in PERMISSIONS {
                 @if target.permissions & bit == *bit { li { (label) } }
             }
@@ -277,50 +324,50 @@ fn role_form(admin: &WebAdmin, target: Option<&Role>, limit: Option<i64>) -> Mar
         form.admin-form method="post" action=(action) {
             input type="hidden" name="csrf" value=(csrf);
             label {
-                "Name"
+                (admin.user.locale.text("staff-name"))
                 input type="text" name="name" value=(target.map_or("", |t| t.name.as_str())) required;
             }
             label {
-                "Badge color"
+                (admin.user.locale.text("staff-badge-color"))
                 input type="text" name="color" value=(target.map_or("", |t| t.color.as_str())) placeholder="#ff5050";
             }
             label {
-                "Position"
+                (admin.user.locale.text("staff-role-position"))
                 input type="number" name="position" value=(target.map_or(0, |t| t.position))
                     max=(admin.role.position);
             }
             label {
-                "Upload limit per user (MiB)"
-                input type="number" min="0" name="upload_limit_mib" placeholder="Unlimited"
+                (admin.user.locale.text("staff-upload-limit-per-user-mib"))
+                input type="number" min="0" name="upload_limit_mib" placeholder=(admin.user.locale.text("staff-unlimited"))
                     value=(limit.map(|bytes|(bytes/1_048_576).to_string()).unwrap_or_default());
             }
             label.admin-check {
                 input type="checkbox" name="highlighted" value="1"
                     checked[target.is_some_and(|t| t.highlighted)];
-                span { "Show role badge on profile" }
+                span { (admin.user.locale.text("staff-show-role-badge-on-profile")) }
             }
             fieldset.admin-form__group {
-                legend { "Permissions" }
+                legend { (admin.user.locale.text("staff-permissions")) }
                 div.admin-form__checks {
                     @for (bit, field, label) in PERMISSIONS {
                         @let checked = target.is_some_and(|t| t.permissions & bit == *bit);
                         @let allowed = grantable & bit == *bit;
                         label.admin-check {
                             input type="checkbox" name=(field) value="1" checked[checked] disabled[!allowed];
-                            span { (label) }
+                            span { (admin.user.locale.text(label)) }
                         }
                     }
                 }
             }
-            button type="submit" { (if target.is_some() { "Save" } else { "Create role" }) }
+            button type="submit" { (if target.is_some() { admin.user.locale.text("ui-personal-emojis-save") } else { admin.user.locale.text("staff-create-role") }) }
         }
         @if let Some(t) = target {
             @if t.id == role::DEFAULT_ROLE_ID {
-                p.admin__lead { "This is the default role for new users; it cannot be deleted." }
+                p.admin__lead { (admin.user.locale.text("staff-this-is-the-default-role-for-new-users-it-cannot")) }
             } @else {
                 form method="post" action=(format!("/web/admin/roles/{}/delete", t.id)) {
                     input type="hidden" name="csrf" value=(csrf);
-                    button.admin-danger type="submit" { "Delete role" }
+                    button.admin-danger type="submit" { (admin.user.locale.text("staff-delete-role")) }
                 }
             }
         }
@@ -559,10 +606,15 @@ async fn log_role(
 }
 
 fn not_found(admin: &WebAdmin) -> Response {
-    let body = html! { p { "That role no longer exists." } };
+    let body = html! { p { (admin.user.locale.text("staff-that-role-no-longer-exists")) } };
     (
         StatusCode::NOT_FOUND,
-        admin_shell(admin, "/admin/roles", "Not found", &body),
+        admin_shell(
+            admin,
+            "/admin/roles",
+            &admin.user.locale.text("staff-not-found"),
+            &body,
+        ),
     )
         .into_response()
 }

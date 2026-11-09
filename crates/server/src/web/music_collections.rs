@@ -419,7 +419,9 @@ fn feed_response(
 fn form(user: &WebUser, body: &Bytes) -> Result<Vec<(String, String)>, ApiError> {
     let input = settings::form_pairs(body).map_err(ApiError::Unprocessable)?;
     if settings::field(&input, "csrf") != Some(user.csrf.as_str()) {
-        return Err(ApiError::Forbidden("Invalid form token".into()));
+        return Err(ApiError::Forbidden(
+            crate::web::i18n::Locale::current().plain("web-error-invalid-form-token"),
+        ));
     }
     Ok(input)
 }
@@ -436,7 +438,11 @@ fn revision(input: &[(String, String)]) -> Result<i64, ApiError> {
     settings::field(input, "revision")
         .and_then(|v| v.parse::<i64>().ok())
         .filter(|v| *v > 0)
-        .ok_or_else(|| ApiError::Unprocessable("Invalid collection revision".into()))
+        .ok_or_else(|| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-collection-revision"),
+            )
+        })
 }
 pub async fn create(
     State(state): State<AppState>,
@@ -481,7 +487,8 @@ pub async fn contents_sharing(
         None => false,
         _ => {
             return Err(ApiError::Unprocessable(
-                "Invalid contents sharing choice".into(),
+                crate::web::i18n::Locale::current()
+                    .plain("web-error-invalid-contents-sharing-choice"),
             ));
         }
     };
@@ -549,7 +556,11 @@ pub async fn entry(
     let revision = revision(&input)?;
     let entry = settings::field(&input, "entry")
         .and_then(|v| v.parse::<i64>().ok())
-        .ok_or_else(|| ApiError::Unprocessable("Invalid music entry".into()))?;
+        .ok_or_else(|| {
+            ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-invalid-music-entry"),
+            )
+        })?;
     match settings::field(&input, "operation") {
         Some("remove") => {
             music_collections::remove(&state, user.current.account.id, id, revision, entry).await?;
@@ -573,8 +584,12 @@ pub async fn entry(
             } else {
                 position.checked_add(1).filter(|p| *p < ids.len())
             };
-            let target = target
-                .ok_or_else(|| ApiError::Unprocessable("Entry is already at the end".into()))?;
+            let target = target.ok_or_else(|| {
+                ApiError::Unprocessable(
+                    crate::web::i18n::Locale::current()
+                        .plain("web-error-entry-is-already-at-the-end"),
+                )
+            })?;
             ids.swap(position, target);
             music_collections::reorder(
                 &state,
@@ -587,7 +602,11 @@ pub async fn entry(
             )
             .await?;
         }
-        _ => return Err(ApiError::Unprocessable("Choose move or remove".into())),
+        _ => {
+            return Err(ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-choose-move-or-remove"),
+            ));
+        }
     }
     Ok(settings::redirect_to(&format!("/music/collections/{id}")))
 }
@@ -608,7 +627,11 @@ pub async fn grant(
     let enabled = match settings::field(&input, "operation") {
         Some("grant") => true,
         Some("revoke") => false,
-        _ => return Err(ApiError::Unprocessable("Choose grant or revoke".into())),
+        _ => {
+            return Err(ApiError::Unprocessable(
+                crate::web::i18n::Locale::current().plain("web-error-choose-grant-or-revoke"),
+            ));
+        }
     };
     music_collections::grant(
         &state,

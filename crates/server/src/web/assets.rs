@@ -17,6 +17,38 @@ const APP_CSS: &str = concat!(
     include_str!("assets/palette.css"),
     include_str!("assets/app.css")
 );
+const BROWSER_RUNTIME: &str = include_str!("assets/fluent-runtime.min.js");
+const BROWSER_EN: &str = include_str!("locales/en-US/browser.ftl");
+const BROWSER_RU: &str = include_str!("locales/ru/browser.ftl");
+
+fn browser_script(tag: &str, catalog: &str) -> String {
+    format!(
+        "{BROWSER_RUNTIME}\nwindow.installPlamenuMessages({tag:?}, {});",
+        serde_json::to_string(catalog).expect("serialize embedded Fluent source")
+    )
+}
+
+pub async fn browser_messages(
+    axum::extract::Path(tag): axum::extract::Path<String>,
+) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    static EN: LazyLock<String> = LazyLock::new(|| browser_script("en-US", BROWSER_EN));
+    static RU: LazyLock<String> = LazyLock::new(|| browser_script("ru", BROWSER_RU));
+    let script = match tag.as_str() {
+        "en-US" => EN.as_str(),
+        "ru" => RU.as_str(),
+        _ => return axum::http::StatusCode::NOT_FOUND.into_response(),
+    };
+    (
+        [
+            (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, CACHE),
+        ],
+        script,
+    )
+        .into_response()
+}
+
 const APP_JS: &str = include_str!("assets/app.js");
 /// ALTCHA widget v3.2.3, pinned and vendored from the official npm package.
 /// Kept separate because only the sign-up page needs its Web Component and
@@ -28,6 +60,8 @@ pub(crate) const ALTCHA_VERSION: &str = "3.2.3";
 /// fetches this versioned asset only when it opens; the no-JS picker reads the
 /// same bytes server-side.
 pub(crate) const EMOJI_CATALOG: &str = include_str!("assets/emoji-17.0.json");
+pub(crate) const EMOJI_CATALOG_RU: &str = include_str!("assets/emoji-17.0-ru.json");
+pub(crate) const EMOJI_CATALOG_RU_PATH: &str = "/assets/emoji-17.0-ru.json";
 pub(crate) const EMOJI_CATALOG_PATH: &str = "/assets/emoji-17.0.json";
 const WEBXDC_HOST_JS: &str = include_str!("assets/webxdc-host.js");
 /// The install/offline and Web Push service worker. Served at `/sw.js` —
@@ -39,7 +73,7 @@ const SW_JS: &str = include_str!("assets/sw.js");
 const WEB_MANIFEST: &str = r##"{
   "name": "Plamenu",
   "short_name": "Plamenu",
-  "description": "A fast, focused client for the connected social web.",
+  "description": "pwa-description",
   "id": "/",
   "start_url": "/",
   "scope": "/",
@@ -75,21 +109,21 @@ const WEB_MANIFEST: &str = r##"{
   ],
   "shortcuts": [
     {
-      "name": "New post",
-      "short_name": "Post",
-      "description": "Write a new post",
+      "name": "pwa-new-post",
+      "short_name": "pwa-post",
+      "description": "pwa-compose",
       "url": "/compose"
     },
     {
-      "name": "Notifications",
-      "short_name": "Notifications",
-      "description": "Open your notifications",
+      "name": "nav-notifications",
+      "short_name": "nav-notifications",
+      "description": "pwa-open-notifications",
       "url": "/notifications"
     },
     {
-      "name": "Search",
-      "short_name": "Search",
-      "description": "Search Plamenu",
+      "name": "nav-search",
+      "short_name": "nav-search",
+      "description": "pwa-open-search",
       "url": "/search"
     }
   ]
@@ -146,6 +180,9 @@ pub static ASSET_VERSION: LazyLock<String> = LazyLock::new(|| {
     let mut hasher = DefaultHasher::new();
     APP_CSS.hash(&mut hasher);
     APP_JS.hash(&mut hasher);
+    BROWSER_RUNTIME.hash(&mut hasher);
+    BROWSER_EN.hash(&mut hasher);
+    BROWSER_RU.hash(&mut hasher);
     ALTCHA_JS.hash(&mut hasher);
     EMOJI_CATALOG.hash(&mut hasher);
     SW_JS.hash(&mut hasher);
@@ -204,6 +241,16 @@ pub async fn emoji_catalog() -> impl IntoResponse {
     )
 }
 
+pub async fn emoji_catalog_ru() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "application/json; charset=utf-8"),
+            (header::CACHE_CONTROL, CACHE),
+        ],
+        EMOJI_CATALOG_RU,
+    )
+}
+
 pub async fn webxdc_host_js() -> impl IntoResponse {
     (
         [
@@ -237,16 +284,36 @@ pub async fn sw_js() -> impl IntoResponse {
 /// `GET /manifest.webmanifest` — stable installation metadata. Revalidation is
 /// intentional: installed browsers use this URL to discover icon/name/theme
 /// updates without waiting behind the immutable static-asset cache.
-pub async fn manifest() -> impl IntoResponse {
+pub async fn manifest(
+    session: super::session::MaybeWebUser,
+    requested: super::i18n::Locale,
+) -> impl IntoResponse {
+    let locale = session.0.as_ref().map_or(requested, |user| user.locale);
+    let mut manifest: serde_json::Value =
+        serde_json::from_str(WEB_MANIFEST).expect("embedded manifest");
+    manifest["lang"] = locale.tag().into();
+    manifest["description"] = locale.plain("pwa-description").into();
+    for shortcut in manifest["shortcuts"]
+        .as_array_mut()
+        .expect("manifest shortcuts")
+    {
+        for field in ["name", "short_name", "description"] {
+            shortcut[field] = locale
+                .plain(shortcut[field].as_str().expect("shortcut message ID"))
+                .into();
+        }
+    }
+
     (
         [
             (
                 header::CONTENT_TYPE,
                 "application/manifest+json; charset=utf-8",
             ),
-            (header::CACHE_CONTROL, "no-cache"),
+            (header::CACHE_CONTROL, "private, no-cache"),
+            (header::VARY, "Cookie, Accept-Language"),
         ],
-        WEB_MANIFEST,
+        manifest.to_string(),
     )
 }
 
@@ -302,17 +369,22 @@ pub async fn instance_thumbnail() -> impl IntoResponse {
 /// Network-failure destination for service-worker navigations. It is a real,
 /// same-origin HTML page (rather than a synthetic response), so the normal CSP
 /// and the same responsive/themed CSS apply when it is shown from `CacheStorage`.
-pub async fn offline() -> Markup {
-    super::layout::focused_shell(
-        "Offline",
+pub async fn offline(
+    session: super::session::MaybeWebUser,
+    requested: super::i18n::Locale,
+) -> Markup {
+    let locale = session.0.as_ref().map_or(requested, |user| user.locale);
+    super::layout::focused_shell_localized(
+        &locale.text("ui-assets-you-re-offline"),
         &html! {
             section.auth-card.offline-card {
                 img.offline-card__icon src="/pwa/icon-192.png" alt="" width="96" height="96";
-                h1 { "You're offline" }
-                p.muted { "Plamenu couldn't reach this server. Check your connection and try again." }
-                a.offline-card__retry href="/" { "Try again" }
+                h1 { (locale.text("ui-assets-you-re-offline")) }
+                p.muted { (locale.text("ui-assets-plamenu-couldn-t-reach-this-server-check-your-connection-and")) }
+                a.offline-card__retry href="/" { (locale.text("ui-assets-try-again")) }
             }
         },
+        locale,
     )
 }
 

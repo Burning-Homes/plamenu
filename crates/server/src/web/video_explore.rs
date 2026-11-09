@@ -129,7 +129,9 @@ pub async fn page(
         .collect::<String>();
     let channel_id = query.channel.filter(|id| *id > 0);
     if query.channel.is_some() && channel_id.is_none() {
-        return Err(ApiError::BadRequest("Choose a valid channel".into()));
+        return Err(ApiError::BadRequest(
+            crate::web::i18n::Locale::current().plain("web-error-choose-a-valid-channel"),
+        ));
     }
     let followed = channel_id.is_none() && query.following.as_deref() == Some("1");
     let anon_allowed = if q.is_empty() {

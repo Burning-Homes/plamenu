@@ -34,63 +34,69 @@ pub async fn index(
     let rules = rule::list_ordered(&state.pool).await.map_err(api_err)?;
     let csrf = admin.user.csrf.as_str();
     let body = html! {
-        (super::flash_banner(query.flash.as_deref(), "That rule could not be saved."))
+        (super::flash_banner(admin.user.locale, query.flash.as_deref(), &admin.user.locale.text("staff-that-rule-could-not-be-saved")))
         section.admin-form {
-            h3 { "Add rule" }
+            h3 { (admin.user.locale.text("staff-add-rule")) }
             form method="post" action="/web/admin/rules" {
                 input type="hidden" name="csrf" value=(csrf);
                 label {
-                    "Text"
+                    (admin.user.locale.text("staff-text"))
                     textarea name="text" rows="2" maxlength=(RULE_TEXT_LIMIT) required {}
                 }
                 label {
-                    "Hint"
+                    (admin.user.locale.text("staff-hint"))
                     textarea name="hint" rows="2" {}
                 }
-                button type="submit" { "Add rule" }
+                button type="submit" { (admin.user.locale.text("staff-add-rule")) }
             }
         }
         section.admin-list {
-            h3 { "Current rules" }
+            h3 { (admin.user.locale.text("staff-current-rules")) }
             @if rules.is_empty() {
-                p.empty { "No rules have been published." }
+                p.empty { (admin.user.locale.text("staff-no-rules-have-been-published")) }
             }
             @for item in &rules {
-                (rule_row(item, csrf))
+                (rule_row(admin.user.locale, item, csrf))
             }
         }
     };
-    Ok(admin_shell(&admin, "/admin/rules", "Rules", &body).into_response())
+    Ok(admin_shell(
+        &admin,
+        "/admin/rules",
+        &admin.user.locale.text("staff-rules"),
+        &body,
+    )
+    .into_response())
 }
 
-fn rule_row(item: &Rule, csrf: &str) -> Markup {
+fn rule_row(locale: crate::web::i18n::Locale, item: &Rule, csrf: &str) -> Markup {
     html! {
         article.admin-record {
             form.admin-form method="post" action=(format!("/web/admin/rules/{}/update", item.id)) {
                 input type="hidden" name="csrf" value=(csrf);
                 div.admin-record__head {
-                    strong { "Rule #" (item.id) }
-                    span.admin-table__sub { "Priority " (item.priority) }
+                    strong { (locale.text("staff-rule")) (item.id) }
+                    span.admin-table__sub { (locale.text("staff-priority")) " " (item.priority) }
                 }
                 label {
-                    "Text"
+                    (locale.text("staff-text"))
                     textarea name="text" rows="2" maxlength=(RULE_TEXT_LIMIT) required { (item.text) }
                 }
                 label {
-                    "Hint"
+                    (locale.text("staff-hint"))
                     textarea name="hint" rows="2" { (item.hint) }
                 }
                 label {
-                    "Priority"
+                    (locale.text("staff-priority"))
                     input type="number" name="priority" value=(item.priority);
                 }
                 div.admin-actions {
-                    button type="submit" { "Save" }
+                    button type="submit" { (locale.text("staff-save")) }
                 }
             }
             form method="post" action=(format!("/web/admin/rules/{}/delete", item.id)) {
                 input type="hidden" name="csrf" value=(csrf);
-                button.admin-danger type="submit" { "Delete" }
+                button.admin-danger type="submit" { (locale.text("staff-delete")) }
             }
         }
     }
