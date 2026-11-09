@@ -731,6 +731,11 @@ pub fn router() -> Router<AppState> {
             "/web/settings/webauthn/{id}/delete",
             post(webauthn::delete_credential),
         )
+        .route(
+            "/login/security-key/options",
+            post(webauthn::passwordless_options),
+        )
+        .route("/login/security-key", post(webauthn::passwordless_finish))
         .route("/login/webauthn/options", post(webauthn::login_options))
         .route("/login/webauthn", post(webauthn::login_finish))
         .route("/settings/applications", get(applications::index))

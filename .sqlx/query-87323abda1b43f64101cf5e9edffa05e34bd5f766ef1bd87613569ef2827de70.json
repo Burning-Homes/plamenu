@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        INSERT INTO webauthn_credentials\n            (id, user_id, external_id, nickname, credential, sign_count)\n        VALUES ($1, $2, $3, $4, $5, $6)\n        RETURNING id, user_id, external_id, nickname, credential, sign_count, created_at\n        ",
+  "query": "\n        SELECT id, user_id, external_id, nickname, credential, sign_count, passwordless, created_at\n        FROM webauthn_credentials\n        WHERE user_id = $1\n        ORDER BY created_at, id\n        ",
   "describe": {
     "columns": [
       {
@@ -71,6 +71,17 @@
       },
       {
         "ordinal": 6,
+        "name": "passwordless",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "webauthn_credentials",
+            "name": "passwordless"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -83,11 +94,6 @@
     ],
     "parameters": {
       "Left": [
-        "Int8",
-        "Int8",
-        "Text",
-        "Text",
-        "Jsonb",
         "Int8"
       ]
     },
@@ -98,8 +104,9 @@
       false,
       false,
       false,
+      false,
       false
     ]
   },
-  "hash": "b32b6cdacfb0461380b2c31df05585fafbedb8d41b46942304c702a2d67adf99"
+  "hash": "87323abda1b43f64101cf5e9edffa05e34bd5f766ef1bd87613569ef2827de70"
 }

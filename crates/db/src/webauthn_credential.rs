@@ -21,6 +21,7 @@ pub struct WebauthnCredential {
     pub nickname: String,
     pub credential: Value,
     pub sign_count: i64,
+    pub passwordless: bool,
     pub created_at: OffsetDateTime,
 }
 
@@ -53,7 +54,7 @@ pub async fn list_by_user(pool: &PgPool, user_id: i64) -> Result<Vec<WebauthnCre
     let rows = sqlx::query_as!(
         WebauthnCredential,
         r#"
-        SELECT id, user_id, external_id, nickname, credential, sign_count, created_at
+        SELECT id, user_id, external_id, nickname, credential, sign_count, passwordless, created_at
         FROM webauthn_credentials
         WHERE user_id = $1
         ORDER BY created_at, id
@@ -106,13 +107,35 @@ pub async fn create(
     credential: &Value,
     sign_count: i64,
 ) -> Result<WebauthnCredential, DbError> {
+    create_for_login(
+        pool,
+        user_id,
+        external_id,
+        nickname,
+        credential,
+        sign_count,
+        false,
+    )
+    .await
+}
+
+/// Stores the enrollment mode along with the credential, never upgrading legacy rows.
+pub async fn create_for_login(
+    pool: &PgPool,
+    user_id: i64,
+    external_id: &str,
+    nickname: &str,
+    credential: &Value,
+    sign_count: i64,
+    passwordless: bool,
+) -> Result<WebauthnCredential, DbError> {
     let credential = sqlx::query_as!(
         WebauthnCredential,
         r#"
         INSERT INTO webauthn_credentials
-            (id, user_id, external_id, nickname, credential, sign_count)
-        VALUES ($1, $2, $3, $4, $5, $6)
-        RETURNING id, user_id, external_id, nickname, credential, sign_count, created_at
+            (id, user_id, external_id, nickname, credential, sign_count, passwordless)
+        VALUES ($1, $2, $3, $4, $5, $6, $7)
+        RETURNING id, user_id, external_id, nickname, credential, sign_count, passwordless, created_at
         "#,
         id::next(),
         user_id,
@@ -120,6 +143,7 @@ pub async fn create(
         nickname,
         credential,
         sign_count,
+        passwordless,
     )
     .fetch_one(pool)
     .await
@@ -132,6 +156,77 @@ pub async fn create(
         _ => DbError::Sqlx(err),
     })?;
     Ok(credential)
+}
+
+/// Resolve both identifiers supplied by the authenticator against the *same* enrolled key.
+pub async fn find_passwordless(
+    pool: &PgPool,
+    handle: &str,
+    external_id: &str,
+) -> Result<Option<WebauthnCredential>, DbError> {
+    Ok(sqlx::query_as!(WebauthnCredential,
+        "SELECT c.id, c.user_id, c.external_id, c.nickname, c.credential, c.sign_count, c.passwordless, c.created_at
+         FROM webauthn_credentials c JOIN users u ON u.id = c.user_id
+         WHERE c.external_id = $1 AND u.webauthn_id = $2 AND c.passwordless AND u.otp_required_for_login",
+        external_id, handle,
+    ).fetch_optional(pool).await?)
+}
+
+/// Only accept an assertion if the exact credential we verified is still registered
+/// and no concurrent assertion advanced its counter in the meantime.
+pub async fn commit_passwordless_use(
+    pool: &PgPool,
+    row: &WebauthnCredential,
+    updated: &Value,
+    count: i64,
+) -> Result<bool, DbError> {
+    let result = sqlx::query!(
+        "UPDATE webauthn_credentials SET credential = $2, sign_count = $3
+         WHERE id = $1 AND passwordless AND credential = $4",
+        row.id,
+        updated,
+        count,
+        row.credential,
+    )
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected() == 1)
+}
+
+pub async fn start_passwordless_challenge(
+    pool: &PgPool,
+    token_hash: &str,
+    ceremony: &Value,
+) -> Result<(), DbError> {
+    let mut tx = pool.begin().await?;
+    sqlx::query!("DELETE FROM passwordless_challenges WHERE expires_at <= now()")
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query!(
+        "INSERT INTO passwordless_challenges (token_hash, ceremony, expires_at)
+        VALUES ($1, $2, now() + $3::int * interval '1 second')",
+        token_hash,
+        ceremony,
+        crate::two_factor::CHALLENGE_TTL_SECONDS,
+    )
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(())
+}
+
+/// Remove and return a live challenge in one statement, even if verification later fails.
+pub async fn take_passwordless_challenge(
+    pool: &PgPool,
+    token_hash: &str,
+) -> Result<Option<Value>, DbError> {
+    Ok(sqlx::query_scalar!(
+        "DELETE FROM passwordless_challenges
+        WHERE token_hash = $1 AND expires_at > now() RETURNING ceremony",
+        token_hash
+    )
+    .fetch_optional(pool)
+    .await?)
 }
 
 /// Rewrites a credential after a successful authentication (webauthn-rs bumps

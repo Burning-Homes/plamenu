@@ -38,17 +38,8 @@ test('Existing security-key sign-in recovers focus after refusal and still authe
   const register=page.locator('[data-webauthn-register-form]');
   const add=register.getByRole('button',{name:'Add security key',exact:true});
   await register.locator('[data-webauthn-nickname]').fill('Existing fixture key');
-  // Fixture enrollment only: Chromium rejects the library's preferred-UV /
-  // required-credProtect combination. Tighten this one fixture request so we
-  // can exercise existing-key sign-in. No production policy is changed, and
-  // this is explicitly NOT qualification of production key registration.
-  await page.route('**/web/settings/webauthn/options',async route=>{
-    const response=await route.fetch();
-    expect(response.status()).toBe(200);
-    const body=await response.json();
-    body.options.publicKey.authenticatorSelection.userVerification='required';
-    await route.fulfill({response,json:body});
-  },{times:1});
+  await register.locator('[data-webauthn-passwordless]').check();
+  await register.locator('[data-webauthn-password]').fill(process.env.A11Y_PASSWORD);
   await Promise.all([page.waitForNavigation(),add.press('Enter')]);
   await expect(page.locator('.two-factor__key-name')).toHaveText('Existing fixture key');
   const nativeContext=await context.browser().newContext({...info.project.use,baseURL:process.env.A11Y_BASE_URL,javaScriptEnabled:false});
@@ -67,6 +58,57 @@ test('Existing security-key sign-in recovers focus after refusal and still authe
     await nativeChallenge.locator('button[type=submit]').press('Enter');
     await expect(native).toHaveURL(url=>url.pathname==='/');
   } finally {await nativeContext.close();}
+
+  // No identifier, password, or account cookie is needed for this ceremony.
+  await logout(page);
+  await expect(page.locator('[name=identifier]')).toHaveValue('');
+  await expect(page.locator('[name=password]')).toHaveValue('');
+  const keyOnly = page.getByRole('button',{name:'Sign in with a security key',exact:true});
+  async function expectKeyRefusal() {
+    const rejected = page.waitForResponse(res=>new URL(res.url()).pathname==='/login/security-key');
+    await keyOnly.press('Enter');
+    const response = await rejected;
+    expect(response.status()).toBe(401);
+    expect(await response.headerValue('set-cookie')).toBeNull();
+    await expect(keyOnly).toBeEnabled();
+    await expect(page).toHaveURL(url=>url.pathname==='/login');
+  }
+  // A valid signature with only user presence must not replace the password.
+  await cdp.send('WebAuthn.setResponseOverrideBits',{authenticatorId,isBadUV:true});
+  await expectKeyRefusal();
+  await cdp.send('WebAuthn.setResponseOverrideBits',{authenticatorId,isBadUV:false});
+  // The user handle is supplied by the client, not signed by the key.
+  await page.route('**/login/security-key',route=>{
+    const body=route.request().postDataJSON();
+    body.credential.response.userHandle='AAAAAAAAAAAAAAAAAAAAAA';
+    return route.continue({postData:JSON.stringify(body)});
+  },{times:1});
+  await expectKeyRefusal();
+  const finish = page.waitForRequest(req=>new URL(req.url()).pathname==='/login/security-key');
+  await keyOnly.press('Enter');
+  await expect(page).toHaveURL(url=>url.pathname==='/');
+  await page.goto('/settings/security');
+  await expect(page.locator('.two-factor__key-name')).toHaveText('Existing fixture key');
+  const replay = await context.request.post('/login/security-key',{data:(await finish).postDataJSON()});
+  expect(replay.status()).toBe(401);
+  expect(replay.headers()['set-cookie']).toBeUndefined();
+
+  // A third-party sign-in must return to consent for the original request.
+  const callback='urn:ietf:wg:oauth:2.0:oob';
+  const appResponse=await context.request.post('/api/v1/apps',{form:{
+    client_name:'Security key fixture',redirect_uris:callback,scopes:'read',
+  }});
+  expect(appResponse.ok()).toBe(true);
+  const app=await appResponse.json();
+  const authorize='/oauth/authorize?'+new URLSearchParams({
+    response_type:'code',client_id:app.client_id,redirect_uri:callback,scope:'read',state:'key-login',
+  });
+  await logout(page);
+  await page.goto(authorize);
+  await page.getByRole('button',{name:'Sign in with a security key',exact:true}).press('Enter');
+  await expect(page.locator('.consent-actions form').filter({has:page.locator('[value="allow"]')}).getByRole('button')).toBeVisible();
+  expect(new URL(page.url()).searchParams.get('state')).toBe('key-login');
+  await page.goto('/settings/security');
 
   await logout(page);
   await credentials();

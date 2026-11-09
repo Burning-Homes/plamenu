@@ -632,6 +632,8 @@ fn classify(method: &Method, path: &str, query: Option<&str>) -> RequestClass {
                     // The WebAuthn ceremony POSTs are anonymous credential
                     // checks like `/login/challenge`: options mints a stored
                     // challenge per call, finish verifies an assertion.
+                    | "/login/security-key/options"
+                    | "/login/security-key"
                     | "/login/webauthn/options"
                     | "/login/webauthn"
                     | "/oauth/authorize/webauthn/options"
@@ -1344,6 +1346,8 @@ mod tests {
         assert!(classify(&post, "/oauth/authorize", None).login_post);
         // The WebAuthn ceremonies and confirmation resend share the
         // credential admission ceiling.
+        assert!(classify(&post, "/login/security-key/options", None).login_post);
+        assert!(classify(&post, "/login/security-key", None).login_post);
         assert!(classify(&post, "/login/webauthn/options", None).login_post);
         assert!(classify(&post, "/login/webauthn", None).login_post);
         assert!(classify(&post, "/oauth/authorize/webauthn/options", None).login_post);

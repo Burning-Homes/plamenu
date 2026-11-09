@@ -3718,12 +3718,18 @@
     button.disabled = true;
     setStatus(status, webauthnText(form, "webauthnPrompt"));
     try {
+      const passwordless = form.querySelector("[data-webauthn-passwordless]").checked;
+      const password = form.querySelector("[data-webauthn-password]");
       const optRes = await fetch("/web/settings/webauthn/options", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ csrf, nickname }),
+        body: JSON.stringify({
+          csrf, nickname, passwordless,
+          current_password: passwordless ? password.value : undefined,
+        }),
       });
       if (!optRes.ok) throw new Error(await errorText(optRes));
+      password.value = "";
       const { challenge_token, options } = await optRes.json();
       const credential = await navigator.credentials.create({
         publicKey: prepareCreation(options.publicKey),
@@ -3765,25 +3771,14 @@
         body: JSON.stringify({ challenge_token: token }),
       });
       if (!optRes.ok) throw new Error(await errorText(optRes));
-      const { options } = await optRes.json();
+      const { options, challenge_token } = await optRes.json();
       const assertion = await navigator.credentials.get({
         publicKey: prepareRequest(options.publicKey),
       });
-      // Carry along any hidden fields from the adjacent form — the OAuth flow
-      // needs its authorization-request params to mint the grant; web sign-in
-      // adds nothing beyond challenge_token (already present).
       const body = {
-        challenge_token: token,
+        challenge_token: challenge_token ?? token,
         credential: encodeAssertion(assertion),
       };
-      const form = container
-        .closest(".auth-card")
-        ?.querySelector("form.auth-form");
-      if (form) {
-        form.querySelectorAll("input[type=hidden]").forEach((input) => {
-          if (input.name && !(input.name in body)) body[input.name] = input.value;
-        });
-      }
       const finishRes = await fetch(finishUrl, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -3803,7 +3798,13 @@
         button.disabled = false;
         return;
       }
-      window.location.assign(data.redirect || "/");
+      // Key-only sign-in establishes a session. Revisit the original OAuth
+      // request with that session so the user can explicitly allow or deny it.
+      if (!token && window.location.pathname === "/oauth/authorize") {
+        window.location.reload();
+      } else {
+        window.location.assign(data.redirect || "/");
+      }
     } catch (err) {
       button.disabled = false;
       setStatus(status, friendlyError(container, err));
@@ -3820,6 +3821,18 @@
         if (supported) el.hidden = false;
       });
     if (!supported) return;
+    root.querySelectorAll("[data-webauthn-passwordless]").forEach((toggle) => {
+      const field = toggle.closest("[data-webauthn-register-form]").querySelector("[data-webauthn-password-field]");
+      const showPassword = () => {
+        field.hidden = !toggle.checked;
+        if (field.hidden) field.querySelector("input").value = "";
+      };
+      if (!toggle.dataset.bound) {
+        toggle.dataset.bound = "1";
+        toggle.addEventListener("change", showPassword);
+      }
+      showPassword();
+    });
     root.querySelectorAll("[data-webauthn-register]").forEach((btn) => {
       if (btn.dataset.bound) return;
       btn.dataset.bound = "1";

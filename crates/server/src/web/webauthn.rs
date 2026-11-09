@@ -1,6 +1,6 @@
-//! `WebAuthn` security keys as a second factor.
+//! `WebAuthn` security keys for passwordless sign-in and as a second factor.
 //!
-//! Two ceremonies, both driven by the JS shim in the web assets (there is no
+//! Browser ceremonies, both driven by the JS shim in the web assets (there is no
 //! no-JS path for `WebAuthn` itself — the TOTP form is always the fallback):
 //!
 //! * **Registration** (settings, requires TOTP already on): the browser asks
@@ -10,7 +10,11 @@
 //!   `/login/webauthn/options`, runs `navigator.credentials.get`, and posts the assertion to
 //!   `/login/webauthn`, which sets the session cookie.
 //!
-//! In-flight ceremony state lives in a `two_factor_challenges` row — the same
+//! * **Passwordless login** starts with an anonymous single-use challenge. The returned user
+//!   handle and credential ID select a passwordless enrollment; its signature and UV flag
+//!   authenticate the account.
+//!
+//! Account-bound ceremony state lives in a `two_factor_challenges` row — the same
 //! table the TOTP challenge uses — because the login flow is sessionless and
 //! there is nowhere else to keep it. Registration rows use
 //! `context = "webauthn_reg"`; login auth state is written onto the live
@@ -28,10 +32,12 @@ use plamenu_db::webauthn_credential::{self, WebauthnCredential};
 use plamenu_db::{DbError, two_factor};
 use serde::{Deserialize, Serialize};
 use webauthn_rs::prelude::{
-    CreationChallengeResponse, CredentialID, PublicKeyCredential, RegisterPublicKeyCredential,
-    RequestChallengeResponse, SecurityKey, SecurityKeyAuthentication, SecurityKeyRegistration,
-    Uuid,
+    AuthenticatorAttachment, CreationChallengeResponse, CredentialID, PublicKeyCredential,
+    RegisterPublicKeyCredential, RequestChallengeResponse, SecurityKey, SecurityKeyAuthentication,
+    SecurityKeyRegistration, Uuid,
 };
+
+use webauthn_rs_proto::{ResidentKeyRequirement, UserVerificationPolicy};
 
 use super::i18n::Locale;
 use super::session::{WebUser, complete_login_json, csrf_rejection, ensure_web_app};
@@ -110,6 +116,8 @@ async fn load_keys(
 #[derive(Serialize, Deserialize)]
 struct RegistrationState {
     reg: SecurityKeyRegistration,
+    #[serde(default)]
+    passwordless: bool,
     nickname: String,
 }
 
@@ -135,6 +143,9 @@ pub(crate) fn keys_section(user: &WebUser, creds: &[WebauthnCredential]) -> Mark
                     @for cred in creds {
                         li.two-factor__key {
                             span.two-factor__key-name { (cred.nickname) }
+                            @if cred.passwordless {
+                                span.settings-field__hint { (locale.text("security-keys-passwordless-enabled")) }
+                            }
                             form.settings-form--inline method="post"
                                 action=(format!("/web/settings/webauthn/{}/delete", cred.id)) {
                                 input type="hidden" name="csrf" value=(user.csrf);
@@ -156,6 +167,16 @@ pub(crate) fn keys_section(user: &WebUser, creds: &[WebauthnCredential]) -> Mark
                     input type="text" data-webauthn-nickname
                         maxlength=(MAX_NICKNAME_LEN)
                         placeholder=(locale.text("security-keys-name-placeholder"));
+                }
+                label.settings-field {
+                    span {
+                        input type="checkbox" data-webauthn-passwordless;
+                        " " (locale.text("security-keys-passwordless"))
+                    }
+                }
+                label.settings-field hidden data-webauthn-password-field {
+                    span.settings-field__label { (locale.text("security-current-password")) }
+                    input type="password" autocomplete="current-password" data-webauthn-password;
                 }
                 button.auth-webauthn__button type="button"
                     data-webauthn-register data-webauthn-csrf=(user.csrf) {
@@ -180,6 +201,15 @@ fn oob_code_template(locale: Locale) -> String {
     locale.plain_with("webauthn-oob-code", &args)
 }
 
+pub(crate) fn sign_in_actions(locale: Locale, submit_label: &str) -> Markup {
+    html! {
+        div.auth-methods {
+            button type="submit" { (locale.text(submit_label)) }
+            (login_prompt(None, Some(("/login/security-key/options", "/login/security-key")), locale))
+        }
+    }
+}
+
 /// The JS-revealed "Use a security key" affordance on a second-factor prompt.
 ///
 /// Shared by the first-party sign-in and the OAuth authorization prompt: they
@@ -187,7 +217,7 @@ fn oob_code_template(locale: Locale) -> String {
 /// `endpoints` (`None` uses the `/login/webauthn*` default). Stays `hidden`
 /// without JavaScript, so the TOTP form remains the fallback.
 pub(crate) fn login_prompt(
-    challenge_token: &str,
+    challenge_token: Option<&str>,
     endpoints: Option<(&str, &str)>,
     locale: Locale,
 ) -> Markup {
@@ -204,8 +234,8 @@ pub(crate) fn login_prompt(
             data-webauthn-failed=(locale.plain("webauthn-failed"))
             data-webauthn-oob=(oob_code_template(locale)) {
             button.auth-webauthn__button type="button"
-                data-webauthn-authenticate data-webauthn-token=(challenge_token) {
-                (locale.text("auth-use-security-key"))
+                data-webauthn-authenticate data-webauthn-token=[challenge_token] {
+                (locale.text(if challenge_token.is_some() { "auth-use-security-key" } else { "auth-sign-in-security-key" }))
             }
             p.auth-webauthn__status data-webauthn-status role="status" {}
         }
@@ -216,12 +246,48 @@ pub(crate) fn login_prompt(
 pub struct RegisterOptionsRequest {
     csrf: String,
     nickname: String,
+    #[serde(default)]
+    passwordless: bool,
+    #[serde(default)]
+    current_password: String,
 }
 
 #[derive(Serialize)]
 struct RegisterOptionsResponse {
     challenge_token: String,
     options: CreationChallengeResponse,
+}
+
+/// A discoverable credential must live on the key so the browser can find it
+/// without a username. The server separately enforces UV on every key-only assertion.
+fn begin_key_registration(
+    state: &AppState,
+    handle: Uuid,
+    identity: &str,
+    exclude: Vec<CredentialID>,
+    passwordless: bool,
+) -> Result<(CreationChallengeResponse, SecurityKeyRegistration), ApiError> {
+    let (mut options, reg_state) = state
+        .webauthn
+        .start_securitykey_registration(
+            handle,
+            identity,
+            identity,
+            Some(exclude),
+            None,
+            passwordless.then_some(AuthenticatorAttachment::CrossPlatform),
+        )
+        .map_err(|err| ApiError::Internal(Box::new(err)))?;
+    if passwordless {
+        let selection = options
+            .public_key
+            .authenticator_selection
+            .get_or_insert_with(Default::default);
+        selection.resident_key = Some(ResidentKeyRequirement::Required);
+        selection.require_resident_key = true;
+        selection.user_verification = UserVerificationPolicy::Required;
+    }
+    Ok((options, reg_state))
 }
 
 /// `POST /web/settings/webauthn/options` — begins a registration ceremony,
@@ -238,8 +304,7 @@ pub async fn register_options(
     // The shim renders these rejections verbatim into its status line, so they
     // are the reader's copy, not API wording — every one comes from the catalog.
     let locale = user.locale;
-    // WebAuthn keys are second factors layered on TOTP (Mastodon's model): no
-    // authenticator app, nothing to add a key to.
+    // Keep the existing password + TOTP/recovery fallback for every enrollment.
     if !user.current.user.otp_required_for_login {
         return ApiError::Unprocessable(locale.text("security-keys-need-totp")).into_response();
     }
@@ -257,14 +322,36 @@ pub async fn register_options(
         Err(err) => return ApiError::from(err).into_response(),
     }
 
-    // Exclude the keys already registered so the authenticator refuses to
-    // enrol the same device twice.
+    if req.passwordless {
+        if let Err(err) = crate::rate_limit::check_email(
+            &state,
+            crate::rate_limit::Bucket::LoginAttemptsEmail,
+            &user.current.account.username,
+        )
+        .await
+        {
+            return err.into_response();
+        }
+        if !crate::auth::verify_password_gated(
+            req.current_password,
+            user.current.user.password_hash.clone(),
+        )
+        .await
+        {
+            return ApiError::Forbidden(locale.text("security-error-current-password"))
+                .into_response();
+        }
+    }
+
+    // A second-factor-only key can be enrolled again for passwordless login
+    // without first deleting the member's working fallback.
     let existing = match webauthn_credential::list_by_user(&state.pool, uid).await {
         Ok(rows) => rows,
         Err(err) => return ApiError::from(err).into_response(),
     };
     let exclude: Vec<CredentialID> = existing
         .iter()
+        .filter(|c| !req.passwordless || c.passwordless)
         .filter_map(|c| b64url_decode(&c.external_id))
         .collect();
 
@@ -287,20 +374,11 @@ pub async fn register_options(
             user.current.account.username, state.config.account_domain
         )
     });
-    let (options, reg_state) = match state.webauthn.start_securitykey_registration(
-        handle,
-        &identity,
-        &identity,
-        Some(exclude),
-        None,
-        None,
-    ) {
-        Ok(pair) => pair,
-        Err(err) => {
-            tracing::error!(%err, "starting webauthn registration");
-            return ApiError::Internal(Box::new(err)).into_response();
-        }
-    };
+    let (options, reg_state) =
+        match begin_key_registration(&state, handle, &identity, exclude, req.passwordless) {
+            Ok(pair) => pair,
+            Err(err) => return err.into_response(),
+        };
 
     let raw = generate_secret();
     let challenge_id = match two_factor::create_challenge(
@@ -317,6 +395,7 @@ pub async fn register_options(
     };
     let stashed = serde_json::to_value(RegistrationState {
         reg: reg_state,
+        passwordless: req.passwordless,
         nickname: nickname.to_owned(),
     })
     .expect("registration state serializes");
@@ -366,7 +445,12 @@ pub async fn register_finish(
     let Some(stashed) = challenge.webauthn_state.clone() else {
         return ApiError::Unprocessable(locale.text("security-keys-restart")).into_response();
     };
-    let Ok(RegistrationState { reg, nickname }) = serde_json::from_value(stashed) else {
+    let Ok(RegistrationState {
+        reg,
+        nickname,
+        passwordless,
+    }) = serde_json::from_value(stashed)
+    else {
         return ApiError::Internal("corrupt webauthn registration state".into()).into_response();
     };
 
@@ -382,10 +466,21 @@ pub async fn register_finish(
         }
     };
 
+    if !user.current.user.otp_required_for_login {
+        return ApiError::Unprocessable(locale.text("security-keys-need-totp")).into_response();
+    }
     let external_id = b64url(key.cred_id());
     let credential = serde_json::to_value(&key).expect("security key serializes");
-    match webauthn_credential::create(&state.pool, uid, &external_id, &nickname, &credential, 0)
-        .await
+    match webauthn_credential::create_for_login(
+        &state.pool,
+        uid,
+        &external_id,
+        &nickname,
+        &credential,
+        0,
+        passwordless,
+    )
+    .await
     {
         Ok(_) => {}
         Err(DbError::WebauthnNicknameTaken) => {
@@ -604,4 +699,96 @@ pub async fn login_finish(
         }
         Err(err) => err.into_response(),
     }
+}
+
+/// Start without a username or a list of credential IDs. The explicit button
+/// uses a modal browser prompt, not conditional (autofill) mediation.
+pub async fn passwordless_options(
+    State(state): State<AppState>,
+    RemoteIp(remote_ip): RemoteIp,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    if !crate::auth::same_origin_request(&headers, &state.config.domain) {
+        return Ok(super::session::cross_origin_login_rejection());
+    }
+    crate::instance_policy::ensure_ip_login_allowed(&state.pool, remote_ip).await?;
+    let (mut options, ceremony) = state
+        .webauthn
+        .start_discoverable_authentication()
+        .map_err(|err| ApiError::Internal(Box::new(err)))?;
+    options.mediation = None;
+    let challenge_token = generate_secret();
+    webauthn_credential::start_passwordless_challenge(
+        &state.pool,
+        &hash_secret(&challenge_token),
+        &serde_json::to_value(ceremony).expect("authentication state serializes"),
+    )
+    .await?;
+    Ok(
+        Json(serde_json::json!({ "options": options, "challenge_token": challenge_token }))
+            .into_response(),
+    )
+}
+
+pub async fn passwordless_finish(
+    State(state): State<AppState>,
+    RemoteIp(remote_ip): RemoteIp,
+    locale: Locale,
+    headers: HeaderMap,
+    Json(req): Json<LoginFinishRequest>,
+) -> Result<Response, ApiError> {
+    if !crate::auth::same_origin_request(&headers, &state.config.domain) {
+        return Ok(super::session::cross_origin_login_rejection());
+    }
+    crate::instance_policy::ensure_ip_login_allowed(&state.pool, remote_ip).await?;
+    let refused = || ApiError::Unauthorized(locale.text("webauthn-verify-failed"));
+    let stashed = webauthn_credential::take_passwordless_challenge(
+        &state.pool,
+        &hash_secret(&req.challenge_token),
+    )
+    .await?
+    .ok_or_else(|| ApiError::Unauthorized(locale.text("webauthn-expired")))?;
+    let ceremony = serde_json::from_value(stashed).map_err(|e| ApiError::Internal(Box::new(e)))?;
+    let (handle, id) = state
+        .webauthn
+        .identify_discoverable_authentication(&req.credential)
+        .map_err(|_| refused())?;
+    let row = webauthn_credential::find_passwordless(&state.pool, &handle.to_string(), &b64url(id))
+        .await?
+        .ok_or_else(refused)?;
+    let mut key: SecurityKey = serde_json::from_value(row.credential.clone())
+        .map_err(|e| ApiError::Internal(Box::new(e)))?;
+    let result = state
+        .webauthn
+        .finish_discoverable_authentication_v2(&req.credential, ceremony, &key)
+        .map_err(|_| refused())?;
+    if !result.user_verified() || key.update_credential(&result).is_none() {
+        return Err(refused());
+    }
+    let user = plamenu_db::user::find_by_id(&state.pool, row.user_id)
+        .await?
+        .ok_or_else(refused)?;
+    crate::auth::check_login_account(&state, &user)
+        .await
+        .map_err(|_| refused())?;
+    if plamenu_db::user::login_locked(&state.pool, user.id).await?
+        || plamenu_db::account::find_by_id(&state.pool, user.account_id)
+            .await?
+            .is_none_or(|a| a.suspended())
+    {
+        return Err(refused());
+    }
+    let updated = serde_json::to_value(key).expect("security key serializes");
+    if !webauthn_credential::commit_passwordless_use(
+        &state.pool,
+        &row,
+        &updated,
+        i64::from(result.counter()),
+    )
+    .await?
+    {
+        return Err(refused());
+    }
+    let app = ensure_web_app(&state).await?;
+    Ok(complete_login_json(&state, &app, user.id, "webauthn", &headers, remote_ip).await)
 }

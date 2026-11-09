@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Sign in to the web interface without typing a username or password using a
+  compatible hardware security key enrolled for passwordless sign-in in Security settings.
+
 - Optionally organize bookmarks into private folders. Choose multiple folders
   when saving a post, with the same choices available without JavaScript.
 

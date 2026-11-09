@@ -3259,6 +3259,7 @@ dependencies = [
  "unicode-segmentation",
  "url",
  "webauthn-rs",
+ "webauthn-rs-proto",
  "zeroize",
  "zip",
 ]

@@ -460,6 +460,7 @@ auth-forgot-password = Забыли пароль?
 auth-no-account = Ещё нет аккаунта?
 auth-sign-up = Зарегистрироваться
 auth-two-factor = Двухфакторная аутентификация
+auth-sign-in-security-key = Войти с помощью ключа безопасности
 auth-use-security-key = Использовать ключ безопасности
 auth-code-help = Введите код из приложения-аутентификатора или один из кодов восстановления.
 auth-code = Код аутентификации
@@ -1630,6 +1631,8 @@ security-recovery-once-hint = Каждый код срабатывает оди�
 security-recovery-saved-link = Я сохранил(а) эти коды
 
 security-keys-legend = Ключи безопасности
+security-keys-passwordless = Использовать этот ключ для входа без имени пользователя и пароля (нужен ключ с PIN-кодом или биометрией).
+security-keys-passwordless-enabled = Вход без пароля включён
 security-keys-hint = Зарегистрируйте аппаратный ключ безопасности или пасскей в качестве второго фактора.
 security-keys-empty = Ключи безопасности пока не зарегистрированы.
 security-keys-remove = Удалить

@@ -683,3 +683,112 @@ async fn oauth_consent_and_key_prompt_negotiate_russian(pool: PgPool) {
     assert!(challenge.body.contains("/oauth/authorize/webauthn/options"));
     assert!(!challenge.body.contains("Two-factor authentication"));
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn passwordless_options_and_one_time_finish(pool: PgPool) {
+    let app = common::test_app(pool);
+    let page = get(&app, "/login", None).await;
+    assert!(page.body.contains("Sign in with a security key"));
+    let begin = post_json(&app, "/login/security-key/options", None, &json!({})).await;
+    assert_eq!(begin.status, StatusCode::OK);
+    let body: Value = serde_json::from_str(&begin.body).unwrap();
+    let options = &body["options"]["publicKey"];
+    assert_eq!(options["userVerification"], "required");
+    assert!(
+        options["allowCredentials"]
+            .as_array()
+            .is_none_or(Vec::is_empty)
+    );
+    let invalid =
+        json!({ "challenge_token": body["challenge_token"], "credential": junk_assertion() });
+    let finish = post_json(&app, "/login/security-key", None, &invalid).await;
+    assert_eq!(finish.status, StatusCode::UNAUTHORIZED);
+    assert!(finish.set_cookie.is_none());
+    let replay = post_json(&app, "/login/security-key", None, &invalid).await;
+    assert_eq!(replay.status, StatusCode::UNAUTHORIZED);
+    assert_ne!(
+        finish.body, replay.body,
+        "the failed challenge was consumed"
+    );
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn passwordless_enrollment_requires_reauthentication(pool: PgPool) {
+    let uid = seed_alice(&pool).await;
+    let app = common::test_app(pool.clone());
+    let cookie = password_session(&app).await;
+    enable_totp(&pool, uid).await;
+    let token = csrf(&get(&app, "/settings/security", Some(&cookie)).await.body);
+    let mut request = json!({"nickname":"Key","csrf":token,"passwordless":true});
+    let path = "/web/settings/webauthn/options";
+    assert_eq!(
+        post_json(&app, path, Some(&cookie), &request).await.status,
+        StatusCode::FORBIDDEN
+    );
+    request["current_password"] = json!(PASSWORD);
+    let response = post_json(&app, path, Some(&cookie), &request).await;
+    assert_eq!(response.status, StatusCode::OK);
+    let body: Value = serde_json::from_str(&response.body).unwrap();
+    let selection = &body["options"]["publicKey"]["authenticatorSelection"];
+    assert_eq!(selection["residentKey"], "required");
+    assert_eq!(selection["userVerification"], "required");
+    assert_eq!(selection["authenticatorAttachment"], "cross-platform");
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn only_current_passwordless_enrollments_can_complete_login(pool: PgPool) {
+    let uid = seed_alice(&pool).await;
+    enable_totp(&pool, uid).await;
+    let handle = webauthn_credential::ensure_webauthn_id(&pool, uid, "alice-handle")
+        .await
+        .unwrap();
+    webauthn_credential::create(&pool, uid, "legacy", "Second factor", &json!({}), 0)
+        .await
+        .unwrap();
+    assert!(
+        webauthn_credential::find_passwordless(&pool, &handle, "legacy")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let row = webauthn_credential::create_for_login(
+        &pool,
+        uid,
+        "key",
+        "Passwordless",
+        &json!({}),
+        0,
+        true,
+    )
+    .await
+    .unwrap();
+    assert!(
+        webauthn_credential::find_passwordless(&pool, &handle, "key")
+            .await
+            .unwrap()
+            .is_some()
+    );
+    let bumped = json!({"counter":1});
+    assert!(
+        webauthn_credential::commit_passwordless_use(&pool, &row, &bumped, 1)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !webauthn_credential::commit_passwordless_use(&pool, &row, &bumped, 1)
+            .await
+            .unwrap()
+    );
+    let current = webauthn_credential::find_passwordless(&pool, &handle, "key")
+        .await
+        .unwrap()
+        .unwrap();
+    webauthn_credential::delete(&pool, uid, row.id)
+        .await
+        .unwrap();
+    assert!(
+        !webauthn_credential::commit_passwordless_use(&pool, &current, &bumped, 1)
+            .await
+            .unwrap()
+    );
+}

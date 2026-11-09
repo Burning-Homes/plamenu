@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM passwordless_challenges\n        WHERE token_hash = $1 AND expires_at > now() RETURNING ceremony",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "ceremony",
+        "type_info": "Jsonb",
+        "origin": {
+          "Table": {
+            "table": "passwordless_challenges",
+            "name": "ceremony"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "43262c01a15cb79dbc7eee0633bc73398432207d50fb22a5f3dcbf110d4ad4fa"
+}

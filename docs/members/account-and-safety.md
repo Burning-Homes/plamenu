@@ -43,6 +43,19 @@ moderators. The form may offer to forward it to the remote server as well.
 **Security** offers TOTP, WebAuthn security keys, active sessions, and sign-in
 history. Store recovery codes somewhere you can access if you lose your usual
 factor. Review authorized applications and revoke access you no longer use.
+To sign in with just a hardware key, enable an authenticator app in **Settings →
+Security** first. Under **Security keys**, give the key a name, select **Use this
+key to sign in without a username or password**, enter your current password,
+and add the key. Use a FIDO2 key that can store accounts and verify you with a
+PIN or biometric. If you already use the same key as a second factor, add it
+again under a different name with this option selected.
+
+At the web sign-in screen, choose **Sign in with a security key**. If the key
+holds more than one Plamenu account, select the account you want in the browser
+prompt. Your password plus an authenticator or recovery code still works.
+Removing the passwordless registration stops key-only sign-in; disabling
+two-factor authentication removes all registered keys.
+
 Contact your server's operators if you cannot recover access.
 
 ## Import, export, and migration

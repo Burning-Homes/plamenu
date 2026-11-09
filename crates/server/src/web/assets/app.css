@@ -764,7 +764,7 @@ img.emoji {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius-lg);
-  padding: var(--space-8);
+  padding: clamp(var(--space-4), 4vw, var(--space-8));
   box-shadow: var(--shadow-sm);
   margin-block-start: var(--space-8);
 
@@ -6222,6 +6222,7 @@ a.settings-button--plain {
 }
 
 /* Preserve native hiding when script/platform support cannot reveal key controls. */
+.webauthn-register [hidden],
 .webauthn-register[hidden],
 .auth-webauthn[hidden] {
   display: none;
@@ -6231,6 +6232,42 @@ a.settings-button--plain {
   display: grid;
   gap: var(--space-1);
   margin-bottom: var(--space-3);
+}
+
+.auth-methods {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: var(--space-3);
+
+  .auth-webauthn {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    margin: 0;
+    gap: 0;
+  }
+
+  .auth-webauthn__button {
+    text-wrap: balance;
+    background: transparent;
+    color: var(--text);
+    border-color: var(--control-border);
+
+    &:hover {
+      background: var(--surface-2);
+    }
+  }
+
+  .auth-webauthn__status {
+    margin: 0;
+    color: var(--text-muted);
+    font-size: var(--text-sm);
+    overflow-wrap: anywhere;
+
+    &:not(:empty) {
+      margin-block-start: var(--space-2);
+    }
+  }
 }
 
 @media (max-width: 40rem) {

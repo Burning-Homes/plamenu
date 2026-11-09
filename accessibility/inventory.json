@@ -91,7 +91,7 @@
     "accessibility/tests/scheduling-journey.spec.mjs": "2ce82ef92bf9902b4814d906be15d7d98d923d71182536252b69ce1276ef4fc6",
     "accessibility/tests/search-journey.spec.mjs": "204a44bc9091fe52c9deeb9c53400b5272fcaad0ff336f40a982849465b82df9",
     "accessibility/tests/security-key-journey.spec.mjs": "ac3ab7f4cf201c48b5d4ff3d75c218f12b39d39ddefa7e01cf0a5d572af93b4a",
-    "accessibility/tests/security-key-login-journey.spec.mjs": "69368de57264fa4f48247ca61d513a81e9edb067d80008d7b751cbf9410439b0",
+    "accessibility/tests/security-key-login-journey.spec.mjs": "588754eca27cbbda300d7a156cc0208790164dd241489c4cda12c6400c1cce79",
     "accessibility/tests/security-password-journey.spec.mjs": "523c6f1d4a0c9a4c41a4902ba9247f0be5f14c7861da6d40026bb4f8523276bb",
     "accessibility/tests/settings-journey.spec.mjs": "e2e35ae0cffb3601db9446eca39114cd6478506bd684b0b066a7dcedb2154e2c",
     "accessibility/tests/status-direction.spec.mjs": "0bcb5ef716504377de8826a74988730dfb9a5cd9e242db4bd50796165d7956f3",

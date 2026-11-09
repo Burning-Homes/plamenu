@@ -194,7 +194,9 @@ zeroize = "1"
 # (our login/OAuth flow is sessionless — there's nowhere else to keep it).
 webauthn-rs = { version = "0.6.2", default-features = false, features = [
     "danger-allow-state-serialisation",
+    "conditional-ui", # Discoverable (username-free) authentication.
 ] }
+webauthn-rs-proto = "0.6.2"
 # Zip container for the account-archive export. `deflate-flate2` is
 # the pure-Rust deflate backend (flate2 → miniz_oxide, already in-tree via
 # `image`/`png`); the `-zlib*` variants would pull C into the static-musl

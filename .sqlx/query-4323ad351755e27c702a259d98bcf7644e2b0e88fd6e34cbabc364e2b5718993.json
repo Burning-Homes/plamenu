@@ -1,0 +1,16 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO passwordless_challenges (token_hash, ceremony, expires_at)\n        VALUES ($1, $2, now() + $3::int * interval '1 second')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text",
+        "Jsonb",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4323ad351755e27c702a259d98bcf7644e2b0e88fd6e34cbabc364e2b5718993"
+}

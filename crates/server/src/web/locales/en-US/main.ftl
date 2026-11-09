@@ -463,6 +463,7 @@ auth-forgot-password = Forgot your password?
 auth-no-account = No account yet?
 auth-sign-up = Sign up
 auth-two-factor = Two-factor authentication
+auth-sign-in-security-key = Sign in with a security key
 auth-use-security-key = Use a security key
 auth-code-help = Enter the code from your authenticator app, or one of your recovery codes.
 auth-code = Authentication code
@@ -1629,6 +1630,8 @@ security-recovery-once-hint = Each code works once if you lose access to your au
 security-recovery-saved-link = I have saved these codes
 
 security-keys-legend = Security keys
+security-keys-passwordless = Use this key to sign in without a username or password (requires a key with a PIN or biometrics).
+security-keys-passwordless-enabled = Passwordless sign-in enabled
 security-keys-hint = Register a hardware security key or passkey as a second factor.
 security-keys-empty = No security keys registered yet.
 security-keys-remove = Remove

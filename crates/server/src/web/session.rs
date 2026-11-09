@@ -809,7 +809,7 @@ async fn chooser_page(
                         input type="password" name="password"
                             autocomplete="current-password" required;
                     }
-                    button type="submit" { (locale.text("nav-sign-in")) }
+                    (super::webauthn::sign_in_actions(locale, "nav-sign-in"))
                 }
             }
             @if crate::mailer::enabled(state) {
@@ -883,7 +883,7 @@ async fn login_page(
                         aria-invalid=[error.map(|_| "true")]
                         aria-describedby=[error.map(|_| "login-error")];
                 }
-                button type="submit" { (locale.text("nav-sign-in")) }
+                (super::webauthn::sign_in_actions(locale, "nav-sign-in"))
             }
             @if crate::mailer::enabled(state) {
                 p.auth-card__alt { a href="/auth/password/new" { (locale.text("auth-forgot-password")) } }
@@ -953,7 +953,7 @@ pub(crate) async fn challenge_page(
                 p.form-error id="challenge-error" role="alert" tabindex="-1" autofocus { (message) }
             }
             @if show_webauthn {
-                (super::webauthn::login_prompt(challenge_token, None, locale))
+                (super::webauthn::login_prompt(Some(challenge_token), None, locale))
             }
             p.auth-card__alt {
                 (locale.text("auth-code-help"))
@@ -997,7 +997,7 @@ fn oauth_credentials(hidden: &[(&str, &str)], locale: Locale) -> Markup {
                 input type="password" name="password"
                     autocomplete="current-password" required;
             }
-            button type="submit" { (locale.text("consent-sign-in")) }
+            (super::webauthn::sign_in_actions(locale, "consent-sign-in"))
         }
     }
 }
@@ -1177,7 +1177,7 @@ pub(crate) fn oauth_challenge_page(
             }
             @if show_webauthn {
                 (super::webauthn::login_prompt(
-                    challenge_token,
+                    Some(challenge_token),
                     Some((
                         "/oauth/authorize/webauthn/options",
                         "/oauth/authorize/webauthn",

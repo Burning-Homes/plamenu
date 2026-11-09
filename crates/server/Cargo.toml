@@ -84,6 +84,7 @@ unicode-normalization = { workspace = true }
 unic-langid = { workspace = true }
 url = { workspace = true }
 webauthn-rs = { workspace = true }
+webauthn-rs-proto = { workspace = true }
 zip = { workspace = true }
 zeroize = { workspace = true }
 

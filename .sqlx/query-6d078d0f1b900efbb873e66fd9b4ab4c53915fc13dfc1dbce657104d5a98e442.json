@@ -1,0 +1,12 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM passwordless_challenges WHERE expires_at <= now()",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": []
+    },
+    "nullable": []
+  },
+  "hash": "6d078d0f1b900efbb873e66fd9b4ab4c53915fc13dfc1dbce657104d5a98e442"
+}

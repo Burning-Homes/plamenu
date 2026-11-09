@@ -443,6 +443,15 @@ pub async fn authenticate_password(
             PasswordLoginError::BadCredentials
         });
     }
+    check_login_account(state, &user).await?;
+    Ok(user)
+}
+
+/// Account admission after a primary credential has been verified.
+pub(crate) async fn check_login_account(
+    state: &AppState,
+    user: &User,
+) -> Result<(), PasswordLoginError> {
     let email_blocked = match user.email.as_deref() {
         Some(email) => crate::instance_policy::ensure_email_login_allowed(&state.pool, email)
             .await
@@ -458,7 +467,7 @@ pub async fn authenticate_password(
     } else if email_blocked {
         Err(PasswordLoginError::EmailBlocked)
     } else {
-        Ok(user)
+        Ok(())
     }
 }
 
