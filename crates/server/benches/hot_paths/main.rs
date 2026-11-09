@@ -1618,6 +1618,8 @@ fn api_cases(fx: &Fixture) -> Vec<ReadCase> {
         // The 1,500-follow persona is the suite's slowest read by an order of
         // magnitude; 20 samples of it alone overrun the default window.
         ReadCase::new("home_dense", "/api/v1/timelines/home", dense(), 8_000)
+            .exactly("Directory response", 0)
+            .exactly("Directory discussion", 0)
             .measured_for(Duration::from_secs(4)),
         ReadCase::new(
             "public_local",

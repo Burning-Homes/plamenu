@@ -14,7 +14,7 @@
 //! accounts / ~11k local statuses (staging has 15/103 — too few to keep the
 //! local-timeline and web benches honest).
 //!
-//! On top of the content, four instance personas exercise as many read-path
+//! On top of the content, the original four personas exercise these read-path
 //! predicates as possible at once:
 //! - `bench_sparse` — 10 follows of prolific authors + one followed hashtag; the pathological
 //!   slice-6 home shape. Kept minimal: it is the calibrated baseline persona.
@@ -78,7 +78,7 @@ use time::{Duration, OffsetDateTime};
 
 /// Bump to invalidate existing `plamenu_bench` databases after changing the
 /// dataset shape below.
-pub const SEED_VERSION: &str = "7";
+pub const SEED_VERSION: &str = "8";
 
 const BENCH_DB: &str = "plamenu_bench";
 const RNG_SEED: u64 = 0x0050_6c61_6d65_6e75; // "Plamenu"
@@ -1290,21 +1290,22 @@ async fn seed_community_directory(pool: &PgPool, locals: &[i64], group: i64) {
         .await
         .unwrap();
     }
-    // Keep the measured public timelines intact. The comment list walks a
-    // separate old thread, with a different creator at each depth.
+    // The dense reader follows the first 250 locals. Keep this new thread off
+    // that home timeline in both published and received orderings.
+    let authors = &locals[locals.len() - 21..];
     let root = status::create_local(
         pool,
         NewLocalStatus {
             title: Some("Directory discussion"),
             object_type: Some("Page"),
-            ..NewLocalStatus::new(locals[1], "<p>Directory discussion</p>", "unlisted", None)
+            ..NewLocalStatus::new(authors[0], "<p>Directory discussion</p>", "unlisted", None)
         },
     )
     .await
     .unwrap();
     mention::attach(pool, root.id, group, true).await.unwrap();
     let mut parent = root.id;
-    for &author in &locals[2..22] {
+    for &author in &authors[1..] {
         let reply = status::create_local(
             pool,
             NewLocalStatus::new(
@@ -1318,6 +1319,7 @@ async fn seed_community_directory(pool: &PgPool, locals: &[i64], group: i64) {
         .unwrap();
         parent = reply.id;
     }
+    backdate_thread(pool, root.id).await;
     set_marker(pool, "comment_root", &root.id.to_string()).await;
 }
 
