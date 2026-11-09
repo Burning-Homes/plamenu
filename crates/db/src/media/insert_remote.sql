@@ -22,7 +22,9 @@ WITH input AS MATERIALIZED (
            i.preview_card_id, i.remote_live_permanent_declared, CASE WHEN i.hls_master_url IS NULL THEN 0 ELSE 1 END,
            CASE WHEN p.rejects OR i.download_on_demand OR i.history_deferred THEN 'complete' ELSE 'queued' END
     FROM input i JOIN policy p USING (account_id)
-    ORDER BY i.id
+    -- Concurrent retries may list the same URLs in different orders. Acquire
+    -- conflict keys consistently; the minted id retains display/first-wins order.
+    ORDER BY i.status_id, i.remote_url COLLATE "C", i.id
     ON CONFLICT (status_id,remote_url) WHERE remote_url IS NOT NULL DO NOTHING
     RETURNING id, account_id, processing
 ), queued AS (

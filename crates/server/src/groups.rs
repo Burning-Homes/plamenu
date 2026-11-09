@@ -831,22 +831,22 @@ pub(crate) async fn capture_boosts_from_groups(
     author: &Account,
     groups: &[Account],
 ) -> Result<Vec<CapturedBoost>, ApiError> {
-    let mut captured = Vec::new();
+    if groups.is_empty() {
+        return Ok(Vec::new());
+    }
+    let ids: Vec<_> = groups.iter().map(|g| g.id).collect();
+    let boosts = status::reblog_times_by(&state.pool, stored.id, &ids).await?;
+    let uri = crate::entities::status_uri_for_account(&state.config.domain, stored, author);
+    let mut captured = Vec::with_capacity(boosts.len());
     for group_account in groups {
-        let Some(boost) = status::find_reblog_by(&state.pool, group_account.id, stored.id).await?
-        else {
-            continue;
-        };
-        captured.push(CapturedBoost {
-            boost_id: boost.id,
-            published: crate::actions::published_of(&boost)?,
-            target_uri: crate::entities::status_uri_for_account(
-                &state.config.domain,
-                stored,
-                author,
-            ),
-            group_account: group_account.clone(),
-        });
+        if let Some(&(boost_id, at)) = boosts.get(&group_account.id) {
+            captured.push(CapturedBoost {
+                boost_id,
+                published: crate::entities::rfc3339(at)?,
+                target_uri: uri.clone(),
+                group_account: group_account.clone(),
+            });
+        }
     }
     Ok(captured)
 }

@@ -1209,24 +1209,19 @@ pub async fn update_remote_video_primary(
 /// Supplies inline HTML alt text when a structured attachment with the same
 /// URL was inserted first but did not carry a description. Never overwrites a
 /// description explicitly supplied by the attachment object.
-pub async fn fill_remote_description(
+pub async fn fill_remote_descriptions(
     pool: &PgPool,
     status_id: i64,
-    remote_url: &str,
-    description: &str,
+    descriptions: &[(&str, &str)],
 ) -> Result<(), DbError> {
-    sqlx::query!(
-        r#"
-        UPDATE media_attachments
-        SET description = $3
-        WHERE status_id = $1 AND remote_url = $2 AND description IS NULL
-        "#,
-        status_id,
-        remote_url,
-        description,
-    )
-    .execute(pool)
-    .await?;
+    if descriptions.is_empty() {
+        return Ok(());
+    }
+    let (urls, alts): (Vec<_>, Vec<_>) = descriptions.iter().copied().unzip();
+    sqlx::query(
+        "UPDATE media_attachments m SET description=v.alt FROM unnest($2::text[],$3::text[]) v(url,alt)
+         WHERE m.status_id=$1 AND m.remote_url=v.url AND m.description IS NULL"
+    ).bind(status_id).bind(urls).bind(alts).execute(pool).await?;
     Ok(())
 }
 

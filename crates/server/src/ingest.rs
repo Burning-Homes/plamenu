@@ -4460,11 +4460,12 @@ async fn store_inline_media_attachments(
             .into_iter()
             .collect();
     let mut total = existing.len();
+    let mut descriptions = Vec::new();
     let mut new = Vec::new();
     for (url, description) in &pairs {
         if urls.contains(url) {
             if let Some(description) = description.as_deref() {
-                media::fill_remote_description(&state.pool, stored.id, url, description).await?;
+                descriptions.push((url.as_str(), description));
             }
             continue;
         }
@@ -4493,6 +4494,7 @@ async fn store_inline_media_attachments(
         urls.insert(url.clone());
         total += 1;
     }
+    media::fill_remote_descriptions(&state.pool, stored.id, &descriptions).await?;
     media::create_remote_batch(&state.pool, &new).await?;
     Ok(())
 }

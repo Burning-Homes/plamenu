@@ -1892,6 +1892,21 @@ pub async fn find_reblog_by<'e, E: sqlx::PgExecutor<'e>>(
     Ok(status)
 }
 
+/// Routing information for retracting the original Announce from each local group.
+pub async fn reblog_times_by(
+    pool: &PgPool,
+    target: i64,
+    accounts: &[i64],
+) -> Result<HashMap<i64, (i64, OffsetDateTime)>, DbError> {
+    let rows=sqlx::query_as::<_,(i64,i64,OffsetDateTime)>(
+        "SELECT account_id,id,created_at FROM statuses WHERE reblog_of_id=$1 AND account_id=ANY($2) -- STUBKEEP: boosts are never stubbed"
+    ).bind(target).bind(accounts).fetch_all(pool).await?;
+    Ok(rows
+        .into_iter()
+        .map(|(group, id, at)| (group, (id, at)))
+        .collect())
+}
+
 /// Whether a status is a reply — it names an `inReplyTo`, whether or not the
 /// parent resolved. `in_reply_to_uri` is set for every reply (orphans included,
 /// since the parent may be unreachable at ingest); `in_reply_to_id` catches
