@@ -2627,28 +2627,30 @@ async fn seed_notification_page(pool: &PgPool, viewer: i64, n: usize) {
                     .await
                     .unwrap();
             }
-            _ => {
-                let report = plamenu_db::report::create(
-                    pool,
-                    plamenu_db::report::NewReport {
-                        account_id: viewer,
-                        target_account_id: sender.id,
-                        status_ids: &[st.id],
-                        category: "other",
-                        comment: "review",
-                        forwarded: Some(false),
-                        rule_ids: None,
-                        uri: None,
-                    },
-                )
-                .await
-                .unwrap();
-                notification::create_admin_report(pool, viewer, sender.id, report.id)
-                    .await
-                    .unwrap();
-            }
+            _ => seed_report_notification(pool, viewer, sender.id, st.id).await,
         }
     }
+}
+
+async fn seed_report_notification(pool: &PgPool, viewer: i64, sender: i64, status: i64) {
+    let report = plamenu_db::report::create(
+        pool,
+        plamenu_db::report::NewReport {
+            account_id: viewer,
+            target_account_id: sender,
+            status_ids: &[status],
+            category: "other",
+            comment: "review",
+            forwarded: Some(false),
+            rule_ids: None,
+            uri: None,
+        },
+    )
+    .await
+    .unwrap();
+    notification::create_admin_report(pool, viewer, sender, report.id)
+        .await
+        .unwrap();
 }
 
 const NO_FILTER: NotificationFilter<'static> = NotificationFilter {
