@@ -244,6 +244,7 @@ struct Fixture {
     /// Kept for the direct-call benches (trends refresh).
     state: AppState,
     sparse_token: String,
+    moderator_token: String,
     dense_token: String,
     writer_token: String,
     sparse_account: i64,
@@ -823,6 +824,7 @@ async fn setup() -> Fixture {
     seed::verify(&pool).await;
 
     Fixture {
+        moderator_token: mint_token(&pool, app.id, seed.moderator).await,
         sparse_token: mint_token(&pool, app.id, seed.sparse).await,
         dense_token: mint_token(&pool, app.id, seed.dense).await,
         writer_token: mint_token(&pool, app.id, seed.writer).await,
@@ -908,7 +910,8 @@ async fn ensure_bench_local_keys(pool: &PgPool, account_id: i64) {
 async fn plant_cached_media(pool: &PgPool, root: &std::path::Path) {
     let names: Vec<(Option<String>, Option<String>)> = sqlx::query_as(
         "SELECT file_name, small_file_name FROM media_attachments
-         WHERE file_name IS NOT NULL",
+         WHERE file_name IS NOT NULL
+         UNION ALL SELECT original_file,stream_file FROM music_assets",
     )
     .fetch_all(pool)
     .await
@@ -1551,6 +1554,25 @@ fn api_cases(fx: &Fixture) -> Vec<ReadCase> {
     let sparse = || Auth::Bearer(fx.sparse_token.clone());
     let dense = || Auth::Bearer(fx.dense_token.clone());
     vec![
+        ReadCase::new(
+            "notification_reports",
+            "/api/v1/notifications?types%5B%5D=admin.report",
+            Auth::Bearer(fx.moderator_token.clone()),
+            30_000,
+        )
+        .exactly("Bench moderation case", 20)
+        .exactly(r#""action_url":"#, 20),
+        ReadCase::new(
+            "subsonic_playlists",
+            format!(
+                "/rest/getPlaylists.view?f=json&v=1.16.1&c=bench&u=bench_moderator&apiKey={}",
+                fx.moderator_token
+            ),
+            Auth::Anon,
+            1_000,
+        )
+        .exactly(r#""songCount":2"#, 20)
+        .exactly(r#""duration":24"#, 20),
         ReadCase::new(
             "lemmy_private_messages",
             "/api/v3/private_message/list?limit=20",

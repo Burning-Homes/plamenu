@@ -78,7 +78,7 @@ use time::{Duration, OffsetDateTime};
 
 /// Bump to invalidate existing `plamenu_bench` databases after changing the
 /// dataset shape below.
-pub const SEED_VERSION: &str = "6";
+pub const SEED_VERSION: &str = "7";
 
 const BENCH_DB: &str = "plamenu_bench";
 const RNG_SEED: u64 = 0x0050_6c61_6d65_6e75; // "Plamenu"
@@ -184,6 +184,7 @@ pub struct Seed {
     /// Root of the 100-reply thread (the context bench).
     pub thread_root: i64,
     pub comment_root: i64,
+    pub moderator: i64,
     /// A public remote status with media, card, tag and favourites.
     pub single_status: i64,
     /// A prolific remote account (1,300 statuses) for the account-statuses bench.
@@ -471,6 +472,7 @@ async fn load(pool: PgPool) -> Seed {
         writer: marker_id(&pool, "writer").await,
         popular: marker_id(&pool, "popular").await,
         thread_root: marker_id(&pool, "thread_root").await,
+        moderator: marker_id(&pool, "moderator").await,
         comment_root: marker_id(&pool, "comment_root").await,
         single_status: marker_id(&pool, "single_status").await,
         prolific_account: marker_id(&pool, "prolific_account").await,
@@ -1136,6 +1138,8 @@ async fn seed(pool: &PgPool) {
     set_marker(pool, "list_id", &list_id.to_string()).await;
     set_marker(pool, "lookup_acct", &lookup_acct).await;
 
+    set_marker(pool, "moderator", &personas.moderator.to_string()).await;
+    seed_reports_and_playlists(pool, &personas, &locals).await;
     seed_discovery_directory(pool).await;
     seed_community_directory(pool, &locals, group_account).await;
 
@@ -1153,6 +1157,81 @@ async fn seed(pool: &PgPool) {
     set_marker(pool, "migrations", &applied.to_string()).await;
     record_dataset_baseline(pool).await;
     set_marker(pool, "version", SEED_VERSION).await;
+}
+
+/// Hidden collections and report notifications go to an isolated reader so
+/// neither changes the contents of the public timelines or ordinary inboxes.
+async fn seed_reports_and_playlists(pool: &PgPool, personas: &Personas, locals: &[i64]) {
+    let viewer = personas.moderator;
+    let admin = plamenu_db::role::find_by_name(pool, "Admin")
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        plamenu_db::role::assign_to_account(pool, viewer, Some(admin.id))
+            .await
+            .unwrap()
+    );
+    let targets: Vec<(i64,i64)>=sqlx::query_as(
+        "SELECT DISTINCT ON (account_id) account_id,id FROM statuses
+         WHERE account_id=ANY($1) AND visibility='public' AND reblog_of_id IS NULL AND deleted_at IS NULL
+         ORDER BY account_id,id LIMIT 20"
+    ).bind(locals).fetch_all(pool).await.unwrap();
+    assert_eq!(targets.len(), 20);
+    for (target, status) in targets {
+        let report = plamenu_db::report::create(
+            pool,
+            plamenu_db::report::NewReport {
+                account_id: personas.sparse,
+                target_account_id: target,
+                status_ids: &[status],
+                category: "other",
+                comment: "Bench moderation case",
+                forwarded: Some(false),
+                rule_ids: None,
+                uri: None,
+            },
+        )
+        .await
+        .unwrap();
+        notification::create_admin_report(pool, viewer, personas.sparse, report.id)
+            .await
+            .unwrap();
+    }
+    let mut assets = Vec::new();
+    for owner in [viewer, personas.dense] {
+        let artist = id::next();
+        sqlx::query("INSERT INTO music_artists(id,owner_id,name) VALUES($1,$2,'Fixture artist')")
+            .bind(artist)
+            .bind(owner)
+            .execute(pool)
+            .await
+            .unwrap();
+        let asset = id::next();
+        sqlx::query("INSERT INTO music_assets(id,owner_id,artist_id,title,visibility,original_file,stream_file,
+                     original_bytes,stream_bytes,original_format,audio_hash,duration)
+                     VALUES($1,$2,$3,'Playlist track','private',$4,$5,1,1,'mp3',$6,12.75)")
+            .bind(asset).bind(owner).bind(artist).bind(format!("music{asset}.orig")).bind(format!("music{asset}.mp3"))
+            .bind(format!("{asset:064x}")).execute(pool).await.unwrap();
+        assets.push(asset);
+    }
+    for i in 0..20 {
+        let collection = id::next();
+        sqlx::query(
+            "INSERT INTO music_collections(id,owner_id,name,kind,visibility)
+                     VALUES($1,$2,$3,'playlist','private')",
+        )
+        .bind(collection)
+        .bind(viewer)
+        .bind(format!("Listening list {i}"))
+        .execute(pool)
+        .await
+        .unwrap();
+        for (position, asset) in [assets[0], assets[1], assets[0]].iter().enumerate() {
+            sqlx::query("INSERT INTO music_collection_entries(id,collection_id,asset_id,position) VALUES($1,$2,$3,$4)")
+                .bind(id::next()).bind(collection).bind(asset).bind(i32::try_from(position+1).unwrap()).execute(pool).await.unwrap();
+        }
+    }
 }
 
 /// A complete paginated server directory, with cached icons. Pause acquisition:
@@ -1416,16 +1495,18 @@ struct Personas {
     dense: i64,
     writer: i64,
     popular: i64,
+    moderator: i64,
 }
 
 async fn seed_personas(pool: &PgPool) -> Personas {
     let password_hash = plamenu::auth::hash_password("bench-password").unwrap();
-    let mut ids = [0_i64; 4];
+    let mut ids = [0_i64; 5];
     for (slot, username) in [
         "bench_sparse",
         "bench_dense",
         "bench_writer",
         "bench_popular",
+        "bench_moderator",
     ]
     .into_iter()
     .enumerate()
@@ -1452,6 +1533,7 @@ async fn seed_personas(pool: &PgPool) -> Personas {
         dense: ids[1],
         writer: ids[2],
         popular: ids[3],
+        moderator: ids[4],
     };
 
     // The dense persona reads with a language preference, like a real
