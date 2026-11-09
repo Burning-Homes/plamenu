@@ -1,0 +1,157 @@
+{
+  "scope": "Diagnostic comparisons, PostgreSQL 18.4, i7-11700F, iteration profile, same v5 synthetic data. Not release qualification.",
+  "date": "2026-11-10",
+  "before": "Web: 59079e91; notification requests: a602f654 plus new benchmark definitions.",
+  "trial": "Ordered thread batch and media projection, before changing the navigation bell.",
+  "after": "Same application and benchmark code as the commit introducing this record. Criterion regex selected both web cases, notification requests and both bell cases.",
+  "prepared_statement_protocol": "20 timed SQL EXECUTEs after one warm-up on a single psql socket connection, forced PostgreSQL plan mode. Criterion measures the application helper over loopback TCP on one transactional connection.",
+  "cases": {
+    "web/web_thread": {
+      "before": {
+        "bytes": 457735,
+        "queries": 95,
+        "median_ms": 19.8232,
+        "median_95pct_ci_ms": [
+          19.42816,
+          20.19699
+        ],
+        "samples": 20
+      },
+      "thread_batch_without_bell_fix": {
+        "bytes": 457735,
+        "queries": 54,
+        "median_ms": 228.81543,
+        "median_95pct_ci_ms": [
+          225.76814,
+          234.22464
+        ],
+        "samples": 20
+      },
+      "after": {
+        "bytes": 457735,
+        "queries": 54,
+        "median_ms": 16.55602,
+        "median_95pct_ci_ms": [
+          16.14794,
+          16.72908
+        ],
+        "samples": 20
+      },
+      "rendered_cards": 41,
+      "same_html_with_session_csrf_and_paired_alt_popover_ids_normalized": true
+    },
+    "web/web_thread_anon": {
+      "before": {
+        "bytes": 192813,
+        "queries": 66,
+        "median_ms": 11.7908,
+        "median_95pct_ci_ms": [
+          11.57985,
+          12.24114
+        ],
+        "samples": 20
+      },
+      "thread_batch_without_bell_fix": {
+        "bytes": 192813,
+        "queries": 33,
+        "median_ms": 9.50407,
+        "median_95pct_ci_ms": [
+          9.35479,
+          9.65856
+        ],
+        "samples": 20
+      },
+      "after": {
+        "bytes": 192813,
+        "queries": 33,
+        "median_ms": 9.20379,
+        "median_95pct_ci_ms": [
+          9.13359,
+          9.59772
+        ],
+        "samples": 20
+      },
+      "rendered_cards": 41,
+      "same_html_with_session_csrf_and_paired_alt_popover_ids_normalized": true
+    },
+    "api/notification_requests": {
+      "before": {
+        "bytes": 170952,
+        "queries": 1065,
+        "median_ms": 149.71838,
+        "median_95pct_ci_ms": [
+          145.40109,
+          153.61297
+        ],
+        "samples": 20
+      },
+      "after": {
+        "bytes": 170952,
+        "queries": 67,
+        "median_ms": 16.89164,
+        "median_95pct_ci_ms": [
+          16.65131,
+          17.02935
+        ],
+        "samples": 20
+      },
+      "byte_identical": true
+    },
+    "db/seen_bell_custom": {
+      "after": {
+        "median_ms": 0.82018,
+        "median_95pct_ci_ms": [
+          0.81056,
+          0.82617
+        ],
+        "samples": 100
+      },
+      "separate_prepared_statement_comparison_ms": {
+        "before": {
+          "samples": 20,
+          "median_ms": 2500.845,
+          "range_ms": [
+            2475.062,
+            2549.183
+          ]
+        },
+        "after": {
+          "samples": 20,
+          "median_ms": 0.801,
+          "range_ms": [
+            0.749,
+            0.972
+          ]
+        }
+      }
+    },
+    "db/seen_bell_generic": {
+      "after": {
+        "median_ms": 0.08085,
+        "median_95pct_ci_ms": [
+          0.08013,
+          0.08159
+        ],
+        "samples": 100
+      },
+      "separate_prepared_statement_comparison_ms": {
+        "before": {
+          "samples": 20,
+          "median_ms": 0.1045,
+          "range_ms": [
+            0.095,
+            0.19
+          ]
+        },
+        "after": {
+          "samples": 20,
+          "median_ms": 0.083,
+          "range_ms": [
+            0.077,
+            0.118
+          ]
+        }
+      }
+    }
+  }
+}

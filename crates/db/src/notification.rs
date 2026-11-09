@@ -1754,12 +1754,40 @@ pub async fn lemmy_unread_counts(
     })
 }
 
-/// Whether any notification the account can browse (the default listing's
-/// visibility: policy-filtered rows and filtered senders excluded) is newer
-/// than the user's `notifications` marker. A single indexed probe, cheap
-/// enough to run on every web page render for the navigation bell's dot.
-pub async fn has_unread(pool: &PgPool, user_id: i64, account_id: i64) -> Result<bool, DbError> {
-    has_unread_filtered(pool, user_id, account_id, false).await
+/// Whether the navigation bell should show any visible unread activity, including
+/// explicit unread overrides below the marker. The scalar marker is an index
+/// bound, not a join filter: a caught-up reader should not run visibility and
+/// sender policy for every historical notification.
+pub async fn has_unread<'e>(
+    executor: impl sqlx::PgExecutor<'e>,
+    user_id: i64,
+    account_id: i64,
+) -> Result<bool, DbError> {
+    Ok(sqlx::query_scalar::<_, bool>(r"
+        WITH delivery_kinds AS MATERIALIZED (
+            SELECT CASE WHEN NOT EXISTS (
+                SELECT 1 FROM notification_delivery_preferences
+                WHERE account_id=$2 AND NOT in_app
+            ) THEN NULL::text[] ELSE ARRAY(
+                SELECT kind FROM unnest(ARRAY['mention','status','reblog','follow','follow_request','favourite','music.favourite','music.share','music.download','webmention','poll','update','severed_relationships','moderation_warning','annual_report','admin.sign_up','admin.report','quote','quoted_update','live','added_to_collection','collection_update','pleroma:emoji_reaction','event.participation','event.accepted','event.rejected','event.changed','event.invite','plamenu:actor.follow','plamenu:actor.follow_request','plamenu:actor.favourite','plamenu:actor.reblog','plamenu:actor.emoji_reaction','plamenu:actor.comment','plamenu:actor.mention','plamenu:actor.quote','plamenu:actor.status','plamenu:actor.invitation','plamenu:actor.transfer']::text[]) AS k(kind)
+                WHERE NOT EXISTS (SELECT 1 FROM notification_delivery_preferences p
+                    WHERE p.account_id=$2 AND p.kind=k.kind AND NOT p.in_app)
+            ) END AS kinds
+        ), marker_value AS (
+            SELECT COALESCE((SELECT last_read_id FROM markers WHERE user_id=$1 AND timeline='notifications'),0) AS id
+        )
+        SELECT EXISTS (
+            SELECT 1 FROM notifications n
+            WHERE n.account_id=$2 AND n.id>(SELECT id FROM marker_value) AND NOT n.filtered
+              AND notification_visible(n.account_id,n.id,n.report_id) AND NOT sender_filtered($2,n.from_account_id) AND notification_kind_for(n.reasons,(SELECT kinds FROM delivery_kinds)) IS NOT NULL
+              AND NOT EXISTS(SELECT 1 FROM lemmy_notification_read_overrides o WHERE o.account_id=$2 AND o.notification_id=n.id AND o.read)
+            UNION ALL
+            SELECT 1 FROM lemmy_notification_read_overrides o
+            JOIN notifications n ON n.id=o.notification_id
+            WHERE o.account_id=$2 AND NOT o.read AND n.account_id=$2 AND n.id<=(SELECT id FROM marker_value)
+              AND NOT n.filtered AND notification_visible(n.account_id,n.id,n.report_id) AND NOT sender_filtered($2,n.from_account_id) AND notification_kind_for(n.reasons,(SELECT kinds FROM delivery_kinds)) IS NOT NULL
+        )
+    ").bind(user_id).bind(account_id).fetch_one(executor).await?)
 }
 
 pub async fn has_unread_activity(
@@ -1768,43 +1796,6 @@ pub async fn has_unread_activity(
     account_id: i64,
 ) -> Result<bool, DbError> {
     has_unread(pool, user_id, account_id).await
-}
-
-async fn has_unread_filtered(
-    pool: &PgPool,
-    user_id: i64,
-    account_id: i64,
-    exclude_direct: bool,
-) -> Result<bool, DbError> {
-    let unread = sqlx::query_scalar::<_, bool>(r"
-        -- STUBKEEP: classify direct visibility even for stubs; notification_visible separately gates notification access.
-        WITH delivery_kinds AS MATERIALIZED (
-            SELECT CASE WHEN NOT EXISTS (
-                SELECT 1 FROM notification_delivery_preferences
-                WHERE account_id=$2 AND NOT in_app
-            ) THEN $3::text[] ELSE ARRAY(
-                SELECT kind FROM unnest(COALESCE($3::text[],ARRAY['mention','status','reblog','follow','follow_request','favourite','music.favourite','music.share','music.download','webmention','poll','update','severed_relationships','moderation_warning','annual_report','admin.sign_up','admin.report','quote','quoted_update','live','added_to_collection','collection_update','pleroma:emoji_reaction','event.participation','event.accepted','event.rejected','event.changed','event.invite','plamenu:actor.follow','plamenu:actor.follow_request','plamenu:actor.favourite','plamenu:actor.reblog','plamenu:actor.emoji_reaction','plamenu:actor.comment','plamenu:actor.mention','plamenu:actor.quote','plamenu:actor.status','plamenu:actor.invitation','plamenu:actor.transfer']::text[])) AS k(kind)
-                WHERE NOT EXISTS (SELECT 1 FROM notification_delivery_preferences p
-                    WHERE p.account_id=$2 AND p.kind=k.kind AND NOT p.in_app)
-            ) END AS kinds
-        ), marker_value AS (
-            SELECT COALESCE((SELECT last_read_id FROM markers WHERE user_id=$1 AND timeline='notifications'),0) AS id
-        )
-        SELECT EXISTS (
-            SELECT 1 FROM notifications n CROSS JOIN marker_value m
-            WHERE n.account_id=$2 AND n.id>m.id AND NOT n.filtered
-              AND (NOT $4 OR NOT EXISTS(SELECT 1 FROM statuses s WHERE s.id=n.status_id AND s.visibility='direct'))
-              AND notification_visible(n.account_id,n.id,n.report_id) AND NOT sender_filtered($2,n.from_account_id) AND notification_kind_for(n.reasons,(SELECT kinds FROM delivery_kinds)) IS NOT NULL
-              AND NOT EXISTS(SELECT 1 FROM lemmy_notification_read_overrides o WHERE o.account_id=$2 AND o.notification_id=n.id AND o.read)
-            UNION ALL
-            SELECT 1 FROM lemmy_notification_read_overrides o
-            JOIN notifications n ON n.id=o.notification_id CROSS JOIN marker_value m
-            WHERE o.account_id=$2 AND NOT o.read AND n.account_id=$2 AND n.id<=m.id
-              AND (NOT $4 OR NOT EXISTS(SELECT 1 FROM statuses s WHERE s.id=n.status_id AND s.visibility='direct'))
-              AND NOT n.filtered AND notification_visible(n.account_id,n.id,n.report_id) AND NOT sender_filtered($2,n.from_account_id) AND notification_kind_for(n.reasons,(SELECT kinds FROM delivery_kinds)) IS NOT NULL
-        )
-    ").bind(user_id).bind(account_id).bind(Option::<Vec<String>>::None).bind(exclude_direct).fetch_one(pool).await?;
-    Ok(unread)
 }
 
 #[cfg(test)]

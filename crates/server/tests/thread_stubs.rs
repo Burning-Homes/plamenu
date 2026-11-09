@@ -259,8 +259,21 @@ async fn an_inbound_delete_with_a_local_reply_leaves_a_stub(pool: PgPool) {
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn the_web_thread_renders_a_tombstone_card(pool: PgPool) {
-    let (_, token) = user_with_token(&pool, "alice").await;
-    let (_, _, leaf_id) = stubbed_middle(&pool, &token).await;
+    let (alice, token) = user_with_token(&pool, "alice").await;
+    let (root_id, mid_id, leaf_id) = stubbed_middle(&pool, &token).await;
+    let parent = Some(leaf_id.parse().unwrap());
+    let reply = status::create_local(
+        &pool,
+        status::NewLocalStatus::new(alice.id, "public continuation", "public", parent),
+    )
+    .await
+    .unwrap();
+    let hidden = status::create_local(
+        &pool,
+        status::NewLocalStatus::new(alice.id, "private continuation", "direct", parent),
+    )
+    .await
+    .unwrap();
 
     let request = Request::builder()
         .uri(format!("/@alice/{leaf_id}"))
@@ -270,6 +283,18 @@ async fn the_web_thread_renders_a_tombstone_card(pool: PgPool) {
     assert_eq!(response.status(), StatusCode::OK);
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
     let body = String::from_utf8(bytes.to_vec()).unwrap();
+    let (ancestors, focus_and_replies) = body.split_once(r#"class="thread__focus""#).unwrap();
+    let card = |id: &str| format!(r#"id="post-{id}""#);
+    assert!(ancestors.find(&card(&root_id)).unwrap() < ancestors.find(&card(&mid_id)).unwrap());
+    assert!(!ancestors.contains(&card(&leaf_id)));
+    assert!(
+        focus_and_replies.find(&card(&leaf_id)).unwrap()
+            < focus_and_replies
+                .find(&card(&reply.id.to_string()))
+                .unwrap()
+    );
+    assert!(!body.contains(&card(&hidden.id.to_string())));
+    assert!(!body.contains("private continuation"));
     assert!(
         body.contains("status--tombstone"),
         "the stub must render the dedicated tombstone card"

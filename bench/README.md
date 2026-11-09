@@ -157,6 +157,14 @@ Link-crawl and delivery drains require full 20-job batches and verify the
 remaining queues after sampling. Their fixture capacities include warm-up
 iterations; increasing queue capacity does not change the link-crawl target set.
 
+The signed-in and anonymous thread cases each require all 41 rendered cards
+from the 100-reply fixture (the focus and one page of replies). Two separate
+database cases, `db/seen_bell_custom` and `db/seen_bell_generic`, measure the
+navigation bell with at least 1,000 notifications already read. They force the
+respective PostgreSQL plan on one connection and move the marker only inside
+a transaction that is rolled back. The router benchmarks keep the server's
+ordinary plan selection.
+
 The router runs without a listening socket, HTTP parsing, or TLS. The dev
 PostgreSQL configuration disables fsync, outbound delivery is stubbed, and
 rate limiting is disabled. ActivityPub GETs are unsigned with authorized fetch

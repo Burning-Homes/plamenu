@@ -2555,7 +2555,8 @@ fn web_cases(fx: &Fixture) -> Vec<ReadCase> {
             cookie(),
             20_000,
         )
-        .containing("bench_sparse"),
+        .containing("bench_sparse")
+        .exactly(r#"id="post-"#, 41),
         // The same thread with no session — the crawler, the unfurler and
         // anybody following a link from elsewhere. `api/public_federated_anon`
         // was the only bench driving a `viewer = None` render, and it does not
@@ -2566,7 +2567,8 @@ fn web_cases(fx: &Fixture) -> Vec<ReadCase> {
             Auth::Anon,
             20_000,
         )
-        .containing("thread root"),
+        .containing("thread root")
+        .exactly(r#"id="post-"#, 41),
         // 20 notification entities plus the advance-only marker write — the
         // one benched page that writes on a GET.
         ReadCase::new("web_notifications", "/notifications", cookie(), 20_000)
@@ -2642,6 +2644,63 @@ fn bench_ap(criterion: &mut Criterion, rt: &Runtime, fx: &Fixture, selection: &R
     bench_reads(criterion, rt, fx, "ap", &ap_cases(fx), selection);
 }
 
+/// Every signed-in web page probes the navigation bell. A completely read inbox
+/// must bound the notification index by the marker before checking sender policy.
+/// Use one connection so both the marker and the chosen plan mode roll back.
+fn bench_seen_bell(
+    group: &mut criterion::BenchmarkGroup<'_, criterion::measurement::WallTime>,
+    rt: &Runtime,
+    fx: &Fixture,
+    user_id: i64,
+) {
+    let mut tx = rt.block_on(fx.pool.begin()).unwrap();
+    rt.block_on(async {
+        let (count, newest): (i64, i64) =
+            sqlx::query_as("SELECT count(*), max(id) FROM notifications WHERE account_id=$1")
+                .bind(fx.sparse_account)
+                .fetch_one(&mut *tx)
+                .await
+                .unwrap();
+        assert!(count >= 1_000, "the bell needs a populated inbox");
+        let marker = sqlx::query(
+            "UPDATE markers SET last_read_id=$2 WHERE user_id=$1 AND timeline='notifications'",
+        )
+        .bind(user_id)
+        .bind(newest)
+        .execute(&mut *tx)
+        .await
+        .unwrap();
+        assert_eq!(marker.rows_affected(), 1);
+    });
+    for (name, mode) in [
+        ("seen_bell_custom", "force_custom_plan"),
+        ("seen_bell_generic", "force_generic_plan"),
+    ] {
+        rt.block_on(
+            sqlx::query("SELECT set_config('plan_cache_mode',$1,true)")
+                .bind(mode)
+                .execute(&mut *tx),
+        )
+        .unwrap();
+        group.bench_function(name, |b| {
+            b.iter_custom(|count| {
+                rt.block_on(async {
+                    let started = std::time::Instant::now();
+                    for _ in 0..count {
+                        assert!(
+                            !notification::has_unread(&mut *tx, user_id, fx.sparse_account)
+                                .await
+                                .unwrap()
+                        );
+                    }
+                    started.elapsed()
+                })
+            });
+        });
+    }
+    rt.block_on(tx.rollback()).unwrap();
+}
+
 /// Direct DB/worker benches. The `api/account_statuses` bench above drives
 /// the profile listing end-to-end, but only under the sparse persona's
 /// default (`published`, `sort_at` keyset) ordering. These call
@@ -2713,6 +2772,7 @@ fn bench_db(criterion: &mut Criterion, rt: &Runtime, fx: &Fixture) {
         .block_on(user::find_by_account_id(&fx.pool, fx.sparse_account))
         .expect("load benchmark user")
         .expect("sparse benchmark account has a user");
+    bench_seen_bell(&mut group, rt, fx, sparse_user.id);
     group.bench_function("lemmy_unread_counts", |b| {
         b.to_async(rt).iter(|| async {
             notification::lemmy_unread_counts(&fx.pool, sparse_user.id, fx.sparse_account)

@@ -5,7 +5,8 @@
 # calibrated: date of calibration. known-bad entries cannot qualify for release.
 # Values are specific to the dataset and calibration machine.
 # Status-rendering query ceilings include one bulk mini-app invitation lookup
-# per rendered batch (two for federated public pages, profiles, and threads).
+# per rendered batch (two for federated public pages and profiles). Thread
+# pages render their visible ancestors, focus and replies together.
 # Query counts verified 2026-10-04; timing, size, and ratio limits are unchanged.
 # nplus1_guard exercises populated invitation cards as the page size grows.
 
@@ -67,6 +68,10 @@
 "db/by_account_published" = { ms = 1.53, calibrated = "2026-08-22" }
 "db/by_account_received" = { ms = 1.53, calibrated = "2026-08-22" }
 
+# The navigation bell over 1,000 seen notifications; exercise both PostgreSQL plans.
+"db/seen_bell_custom" = { ms = 1.641, calibrated = "2026-11-10" }
+"db/seen_bell_generic" = { ms = 0.162, calibrated = "2026-11-10" }
+
 # Batch lookup of 20 native IDs.
 "db/lemmy_aliases_20_warm" = { ms = 0.162, calibrated = "2026-08-12" }
 
@@ -113,10 +118,10 @@
 
 # Includes the profile’s identity-proof lookup.
 "web/web_profile" = { ms = 39.8, queries = 84, bytes = 228934, calibrated = "2026-08-22" }
-"web/web_thread" = { ms = 41.0, queries = 92, bytes = 407594, calibrated = "2026-08-22" }
+"web/web_thread" = { ms = 33.2, queries = 54, bytes = 407594, calibrated = "2026-11-10" }
 
 # The thread page without an authenticated session.
-"web/web_thread_anon" = { ms = 31.1, queries = 64, bytes = 197313, calibrated = "2026-08-22" }
+"web/web_thread_anon" = { ms = 18.5, queries = 33, bytes = 197313, calibrated = "2026-11-10" }
 "write/inbox_announce" = { ms = 7.0, calibrated = "2026-09-02" }
 "write/inbox_create_note" = { ms = 3.89, calibrated = "2026-07-28" }
 "write/inbox_create_reply" = { ms = 4.84, calibrated = "2026-07-28" }

@@ -211,6 +211,14 @@ impl ComposeCtx {
     /// instance limits — everything the composer renders from.
     async fn load(state: &AppState, user: &WebUser) -> Result<Self, ApiError> {
         let settings = settings_for(user, state).await?;
+        Self::from_settings(state, user, &settings).await
+    }
+
+    async fn from_settings(
+        state: &AppState,
+        user: &WebUser,
+        settings: &UserSettings,
+    ) -> Result<Self, ApiError> {
         let enabled = user::posting_languages(&state.pool, user.current.user.id).await?;
         Ok(Self {
             csrf: user.csrf.clone(),
@@ -4257,29 +4265,38 @@ pub(crate) async fn thread_view(
     let mut descendants = visible(state, raw_descendants, viewer_id).await?;
     status::promote_self_replies(&mut descendants, &self_replies);
 
-    let mut ancestor_entities =
-        render_statuses(&state.pool, &state.config.domain, &ancestors, viewer_id).await?;
-    let mut focus_entity =
-        render_status(&state.pool, &state.config.domain, &focus, viewer_id).await?;
+    // Render the visible thread once. Each input produces one entity in input
+    // order, so the focus can still be annotated and displayed separately.
+    let focus_at = ancestors.len();
+    let mut thread = ancestors;
+    thread.reserve(1 + descendants.len());
+    thread.push(focus);
+    thread.extend(descendants);
+    let mut rendered =
+        render_statuses(&state.pool, &state.config.domain, &thread, viewer_id).await?;
+    let focus = thread.swap_remove(focus_at);
+    drop(thread);
+    let (ancestor_entities, rest) = rendered
+        .split_at_mut_checked(focus_at)
+        .ok_or(ApiError::NotFound)?;
+    let (focus_entity, descendant_entities) = rest.split_first_mut().ok_or(ApiError::NotFound)?;
     if let Some(viewer) = viewer_id
         && focus.object_type.as_deref() == Some("Video")
     {
-        crate::video_history::annotate(state, viewer, &mut focus_entity).await?;
+        crate::video_history::annotate(state, viewer, focus_entity).await?;
     }
-    let mut descendant_entities =
-        render_statuses(&state.pool, &state.config.domain, &descendants, viewer_id).await?;
 
     let translation_error = apply_focus_translation(
         state,
         settings.as_ref(),
         viewer_id,
         &focus,
-        &mut focus_entity,
+        focus_entity,
         translate,
     )
     .await;
 
-    let permalink = view::Status(&focus_entity).permalink();
+    let permalink = view::Status(focus_entity).permalink();
     let viewer = viewer_id.map(|id| id.to_string());
     let locale = session.as_ref().map_or(request_locale, |user| user.locale);
     let ctx = view::Ctx {
@@ -4292,8 +4309,8 @@ pub(crate) async fn thread_view(
             session.as_ref().zip(settings.as_ref()),
             ancestor_entities
                 .iter()
-                .chain([&focus_entity])
-                .chain(&descendant_entities),
+                .chain([&*focus_entity])
+                .chain(descendant_entities.iter()),
         )
         .await?,
         locale,
@@ -4306,8 +4323,8 @@ pub(crate) async fn thread_view(
     // The reply composer is the same full editor as `/compose`, so a reply has
     // the content warning, media+alt, poll and visibility controls a top-level
     // post does — driven by the viewer's posting defaults.
-    let compose = match &session {
-        Some(user) => Some(ComposeCtx::load(state, user).await?),
+    let compose = match session.as_ref().zip(settings.as_ref()) {
+        Some((user, settings)) => Some(ComposeCtx::from_settings(state, user, settings).await?),
         None => None,
     };
     // A reply opens at the parent's visibility when that's stricter than the
@@ -4331,7 +4348,7 @@ pub(crate) async fn thread_view(
         }),
         _ => None,
     };
-    let focus_id = view::Status(&focus_entity).id().to_owned();
+    let focus_id = view::Status(focus_entity).id().to_owned();
     // The inline reply opens with the thread's handles pasted in (Mastodon's
     // convention) — without them a reply carries no Mention tags and
     // Mastodon-lineage recipients are never notified. The direct-locked
@@ -4370,7 +4387,7 @@ pub(crate) async fn thread_view(
                 .collect();
         for entity in ancestor_entities
             .iter_mut()
-            .chain(std::iter::once(&mut focus_entity))
+            .chain(std::iter::once(&mut *focus_entity))
             .chain(descendant_entities.iter_mut())
         {
             if let Some(id) = view::displayed_status_id(entity) {
@@ -4396,8 +4413,8 @@ pub(crate) async fn thread_view(
         section.column {
             @if focus.visibility=="direct" {nav {a href="/conversations" {(locale.text("page-private-mentions"))}}}
             @if !ancestor_entities.is_empty() {
-                div.thread__ancestors { (view::feed(&ancestor_entities, &ctx)) }
-            } @else if let Some(uri) = view::Status(&focus_entity).in_reply_to_uri() {
+                div.thread__ancestors { (view::feed(ancestor_entities, &ctx)) }
+            } @else if let Some(uri) = view::Status(focus_entity).in_reply_to_uri() {
                 // The focus is a reply whose parent was never fetched, so there
                 // are no ancestors to walk. Stand a placeholder card in their
                 // place so the thread reads as a reply and links to the original.
@@ -4412,7 +4429,7 @@ pub(crate) async fn thread_view(
                 @if let Some(message) = &translation_error {
                     p.thread__translate-error { (message) }
                 }
-                (view::status_detail(&view::Status(&focus_entity), &ctx))
+                (view::status_detail(&view::Status(focus_entity), &ctx))
                 @if let Some(url)=discussion {(super::chat::panel(url,locale))}
             }
             @if !live_replays.is_empty() {
@@ -4442,7 +4459,7 @@ pub(crate) async fn thread_view(
                     session.as_ref().map_or_else(Locale::default, |user| user.locale)))
             }
             @if !descendant_entities.is_empty() {
-                (view::feed(&descendant_entities, &ctx))
+                (view::feed(descendant_entities, &ctx))
             }
         }
     };
@@ -4454,7 +4471,7 @@ pub(crate) async fn thread_view(
         .and_then(|a| a.get("noindex"))
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let focus_view = view::Status(&focus_entity);
+    let focus_view = view::Status(focus_entity);
     let mut meta = super::meta::status_page(
         super::meta::site_name(state).await?,
         &state.config.account_domain,

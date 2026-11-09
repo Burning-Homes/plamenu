@@ -78,6 +78,7 @@ CSRF tokens. Do not commit those dumps.
 | Discovery server directory | Up to 200 candidate sources, two instance policy reads per eligible candidate, then one full icon blob per displayed source just to decide whether to emit an image URL. |
 | Mastodon v2 filter list | Two ordered child reads for every owned filter, even those with no rules. The existing v1 keyword and timeline matching paths already batch. |
 | Discovery recommendations, topics and wider search | Up to 2,000 journey candidates are checked one by one until a page fills. Post cards recheck the author's listing consent; video cards reread details and recommendation eligibility. Wider search checks per-source readiness. Benchmark a sparse/rejected journey as well as a full page before batching: tombstones, consent withdrawal and per-user moderation must remain live. |
+| Reply composer | Every unlocked signed-in thread fetches the viewer’s reusable uploads, even before opening the picker. Measure a large upload library and preserve the no-JavaScript form before changing when choices load. |
 | Other Lemmy lists | Person details fetches up to `page × limit` account statuses and skips the offset in Rust; a deep page can transfer most of a prolific account’s posts. Comment rendering walks parents; community lists build aggregate and relationship views separately for each group. These require different fixtures than post feeds (deep threads, many groups). |
 | Notifications | The request inbox serializes the sender and last status per request. Admin report notifications load each report and its authorized projection. Ordinary grouped notification fixtures do not exercise these branches. |
 | Music clients | Subsonic playlist listings compute statistics per collection (including source visibility); download lists check container access and resolve each selected playable for up to 51 downloads. Use a library with many nonempty playlists and revoked sources before changing this. |
@@ -144,3 +145,45 @@ With a forced custom plan, the separate extension and audience lookups touched
 122. These are shared-buffer accesses during execution, not physical reads.
 The temporary table disappeared at disconnect. Native room, clip and audience
 semantics are covered by integration tests rather than this synthetic plan.
+
+## Thread rendering and the navigation bell
+
+The thread page separately hydrated visible ancestors, the focus and visible
+replies. All three use the same viewer. It now renders one ordered batch after
+the existing visibility checks, splits it for display, and reuses the viewer
+settings already loaded for the reply composer. The focused card keeps its
+own translation, video history and moderation controls. The benchmark checks
+all 41 cards; the regression test also opens a thread with a deleted ancestor
+and an inaccessible direct reply.
+
+The first combined render cut SQL on a signed-in thread from 95 to 54, yet its
+median **rose from 19.82 to 228.82 ms**. An anonymous request dropped from 66
+to 33 statements and from 11.79 to 9.50 ms. Tracing the signed-in request
+identified a separate cost in the navigation bell, shared by all signed-in
+pages. The original renderer could hit the same slow plan during preparation;
+a fast warm median was hiding it.
+
+PostgreSQL could join the notifications to the read marker *after* evaluating
+sender and visibility policy. For a fully read account with 1,000 notifications,
+the custom plan evaluated 1,000 historical rows and discarded 989 surviving
+rows at the join. It touched 77,049 shared buffers; the generic plan touched
+three. The query now uses the marker as a scalar index bound in both branches:
+new notifications above the marker and explicit unread overrides below it.
+Both custom and generic plans touched three buffers. Explicit read overrides,
+filtered senders, per-kind delivery preferences and report visibility still
+apply. No index or schema change was necessary.
+
+With the indexed bell probe, the signed-in thread measured **16.56 ms / 54 SQL**
+and the anonymous thread **9.20 ms / 33 SQL**. Both returned the same HTML as
+the original after substituting the session CSRF token and mapping each unique
+ALT popover's button and target to its corresponding ID. All 30 notification
+requests remained byte-identical at **16.89 ms / 67 SQL**. Across all 44 routed
+read cases, none exceeded its statement ceiling.
+
+The [second measurement record](../bench/investigations/2026-11-10-shared-reads.json)
+includes the unsuccessful intermediate trial and the forced-plan results.
+On one prepared SQL connection, the custom plan's median across 20 timed
+executions fell from 2,500.85 to 0.80 ms; the generic plan stayed fast (0.10
+to 0.08 ms). These are direct database timings on a fully read inbox, not a
+claim about typical web requests. All five final calibration cases passed the
+strict filtered grader.
