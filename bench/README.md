@@ -158,6 +158,11 @@ Link-crawl and delivery drains require full 20-job batches and verify the
 remaining queues after sampling. Their fixture capacities include warm-up
 iterations; increasing queue capacity does not change the link-crawl target set.
 
+The favourite write uses 24 equal-sized samples over six seconds. Each request
+interacts with a distinct remote status. The earliest sample in the former
+linear schedule covered only six targets, and two full runs exceeded 15%
+median absolute deviation. The latency and dispersion limits stay in force.
+
 The signed-in and anonymous thread cases each require all 41 rendered cards
 from the 100-reply fixture (the focus and one page of replies). Two separate
 database cases, `db/seen_bell_custom` and `db/seen_bell_generic`, measure the

@@ -1924,11 +1924,26 @@ fn bench_write(criterion: &mut Criterion, rt: &Runtime, fx: &Fixture) {
         ("post_favourite", &fx.fav_targets, "favourite", &favourites),
         ("post_boost", &fx.boost_targets, "reblog", &boosts),
     ] {
+        if action == "favourite" {
+            // A linear first sample covered just six different targets in the
+            // full run. Give every sample a similarly sized mix of real posts.
+            group
+                .sample_size(24)
+                .measurement_time(Duration::from_secs(6))
+                .sampling_mode(criterion::SamplingMode::Flat);
+        } else {
+            group
+                .sample_size(10)
+                .measurement_time(MEASUREMENT)
+                .sampling_mode(criterion::SamplingMode::Auto);
+        }
         group.bench_function(name, |b| {
             b.to_async(rt).iter_batched(
                 || {
                     let n = counter.fetch_add(1, Ordering::Relaxed) as usize;
-                    let id = targets[n % targets.len()];
+                    let id = targets
+                        .get(n)
+                        .expect("distinct interaction targets exhausted");
                     Request::builder()
                         .method("POST")
                         .uri(format!("/api/v1/statuses/{id}/{action}"))
