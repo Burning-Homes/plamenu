@@ -11,6 +11,7 @@ nav-lists = Lists
 nav-groups = Groups
 videos-title = Videos
 studio-title = Video studio
+compose-video-settings = Publishing settings
 studio-options = Description and publishing settings
 studio-source-details = Schedule and check details
 studio-intro = Upload, publish and manage your videos.
@@ -2365,7 +2366,6 @@ studio-live-intro = Creating this broadcast publishes its watch page. Start your
 
 studio-live-details = Broadcast details
 
-studio-live-content = Description and content settings
 
 studio-live-schedule = Schedule and reuse
 

@@ -56,7 +56,7 @@ async function journey(page,noScript,info) {
       await expect(help).not.toHaveAttribute('open','');
     }
   }
-  await open(page,'Description and publishing settings');
+  await open(page,'Publishing settings');
   await form.getByLabel('Description',{exact:true}).fill('A short introduction.');
   await form.getByRole('combobox',{name:'Licence',exact:true}).selectOption('2');
   if(!noScript) await expect(page.locator('[data-video-licence-status]')).toBeVisible();
@@ -81,7 +81,7 @@ async function journey(page,noScript,info) {
   let live=page.locator('form[action="/web/videos/live"]');
   await expect(live.getByRole('combobox',{name:'Visibility',exact:true})).toBeVisible();
   await live.getByLabel('Video title',{exact:true}).fill('UX validation only');
-  await open(page,'Description and content settings');
+  await open(page,'Publishing settings');
   await live.getByLabel('Description',{exact:true}).fill('Keep this description through errors.');
   await live.getByRole('combobox',{name:'Licence',exact:true}).selectOption('2');
   await open(page,/Playback settings/);

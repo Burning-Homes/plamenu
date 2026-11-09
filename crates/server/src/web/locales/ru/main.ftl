@@ -11,6 +11,7 @@ nav-lists = Списки
 nav-groups = Группы
 videos-title = Видео
 studio-title = Видеостудия
+compose-video-settings = Настройки публикации
 studio-options = Описание и настройки публикации
 studio-source-details = Расписание и сведения о проверках
 studio-intro = Загружайте, публикуйте и управляйте своими видео.
@@ -2387,7 +2388,6 @@ studio-live-intro = Страница трансляции будет опубл�
 
 studio-live-details = Сведения о трансляции
 
-studio-live-content = Описание и настройки содержимого
 
 studio-live-schedule = Расписание и повторные эфиры
 

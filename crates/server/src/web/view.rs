@@ -5046,15 +5046,43 @@ fn event_compose_details(event: &EventCompose, active: bool, locale: Locale) -> 
     }
 }
 
-pub(super) fn media_creation_navigation(locale: Locale, active: &str) -> Markup {
-    html! {details.compose-kind-menu {
-        summary {(locale.text("compose-post-type")) ": " (locale.text(if active=="live" {"media-create-live"} else {"media-create-video"}))}
-        nav aria-label=(locale.text("media-create-title")) {
-            @for (href, label) in [("/compose", "compose-kind-note"), ("/compose?kind=article", "compose-kind-article"), ("/compose?kind=event", "compose-event"), ("/compose?kind=audio", "compose-kind-audio"), ("/videos/upload", "media-create-video"), ("/videos/live/new", "media-create-live")] {
-                a href=(href) {(locale.text(label))}
+pub(super) const COMPOSE_KINDS: [(&str, &str, &str); 6] = [
+    ("note", "compose-kind-note", "/compose"),
+    ("article", "compose-kind-article", "/compose?kind=article"),
+    ("event", "compose-event", "/compose?kind=event"),
+    ("audio", "compose-kind-audio", "/compose?kind=audio"),
+    ("video", "media-create-video", "/videos/upload"),
+    ("live", "media-create-live", "/videos/live/new"),
+];
+
+fn compose_kind_picker(locale: Locale, active: &str, group: bool) -> Markup {
+    html! {
+        label.compose__kind {
+            span { (locale.text("compose-post-type")) }
+            select name="post_kind" data-compose-kind {
+                @for (kind, label, href) in COMPOSE_KINDS {
+                    @if !group || matches!(kind, "note" | "article") {
+                        option data-href=(href) value=(kind) selected[kind == active] { (locale.text(label)) }
+                    }
+                }
             }
         }
-    }}
+    }
+}
+
+pub(super) fn media_composer(locale: Locale, active: &str, editor: &Markup) -> Markup {
+    html! {
+        section.column {
+            h1 { (locale.text("compose-new")) }
+            div.compose-form.video-form {
+                form.compose__type-row method="get" action="/compose/type" data-compose-navigation {
+                    (compose_kind_picker(locale, active, false))
+                    button type="submit" { (locale.text("compose-change-type")) }
+                }
+                (editor)
+            }
+        }
+    }
 }
 
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)] // one flat form covering every compose surface
@@ -5168,21 +5196,11 @@ pub fn full_compose_form(
 
             @if reply.is_none() {
                 div.compose__type-row {
-                    label.compose__kind {
-                        span { (locale.text("compose-post-type")) }
-                        select name="post_kind" data-compose-kind {
-                            @for (value, message) in [("note", "compose-kind-note"), ("article", "compose-kind-article"), ("event", "compose-event"), ("audio", "compose-kind-audio"), ("video", "media-create-video"), ("live", "media-create-live")] {
-                                @if group.is_none() || matches!(value,"note"|"article") {
-                                    option value=(value) selected[kind == value] { (locale.text(message)) }
-                                }
-                            }
+                    (compose_kind_picker(locale, kind, group.is_some()))
+                    noscript {
+                        button type="submit" name="op" value="change_kind" formnovalidate {
+                            (locale.text("compose-change-type"))
                         }
-                    }
-
-                }
-                noscript {
-                    button type="submit" name="op" value="change_kind" formnovalidate {
-                        (locale.text("compose-change-type"))
                     }
                 }
             } @else {

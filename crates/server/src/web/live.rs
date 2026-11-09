@@ -245,73 +245,49 @@ pub(super) async fn creation_form(
         dvr_window_seconds: 600,
         latency_mode: 1,
     });
-    let body = html! {
-        section.column.video-form {
-            h1 { (locale.text("videos-live-title")) }
-            (super::view::media_creation_navigation(locale, "live"))
-            p.video-form__intro { (locale.text("studio-live-intro")) }
-            p.settings-field__hint {(locale.text("studio-required"))}
-            @if let Some(error)=error {p.settings__error role="alert" {(error)}}
-
-                form.settings-form method="post" action="/web/videos/live" data-live-schedules
+    let editor = html! {
+                form.settings-form.compose method="post" action="/web/videos/live" data-live-schedules
                     data-added=(locale.text("videos-live-schedule-added"))
                     data-duplicate=(locale.text("videos-live-schedule-duplicate")) {
                     input type="hidden" name="csrf" value=(user.csrf);
-                    fieldset.settings-form__group {
-                        legend { (locale.text("studio-live-details")) }
-                        @if channels.is_empty() {input type="hidden" name="channel" value="default";}
-                        @else {                        label.settings-field {
-                            span.settings-field__label { (locale.text("videos-channel"))  span.video-form__required aria-hidden="true" {" *"} }
-                            select name="channel" aria-label=(locale.text("videos-channel")) required {
-                                @for channel in &channels {
-                                    option value=(channel.id) selected[value("channel")==channel.id.to_string()] { (channel.display_name) }
-                                }
-                            }
+                    (super::videos::composer_intro(locale, "studio-live-intro", error))
+                    fieldset.compose__type-fields {
+                        legend.visually-hidden { (locale.text("studio-live-details")) }
+                        (super::videos::composer_title(locale, value("title")))
+                        div.compose__field {
+                            label.compose__legend for="live-description" { (locale.text("videos-description")) }
+                            textarea id="live-description" name="description" rows="5" maxlength="10000" { (value("description")) }
                         }
-                        }
-                        label.settings-field {
-                            span.settings-field__label { (locale.text("videos-name"))  span.video-form__required aria-hidden="true" {" *"} }
-                            input name="title" aria-label=(locale.text("videos-name")) minlength="3" maxlength="120" required value=(value("title"));
-                        }
-                        label.settings-field {
-                            span.settings-field__label { (locale.text("videos-visibility")) }
-                            select name="visibility" {
-                                option value="public" selected[value("visibility")!="unlisted"] { (locale.text("videos-public")) }
-                                option value="unlisted" selected[value("visibility")=="unlisted"] { (locale.text("videos-unlisted")) }
-                            }
-                        }
-                        label.settings-field {
-                            span.settings-field__label { (locale.text("studio-announcement")) }
-                            select name="announcement" {
-                                @for (mode,label) in [("now","studio-announce-now"),("start","studio-announce-start"),("never","studio-announce-never")] {
-                                    option value=(mode) selected[value("announcement")==mode] {(locale.text(label))}
-                                }
-                            }
-                        }
-                        label.settings-field {
-                            span.settings-field__label { (locale.text("studio-recording")) }
-                            select name="recording" {
-                                option value="on" selected[value("recording")!="off"] { (locale.text("studio-record-on")) }
-                                option value="off" selected[value("recording")=="off"] { (locale.text("studio-record-off")) }
-                            }
-                        }
-                        label.settings-field {
-                            span.settings-field__label { (locale.text("studio-chat")) }
-                            select name="chat" {
-                                option value="on" selected[value("chat")!="off"] { (locale.text("studio-chat-on")) }
-                                option value="off" selected[value("chat")=="off"] { (locale.text("studio-chat-off")) }
-                            }
-                        }
-                        label.settings-field__choice {
-                            input type="checkbox" name="clips" value="on" checked[value("clips")=="on"];
-                            span.settings-field__label { (locale.text("studio-allow-clips")) }
-                        }
+                        (super::videos::composer_channel(locale, &channels, value("channel"), false))
+                        (super::videos::composer_visibility(locale, value("visibility")))
                         details.video-form__section open[error.is_some()] {
-                            summary {(locale.text("studio-live-content"))}
+                            summary {(locale.text("compose-video-settings"))}
                             div.video-form__section-body {
-                                div.settings-field {
-                                    label.settings-field__label for="live-description" { (locale.text("videos-description")) }
-                                    textarea id="live-description" name="description" rows="3" maxlength="10000" { (value("description")) }
+                                label.settings-field {
+                                    span.settings-field__label { (locale.text("studio-announcement")) }
+                                    select name="announcement" {
+                                        @for (mode,label) in [("now","studio-announce-now"),("start","studio-announce-start"),("never","studio-announce-never")] {
+                                            option value=(mode) selected[value("announcement")==mode] {(locale.text(label))}
+                                        }
+                                    }
+                                }
+                                label.settings-field {
+                                    span.settings-field__label { (locale.text("studio-recording")) }
+                                    select name="recording" {
+                                        option value="on" selected[value("recording")!="off"] { (locale.text("studio-record-on")) }
+                                        option value="off" selected[value("recording")=="off"] { (locale.text("studio-record-off")) }
+                                    }
+                                }
+                                label.settings-field {
+                                    span.settings-field__label { (locale.text("studio-chat")) }
+                                    select name="chat" {
+                                        option value="on" selected[value("chat")!="off"] { (locale.text("studio-chat-on")) }
+                                        option value="off" selected[value("chat")=="off"] { (locale.text("studio-chat-off")) }
+                                    }
+                                }
+                                label.settings-field__choice {
+                                    input type="checkbox" name="clips" value="on" checked[value("clips")=="on"];
+                                    span.settings-field__label { (locale.text("studio-allow-clips")) }
                                 }
                                 (super::video_workspace::language_field("videos-language", value("language"), false, "live", locale))
                                 (super::video_metadata::fields(value("category"), value("licence"), locale))
@@ -326,14 +302,14 @@ pub(super) async fn creation_form(
                             }
                         }
                     }
-                    details.video-form__section.video-form__panel open[error.is_some()] {
+                    details.video-form__section open[error.is_some()] {
                         summary {(locale.text("videos-live-playback-settings")) (playback_summary(locale,playback))}
                         div.video-form__section-body {
                             (quality_controls(locale, studio_fields(pairs).unwrap_or_default()))
                             (playback_controls(locale, playback))
                         }
                     }
-                    details.video-form__section.video-form__panel open[error.is_some() || !value("scheduled_at").is_empty() || value("permanent")=="yes"] {
+                    details.video-form__section open[error.is_some() || !value("scheduled_at").is_empty() || value("permanent")=="yes"] {
                         summary {(locale.text("studio-live-schedule"))}
                         div.video-form__section-body {
                             p.settings-field__hint {(locale.text("studio-live-schedule-intro")) " " (user.clock.name())}
@@ -363,14 +339,15 @@ pub(super) async fn creation_form(
                             }
                         }
                     }
-                    div.settings-form__actions {
-                        button type="submit" { (locale.text("videos-live-create")) }
-                        a href="/videos" {(locale.text("studio-cancel"))}
+                    div.compose__toolbar {
+                        div.compose__actions {
+                            a href="/videos" { (locale.text("studio-cancel")) }
+                            button type="submit" { (locale.text("videos-live-create")) }
+                        }
                     }
                 }
-
-        }
     };
+    let body = super::view::media_composer(locale, "live", &editor);
     Ok(layout::shell(
         &locale.text("videos-live-title"),
         Some(user),

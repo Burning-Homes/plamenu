@@ -156,6 +156,58 @@ pub async fn new_channel(user: WebUser) -> Response {
     channel_page(&user, "", "", None)
 }
 
+pub(super) fn composer_intro(locale: Locale, hint: &str, error: Option<&str>) -> Markup {
+    html! {
+        @if let Some(message) = error { p.compose__error role="alert" { (message) } }
+        div.compose__hint {
+            (locale.text(hint)) " " (locale.text("studio-required"))
+        }
+    }
+}
+
+pub(super) fn composer_title(locale: Locale, title: &str) -> Markup {
+    html! {
+        label.settings-field.compose__field {
+            span.settings-field__label.compose__legend { (locale.text("videos-name")) span.video-form__required aria-hidden="true" { " *" } }
+            input type="text" name="title" aria-label=(locale.text("videos-name")) value=(title) minlength="3" maxlength="120" required;
+        }
+    }
+}
+
+pub(super) fn composer_channel(
+    locale: Locale,
+    channels: &[account::Account],
+    selected: &str,
+    locked: bool,
+) -> Markup {
+    html! {
+        @if channels.is_empty() { input type="hidden" name="channel" value="default"; }
+        @else {
+            label.settings-field.compose__field {
+                span.settings-field__label.compose__legend { (locale.text("videos-channel")) span.video-form__required aria-hidden="true" { " *" } }
+                @if locked { input type="hidden" name="channel" value=(selected); }
+                select name="channel" aria-label=(locale.text("videos-channel")) required disabled[locked] {
+                    @for channel in channels {
+                        option value=(channel.id) selected[selected == channel.id.to_string()] { (channel.display_name) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub(super) fn composer_visibility(locale: Locale, selected: &str) -> Markup {
+    html! {
+        label.settings-field.compose__field {
+            span.settings-field__label.compose__legend { (locale.text("videos-visibility")) }
+            select name="visibility" {
+                option value="public" selected[selected != "unlisted"] { (locale.text("videos-public")) }
+                option value="unlisted" selected[selected == "unlisted"] { (locale.text("videos-unlisted")) }
+            }
+        }
+    }
+}
+
 #[allow(clippy::too_many_lines, reason = "one HTML authoring/review template")]
 pub(super) async fn page(
     state: &AppState,
@@ -199,21 +251,14 @@ pub(super) async fn page(
     } else {
         Vec::new()
     };
-    let body = html! {
-        section.column.video-form {
-            h1 { (locale.text(if preview.is_some() { "videos-review" } else { "studio-upload" })) }
-            @if preview.is_none() { (super::view::media_creation_navigation(locale, "video")) }
-            @if let Some(message) = error { p.settings__error role="alert" { (message) } }
-            @if preview.is_some() { (super::video_workspace::navigation("/videos",locale)) }
-            @if preview.is_none() {
-                p.video-form__intro { (locale.text("videos-intro")) }
-                p.settings-field__hint {(locale.text("studio-required"))}
-            }
-
-                form.settings-form data-video-upload[preview.is_none()] data-video-schedule-form[preview.is_some() && edit.is_none()] method="post"
+    let editor = html! {
+                form.settings-form.compose[preview.is_none()] data-video-upload[preview.is_none()] data-video-schedule-form[preview.is_some() && edit.is_none()] method="post"
                     action=(if edit.is_some(){format!("/web/videos/drafts/{}/alternatives",draft.media_id.unwrap())}else{"/web/videos".into()})
                     enctype=(if edit.is_some(){"application/x-www-form-urlencoded"}else{"multipart/form-data"}) {
                     input type="hidden" name="csrf" value=(user.csrf);
+                    @if preview.is_none() {
+                        (composer_intro(locale, "videos-intro", error))
+                    }
                     @if let Some(media) = &preview {
                         input type="hidden" name="media_id" value=(media.id);
                         @if let Some(file) = &media.file_name {
@@ -236,40 +281,20 @@ pub(super) async fn page(
                         @if !draft.alt.is_empty() { details { summary { (locale.text("videos-alt")) } p { (draft.alt) } } }
                         @if !draft.transcript.is_empty() { details { summary { (locale.text("videos-transcript")) } p { (draft.transcript) } } }
                     }
-                    @if edit.is_none(){fieldset.settings-form__group {
-                        legend { (locale.text("videos-details")) }
-                        @if channels.is_empty() {input type="hidden" name="channel" value="default";}
-                        @else {                        label.settings-field {
-                            span.settings-field__label { (locale.text("videos-channel"))  span.video-form__required aria-hidden="true" {" *"} }
-                            @if native { input type="hidden" name="channel" value=(draft.channel); }
-                            select name="channel" aria-label=(locale.text("videos-channel")) required disabled[native] {
-                                @for channel in &channels {
-                                    option value=(channel.id) selected[draft.channel == channel.id.to_string()] { (channel.display_name) }
-                                }
-                            }
-                        }
-                        }
-                        @if preview.is_none() && !channels.is_empty() {a.video-form__minor-action href="/videos/channels/new" {(locale.text("videos-new-channel"))}}
-                        @if preview.is_some() && edit.is_none(){p{a href=(format!("/videos/{}/sharing",draft.media_id.unwrap())){(locale.text("video-sharing-title"))}}}
-                        label.settings-field {
-                            span.settings-field__label { (locale.text("videos-name"))  span.video-form__required aria-hidden="true" {" *"} }
-                            input name="title" aria-label=(locale.text("videos-name")) value=(draft.title) minlength="3" maxlength="120" required;
-                        }
-                        label.settings-field {
-                            span.settings-field__label { (locale.text("videos-visibility")) }
-                            select name="visibility" {
-                                option value="public" selected[draft.visibility != "unlisted"] { (locale.text("videos-public")) }
-                                option value="unlisted" selected[draft.visibility == "unlisted"] { (locale.text("videos-unlisted")) }
-                            }
-                        }
-                        details.video-workspace__options.video-form__section data-video-options open[preview.is_some() || error.is_some()] {
-                        summary {(locale.text("studio-options"))}
-                        div.video-form__section-body {
+                    @if edit.is_none(){fieldset.settings-form__group[preview.is_some()].compose__type-fields[preview.is_none()] {
+                        legend.visually-hidden[preview.is_none()] { (locale.text("videos-details")) }
+                        (composer_title(locale, &draft.title))
                         div.settings-field {
-                            div.video-field__heading { label.settings-field__label for="video-description" { (locale.text("videos-description")) } (super::video_workspace::help(locale,"videos-description",&html! {p {(locale.text("videos-tags-hint"))}})) }
+                            div.video-field__heading { label.settings-field__label.compose__legend for="video-description" { (locale.text("videos-description")) } (super::video_workspace::help(locale,"videos-description",&html! {p {(locale.text("videos-tags-hint"))}})) }
                             textarea name="description" id="video-description" rows="5" maxlength="10000" { (draft.description) }
                         }
-
+                        (composer_channel(locale, &channels, &draft.channel, native))
+                        @if preview.is_none() && !channels.is_empty() {a.video-form__minor-action href="/videos/channels/new" {(locale.text("videos-new-channel"))}}
+                        @if preview.is_some(){p{a href=(format!("/videos/{}/sharing",draft.media_id.unwrap())){(locale.text("video-sharing-title"))}}}
+                        (composer_visibility(locale, &draft.visibility))
+                        details.video-workspace__options.video-form__section data-video-options open[preview.is_some() || error.is_some()] {
+                        summary {(locale.text("compose-video-settings"))}
+                        div.video-form__section-body {
                         (super::video_metadata::fields(&draft.category, &draft.licence, locale))
                         label.settings-field {
                             span.settings-field__label { (locale.text("compose-content-warning")) }
@@ -289,12 +314,12 @@ pub(super) async fn page(
                     }}
                     // Native multipart metadata must precede file bytes so quota is reserved before streaming.
                     @if preview.is_none() {
-                        fieldset.settings-form__group {
-                            legend { (locale.text("videos-file")) }
-                            p.settings-field__hint { (locale.text("studio-upload-limit")) " " (state.config.native_video.max_upload_mib) " MiB" }
-                            label.settings-field {
-                                span.settings-field__label { (locale.text("videos-file"))  span.video-form__required aria-hidden="true" {" *"} }
-                                input type="file" name="file" aria-label=(locale.text("videos-file")) accept="video/*,audio/*" required;
+                        fieldset.compose__type-fields {
+                            legend.visually-hidden { (locale.text("videos-file")) }
+                            div.compose__field {
+                                label.compose__legend for="video-file" { (locale.text("videos-file")) span.video-form__required aria-hidden="true" { " *" } }
+                                input.compose__file id="video-file" type="file" name="file" accept="video/*,audio/*" aria-label=(locale.text("videos-file")) aria-describedby="video-file-limit" required;
+                                span.compose__hint id="video-file-limit" { (locale.text("studio-upload-limit")) " " (state.config.native_video.max_upload_mib) " MiB" }
                             }
                             details.video-form__section open[error.is_some()] {
                             summary { (locale.text("studio-accessibility")) }
@@ -370,7 +395,7 @@ pub(super) async fn page(
                         }
                         p.settings__error role="alert" tabindex="-1" data-video-upload-error hidden {}
                     }
-                    div.settings-form__actions {
+                    div.settings-form__actions[preview.is_some()].compose__toolbar[preview.is_none()] {
                         @if edit.is_some(){
                             button type="submit" {(locale.text("video-edit-save-alternatives"))}
                             @if let Some(target)=edit_target{a href=(format!("/videos/{target}/edit?candidate={}",draft.media_id.unwrap())) {(locale.text("video-edit-return"))}}
@@ -379,8 +404,10 @@ pub(super) async fn page(
                             button type="submit" name="op" value="schedule" data-video-schedule-submit { (locale.text("videos-schedule-button")) }
                             a href="/videos/upload" { (locale.text("videos-start-over")) }
                         } @else {
-                            button type="submit" name="op" value="review" { (locale.text("videos-upload-review")) }
-                            a href="/videos" {(locale.text("studio-cancel"))}
+                            div.compose__actions {
+                                a href="/videos" { (locale.text("studio-cancel")) }
+                                button type="submit" name="op" value="review" { (locale.text("videos-upload-review")) }
+                            }
                         }
                     }
                 }
@@ -438,8 +465,16 @@ pub(super) async fn page(
                         }
                     }
                 }
-
-        }
+    };
+    let body = if preview.is_some() {
+        html! {section.column.video-form {
+            h1 { (locale.text("videos-review")) }
+            @if let Some(message) = error { p.settings__error role="alert" { (message) } }
+            (super::video_workspace::navigation("/videos", locale))
+            (editor)
+        }}
+    } else {
+        super::view::media_composer(locale, "video", &editor)
     };
     Ok(layout::shell(
         &locale.text("videos-title"),

@@ -4995,6 +4995,21 @@ pub async fn tag(
 }
 
 #[derive(Deserialize)]
+pub struct ComposeType {
+    post_kind: String,
+}
+
+/// The standalone type picker is a GET form so it never submits media or
+/// starts a broadcast, including when JavaScript is disabled.
+pub async fn compose_type(Query(selection): Query<ComposeType>) -> Redirect {
+    let path = view::COMPOSE_KINDS
+        .iter()
+        .find(|(kind, _, _)| *kind == selection.post_kind)
+        .map_or("/compose", |(_, _, href)| *href);
+    Redirect::to(path)
+}
+
+#[derive(Deserialize)]
 pub struct ComposeQuery {
     kind: Option<String>,
     webxdc: Option<i64>,

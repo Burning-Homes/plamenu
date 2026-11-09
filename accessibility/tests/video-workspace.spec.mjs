@@ -67,7 +67,7 @@ async function journey(page, info, noScript) {
   const options=page.locator('[data-video-options]');
   await expect(options).not.toHaveAttribute('open','');
   await options.locator(':scope > summary').press('Enter');
-  await expect(options.getByLabel('Description',{exact:true})).toBeVisible();
+  await expect(options.getByLabel('Licence',{exact:true})).toBeVisible();
   await options.locator(':scope > summary').press('Enter');
   await expect(page.locator('.video-workspace__row')).toHaveCount(0);
   await audit(page,noScript);

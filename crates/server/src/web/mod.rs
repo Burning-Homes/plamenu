@@ -600,6 +600,7 @@ pub fn router() -> Router<AppState> {
         .route("/search", get(pages::search))
         .route("/web/go", get(pages::go))
         .route("/compose", get(pages::compose_page))
+        .route("/compose/type", get(pages::compose_type))
         .route("/web/compose/suggestions", get(pages::compose_suggestions))
         .route("/settings", get(settings::index))
         .route("/settings/profile", get(settings::profile_form))

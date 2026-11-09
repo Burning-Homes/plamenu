@@ -1689,6 +1689,24 @@ img.emoji {
   min-inline-size: 0;
 }
 
+.compose__file {
+  padding: var(--space-2);
+  border-style: dashed;
+  background: var(--bg);
+  font-size: var(--text-sm);
+}
+
+.compose__file::file-selector-button {
+  padding: var(--space-2) var(--space-3);
+  margin-inline-end: var(--space-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
 /* One attachment slot: a file picker paired with its own alt-text input
    (the no-JS fallback stack). */
 .compose__media-slot {
@@ -8800,6 +8818,7 @@ a.settings-button--plain {
 /* Typed composer fields remain visible outside toolbar sections. */
 .compose__type-row {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   gap: var(--space-3);
 }
@@ -9622,10 +9641,6 @@ html:has(.vod-player:fullscreen) { scrollbar-gutter: auto; }
 .compose__kind { display: flex; align-items: center; gap: .6rem; }
 .compose__workflow { padding: 1rem; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
 .compose__workflow[hidden], [data-compose-editor][hidden] { display: none; }
-.compose-kind-menu { position: relative; align-self: start; }
-.compose-kind-menu > summary { cursor: pointer; min-block-size: 44px; padding: .6rem .85rem; border: 1px solid var(--border); border-radius: var(--radius); }
-.compose-kind-menu > nav { position: absolute; z-index: 15; min-inline-size: 12rem; padding: .4rem; display: grid; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); box-shadow: var(--shadow-sm); }
-.compose-kind-menu a { padding: .65rem; text-decoration: none; }
 .compose__attachment-body video { display: block; inline-size: 100%; max-block-size: 18rem; background: #000; }
 .compose__existing > summary { min-block-size: 44px; padding-block: .65rem; cursor: pointer; color: var(--accent); }
 .upload-filters { display:flex; flex-wrap:wrap; gap:var(--space-2); margin-block:var(--space-2); }

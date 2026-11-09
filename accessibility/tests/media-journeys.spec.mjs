@@ -11,7 +11,12 @@ async function journey(page,info,noScript) {
     await page.goto('/compose');
     const kind=page.locator('[data-compose-kind]');
     expect(await kind.locator('option').evaluateAll(es=>es.map(e=>e.value))).toEqual(['note','article','event','audio','video','live']);
-    await expect(page.locator('.media-create-nav')).toHaveCount(0);
+    await expect(kind).toHaveAccessibleName('Post type');
+    for (const [type, label] of [['article', 'Body'], ['event', 'Event name']]) {
+      await kind.selectOption(type);
+      if (noScript) await page.getByRole('button',{name:'Change type',exact:true}).click();
+      await expect(page.getByLabel(label,{exact:true})).toBeVisible();
+    }
     await kind.selectOption('video');
     if(noScript) {
       await page.getByRole('button',{name:'Change type',exact:true}).click();
@@ -19,8 +24,11 @@ async function journey(page,info,noScript) {
     }
     await expect(page).toHaveURL(/\/videos\/upload$/);
     await page.screenshot({path:info.outputPath(`upload-${width}.png`),fullPage:true,animations:'disabled',timeout:30000});
-    await page.locator('.compose-kind-menu > summary').click();
-    await page.getByRole('navigation',{name:'Create and share'}).getByRole('link',{name:'Go live',exact:true}).click();
+    await expect(page.getByRole('heading',{name:'New post',exact:true})).toBeVisible();
+    await expect(kind).toHaveValue('video');
+    await expect(page.locator('form.compose').getByLabel('Description',{exact:true})).toBeVisible();
+    await kind.selectOption('live');
+    if (noScript) await page.getByRole('button',{name:'Change type',exact:true}).click();
     await expect(page).toHaveURL(/\/videos\/live\/new$/);
     const channel=page.locator('form[action="/web/video-channels"]');
     if (await channel.count()) {
@@ -36,8 +44,17 @@ async function journey(page,info,noScript) {
     }
     await expect(page.getByRole('button',{name:'Continue to camera setup'})).toBeVisible();
     await page.screenshot({path:info.outputPath(`live-setup-${width}.png`),fullPage:true,animations:'disabled',timeout:30000});
-    await page.locator('.compose-kind-menu > summary').click();
-    await page.getByRole('navigation',{name:'Create and share'}).getByRole('link',{name:'Audio',exact:true}).click();
+    await expect(kind).toHaveValue('live');
+    await expect(page.locator('form.compose').getByLabel('Description',{exact:true})).toBeVisible();
+    await page.getByLabel('Video title',{exact:true}).fill('Unfinished broadcast');
+    await kind.selectOption('audio');
+    if (!noScript) {
+      await expect(page.locator('form.compose')).toBeHidden();
+      await kind.selectOption('live');
+      await expect(page.getByLabel('Video title',{exact:true})).toHaveValue('Unfinished broadcast');
+      await kind.selectOption('audio');
+    }
+    await page.getByRole('button',{name:'Change type',exact:true}).click();
     await page.getByLabel('Audio title',{exact:true}).fill('Evening sessions');
     await expect(page.getByText('More music details (optional)',{exact:true})).toBeVisible();
     await expect(page.getByLabel('MusicBrainz recording ID',{exact:true})).toBeHidden();

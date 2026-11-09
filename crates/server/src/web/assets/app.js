@@ -3039,7 +3039,7 @@
         route.hidden = !workflow;
         if (workflow) {
           route.querySelector('[data-compose-workflow-hint]').textContent = route.querySelector('[data-compose-workflow-hint]').dataset[value];
-          route.querySelector('a').href = value === 'live' ? '/videos/live/new' : '/videos/upload';
+          route.querySelector('a').href = kind.selectedOptions[0].dataset.href;
         }
       }
       if (workflow) { title.required=false; return; }
@@ -3068,7 +3068,7 @@
       const populated = body.value.trim() || title.value.trim() ||
         form.querySelector('.compose__attachment, [name="reuse_media[]"]:checked');
       if (['video','live'].includes(kind.value) && !populated) {
-        location.assign(kind.value === 'live' ? '/videos/live/new' : '/videos/upload');
+        location.assign(kind.selectedOptions[0].dataset.href);
         return;
       }
       sync();
@@ -3127,6 +3127,28 @@
   }
 
   function bindCompose(root) {
+    root.querySelectorAll("[data-compose-navigation]").forEach((navigation) => {
+      if (navigation.dataset.bound) return;
+      navigation.dataset.bound = "1";
+      const kind = navigation.elements.post_kind;
+      const button = navigation.querySelector("button");
+      const editor = navigation.parentElement.querySelector("form.compose");
+      let edited = !!editor.querySelector('[role="alert"]:not([hidden])');
+      const markEdited = () => { edited = true; };
+      editor.addEventListener("input", markEdited);
+      editor.addEventListener("change", markEdited);
+      button.hidden = true;
+      kind.addEventListener("change", () => {
+        const option = kind.selectedOptions[0];
+        if (edited) {
+          editor.hidden = !option.defaultSelected;
+          button.hidden = option.defaultSelected;
+        } else {
+          navigation.reset();
+          location.assign(option.dataset.href);
+        }
+      });
+    });
     root.querySelectorAll("[data-compose]").forEach((form) => {
       if (form.dataset.bound) return;
       form.dataset.bound = "1";

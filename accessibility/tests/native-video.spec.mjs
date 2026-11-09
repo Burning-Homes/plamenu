@@ -58,7 +58,7 @@ async function publish(page, projectName, noScript) {
   if (!noScript) await page.addInitScript(() => { window.__ownedVideoProfile = true; });
   await signIn(page);
   await page.goto('/videos/upload');await openVideoOptions(page);
-  await expect(page.getByRole('heading', { name: 'Upload a video', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'New post', exact: true })).toBeVisible();
   const name = `film_${randomUUID().replaceAll('-', '').slice(0, 20)}`;
   let channelName = `Films ${name}`;
   let form = page.locator('form[action="/web/videos"]');
@@ -156,7 +156,7 @@ async function publish(page, projectName, noScript) {
   await review.getByRole('button', { name: 'Publish video', exact: true }).click();
   await page.waitForURL(url => /\/@[^/]+\/\d+/.test(url.pathname));
   expect((await page.request.get(`/media/${draftId}.orig`)).status()).toBe(404);
-  await expect(page.getByText(`Browser video ${name}`, { exact: true })).toBeVisible();
+  await expect(page.locator('.thread__focus').getByText(`Browser video ${name}`, { exact: true })).toBeVisible();
   await expect(page.locator('video').first()).toBeVisible();
   await page.getByText('Poster image description', { exact: true }).click();
   await expect(page.getByText('A solid blue square.', { exact: true })).toBeVisible();
