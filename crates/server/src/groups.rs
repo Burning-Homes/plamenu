@@ -821,12 +821,21 @@ pub async fn capture_boosts(
     author: &Account,
 ) -> Result<Vec<CapturedBoost>, ApiError> {
     let groups = group_accounts_of_status(state, stored).await?;
-    let uri = crate::entities::status_uri_for_account(&state.config.domain, stored, author);
-    capture_boosts_from_groups(state, stored.id, &uri, &groups).await
+    capture_boosts_from_groups(state, stored, author, &groups).await
 }
 
 /// Capture boost rows without rereading the deletion's local-group membership.
 pub(crate) async fn capture_boosts_from_groups(
+    state: &AppState,
+    stored: &Status,
+    author: &Account,
+    groups: &[Account],
+) -> Result<Vec<CapturedBoost>, ApiError> {
+    let uri = crate::entities::status_uri_for_account(&state.config.domain, stored, author);
+    capture_boosts_for_uri(state, stored.id, &uri, groups).await
+}
+
+pub(crate) async fn capture_boosts_for_uri(
     state: &AppState,
     status_id: i64,
     uri: &str,

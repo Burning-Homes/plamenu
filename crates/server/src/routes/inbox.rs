@@ -3611,7 +3611,7 @@ async fn handle_delete(
             group_accounts = account::find_by_ids(&state.pool, &context.groups).await?;
             group_accounts.sort_unstable_by_key(|group| group.id);
             group_boosts =
-                crate::groups::capture_boosts_from_groups(state, id, object_uri, &group_accounts)
+                crate::groups::capture_boosts_for_uri(state, id, object_uri, &group_accounts)
                     .await?;
             delete_event = Some(crate::streaming::delete_event(
                 state,
