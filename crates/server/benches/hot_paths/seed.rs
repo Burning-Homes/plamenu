@@ -1271,7 +1271,8 @@ async fn seed_community_directory(pool: &PgPool, locals: &[i64], group: i64) {
         CROSS JOIN LATERAL (SELECT 'https://directory-'||src||'.bench.invalid/users/reader'||n AS uri) actor")
         .execute(pool).await.unwrap();
     let key = keys::generate_keypair().unwrap();
-    for n in 1..20 {
+    // SEED-SHAPE-UNCHANGED: community owners are local accounts 1 through 19.
+    for (n, &created_by) in locals[..20].iter().enumerate().skip(1) {
         group::create(
             pool,
             NewLocalGroup {
@@ -1283,7 +1284,7 @@ async fn seed_community_directory(pool: &PgPool, locals: &[i64], group: i64) {
                 },
                 membership_policy: MembershipPolicy::Open,
                 posting_policy: PostingPolicy::Members,
-                created_by: locals[n],
+                created_by,
             },
         )
         .await
