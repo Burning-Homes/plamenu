@@ -1552,6 +1552,14 @@ fn api_cases(fx: &Fixture) -> Vec<ReadCase> {
     let dense = || Auth::Bearer(fx.dense_token.clone());
     vec![
         ReadCase::new(
+            "lemmy_private_messages",
+            "/api/v3/private_message/list?limit=20",
+            sparse(),
+            6_000,
+        )
+        .containing("bench-dm-")
+        .exactly(r#""private_message":"#, 20),
+        ReadCase::new(
             "lemmy_comments",
             format!(
                 "/api/v3/comment/list?post_id={}&sort=Old&limit=20",
