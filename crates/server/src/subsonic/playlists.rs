@@ -11,8 +11,9 @@ use crate::{
     music_queues::Source,
 };
 
+use plamenu_db::DbError;
 use serde_json::{Value, json};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 pub(super) fn source(value: &str) -> Result<Source, Error> {
     let (kind, id) = value
@@ -50,11 +51,16 @@ pub(super) async fn songs(
     let mut result = Vec::new();
     for page in rows.chunks(100) {
         let rows = crate::music_remote::readable_entries(&state.pool, page, Some(owner)).await?;
-        let playables = music_collections::sources(state, &rows, Some(owner))
+        let federated: Vec<_> = rows
+            .iter()
+            .filter(|r| r.status_id.is_some() || r.remote_id.is_some())
+            .cloned()
+            .collect();
+        let playables = music_collections::sources(state, &federated, Some(owner))
             .await?
             .into_iter()
             .map(|row| (row.entry_id.clone(), row))
-            .collect::<std::collections::HashMap<_, _>>();
+            .collect::<HashMap<_, _>>();
         let assets = crate::music_assets::for_ids(
             state,
             &rows
@@ -71,12 +77,12 @@ pub(super) async fn songs(
             if entry.episode_id.is_some() {
                 continue;
             }
-            let Some(playable) = playables.get(&entry.id.to_string()) else {
-                continue;
-            };
             let song = if let Some(asset) = entry.asset_id.and_then(|id| assets.get(&id)) {
                 catalogue::song(asset)
             } else {
+                let Some(playable) = playables.get(&entry.id.to_string()) else {
+                    continue;
+                };
                 let source = if let Some(remote) = entry.remote_id {
                     format!("remote-{remote}")
                 } else if let Some(status) = entry.status_id {
@@ -91,12 +97,72 @@ pub(super) async fn songs(
     }
     Ok(result)
 }
-async fn entity(
-    state: &AppState,
-    owner: i64,
-    row: &Collection,
-    entries: bool,
-) -> Result<Value, Error> {
+fn playlist(row: &Collection, owner: &str, count: i64, duration: i64) -> Value {
+    json!({"id":row.id.to_string(),"name":row.name,"comment":row.description,"owner":owner,
+           "public":row.visibility=="public","songCount":count,"duration":duration.min(i64::from(i32::MAX)),
+           "created":crate::entities::rfc3339(row.updated_at).ok(),"changed":crate::entities::rfc3339(row.updated_at).ok()})
+}
+
+async fn index(state: &AppState, viewer: i64, username: Option<&str>) -> Result<Value, Error> {
+    let lists = catalogue::collections(state, viewer, "playlist").await?;
+    let ids: Vec<_> = lists.iter().map(|c| c.owner_id).collect();
+    let owners: HashMap<_, _> =
+        sqlx::query_as::<_, (i64, String)>("SELECT id,username FROM accounts WHERE id=ANY($1)")
+            .bind(&ids)
+            .fetch_all(&state.pool)
+            .await
+            .map_err(DbError::from)
+            .map_err(ApiError::from)?
+            .into_iter()
+            .collect();
+    let lists: Vec<_> = lists
+        .iter()
+        .filter(|c| {
+            username.is_none_or(|n| owners.get(&c.owner_id).is_some_and(|owner| owner == n))
+        })
+        .collect();
+    let ids: Vec<_> = lists.iter().map(|c| c.id).collect();
+    // Keep every playlist occurrence. Native tracks use the same asset ACL as
+    // the song endpoint, including track/album/collection grants and cleanup.
+    let native=sqlx::query_as::<_,(i64,i64,i64)>(concat!(
+        "WITH entries AS MATERIALIZED (SELECT collection_id,asset_id FROM music_collection_entries
+           WHERE collection_id=ANY($1) AND asset_id IS NOT NULL), allowed AS MATERIALIZED (
+           SELECT authorized.id,authorized.duration FROM (",
+        crate::music_assets::asset_query!(" WHERE t.id IN (SELECT asset_id FROM entries) ",""),
+        ") authorized) SELECT e.collection_id,count(*),sum(least(floor(a.duration),2147483647))::bigint
+           FROM entries e JOIN allowed a ON a.id=e.asset_id GROUP BY e.collection_id"
+    )).bind(&ids).bind(viewer).fetch_all(&state.pool).await.map_err(DbError::from).map_err(ApiError::from)?;
+    let mut totals: HashMap<_, _> = native.into_iter().map(|(id, n, d)| (id, (n, d))).collect();
+
+    // The catalogue resolver also handles legacy Audio references whose current
+    // readable identity is a remote track. Never infer readability from entry
+    // membership. Use immutable entry ids so a reorder cannot count one twice.
+    let mut after: Option<i64> = None;
+    loop {
+        let rows:Vec<Entry>=sqlx::query_as("SELECT * FROM music_collection_entries
+            WHERE collection_id=ANY($1) AND (remote_id IS NOT NULL OR status_id IS NOT NULL) AND ($2::bigint IS NULL OR id>$2)
+            ORDER BY id LIMIT 100").bind(&ids).bind(after).fetch_all(&state.pool).await.map_err(DbError::from).map_err(ApiError::from)?;
+        let Some(last) = rows.last() else { break };
+        after = Some(last.id);
+        for (entry, song) in songs(state, viewer, &rows).await? {
+            let (count, duration) = totals.entry(entry.collection_id).or_default();
+            *count += 1;
+            *duration += song["duration"].as_i64().unwrap_or_default();
+        }
+        if rows.len() < 100 {
+            break;
+        }
+    }
+    let mut playlists = Vec::with_capacity(lists.len());
+    for row in lists {
+        let owner = owners.get(&row.owner_id).ok_or(ApiError::NotFound)?;
+        let (count, duration) = totals.get(&row.id).copied().unwrap_or_default();
+        playlists.push(playlist(row, owner, count, duration));
+    }
+    Ok(json!({"playlists":{"playlist":playlists}}))
+}
+
+async fn entity(state: &AppState, owner: i64, row: &Collection) -> Result<Value, Error> {
     let songs = song_entries(state, owner, row).await?;
     let owner = plamenu_db::account::find_by_id(&state.pool, row.owner_id)
         .await
@@ -104,12 +170,15 @@ async fn entity(
         .ok_or(ApiError::NotFound)?;
     let duration = songs
         .iter()
-        .filter_map(|(_, song)| song["duration"].as_f64())
-        .sum::<f64>();
-    let mut value = json!({"id":row.id.to_string(),"name":row.name,"comment":row.description,"owner":owner.username,"public":row.visibility=="public","songCount":songs.len(),"duration":catalogue::rounded_seconds(duration),"created":crate::entities::rfc3339(row.updated_at).ok(),"changed":crate::entities::rfc3339(row.updated_at).ok()});
-    if entries {
-        value["entry"] = json!(songs.into_iter().map(|(_, song)| song).collect::<Vec<_>>());
-    }
+        .filter_map(|(_, song)| song["duration"].as_i64())
+        .sum();
+    let mut value = playlist(
+        row,
+        &owner.username,
+        i64::try_from(songs.len()).unwrap_or(i64::MAX),
+        duration,
+    );
+    value["entry"] = json!(songs.into_iter().map(|(_, song)| song).collect::<Vec<_>>());
     Ok(value)
 }
 async fn require(state: &AppState, owner: i64, params: &Params) -> Result<Collection, Error> {
@@ -135,20 +204,10 @@ pub async fn dispatch(
     params: &Params,
 ) -> Result<Value, Error> {
     match method {
-        "getPlaylists" => {
-            let username = params.get("username");
-            let mut playlists = Vec::new();
-            for row in catalogue::collections(state, principal.owner, "playlist").await? {
-                let value = entity(state, principal.owner, &row, false).await?;
-                if username.is_none_or(|name| value["owner"].as_str() == Some(name)) {
-                    playlists.push(value);
-                }
-            }
-            Ok(json!({"playlists":{"playlist":playlists}}))
-        }
+        "getPlaylists" => index(state, principal.owner, params.get("username")).await,
         "getPlaylist" => {
             let row = require(state, principal.owner, params).await?;
-            Ok(json!({"playlist":entity(state,principal.owner,&row,true).await?}))
+            Ok(json!({"playlist":entity(state,principal.owner,&row).await?}))
         }
         "deletePlaylist" => {
             principal.require_manage()?;
@@ -160,7 +219,7 @@ pub async fn dispatch(
             principal.require_manage()?;
             let row = edit(state, principal, method, params).await?;
             if method == "createPlaylist" {
-                Ok(json!({"playlist":entity(state,principal.owner,&row,true).await?}))
+                Ok(json!({"playlist":entity(state,principal.owner,&row).await?}))
             } else {
                 Ok(json!({}))
             }

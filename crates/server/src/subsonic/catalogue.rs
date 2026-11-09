@@ -27,12 +27,13 @@ fn compact(mut value: Value) -> Value {
 }
 pub(super) fn rounded_seconds(seconds: f64) -> i64 {
     if seconds.is_finite() {
-        seconds
-            .clamp(0.0, 2_147_483_647.0)
-            .floor()
-            .to_string()
-            .parse()
-            .unwrap_or(0)
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "finite nonnegative protocol seconds are clamped to i32::MAX and truncated"
+        )]
+        {
+            seconds.clamp(0.0, f64::from(i32::MAX)) as i64
+        }
     } else {
         0
     }

@@ -3538,6 +3538,9 @@ pub async fn render_statuses(
     items: &[Status],
     viewer: Option<i64>,
 ) -> Result<Vec<Value>, ApiError> {
+    if items.is_empty() {
+        return Ok(Vec::new());
+    }
     render_statuses_inner(pool, domain, items, viewer, 0).await
 }
 

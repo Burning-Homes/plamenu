@@ -455,6 +455,61 @@ async fn protocol_playlist_crud_preserves_repeats_current_indices_scope_and_nati
 }
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn playlist_index_counts_current_grants_and_rounds_each_occurrence(pool: PgPool) {
+    let f = fixture(pool).await;
+    let app = plamenu::build_router(f.state.clone());
+    let list = music_collections::create(
+        &f.state,
+        f.owner,
+        &music_collections::New {
+            name: "Private mix".into(),
+            description: String::new(),
+            kind: "playlist".into(),
+            visibility: "private".into(),
+        },
+    )
+    .await
+    .unwrap();
+    for (position, asset) in [f.track, f.hidden, f.track].into_iter().enumerate() {
+        sqlx::query("INSERT INTO music_collection_entries(id,collection_id,asset_id,position) VALUES($1,$2,$3,$4)")
+            .bind(id::next()).bind(list.id).bind(asset).bind(i32::try_from(position+1).unwrap()).execute(&f.state.pool).await.unwrap();
+    }
+    for (count, seconds) in [(2, 24), (3, 34)] {
+        let index = call(&app, "getPlaylists", &f.password, &[]).await;
+        let summary = &index["playlists"]["playlist"][0];
+        let detail = call(
+            &app,
+            "getPlaylist",
+            &f.password,
+            &[("id", list.id.to_string())],
+        )
+        .await;
+        assert_eq!(
+            (summary["songCount"].as_i64(), summary["duration"].as_i64()),
+            (Some(count), Some(seconds))
+        );
+        assert_eq!(summary["songCount"], detail["playlist"]["songCount"]);
+        assert_eq!(summary["duration"], detail["playlist"]["duration"]);
+        if count == 2 {
+            sqlx::query("INSERT INTO music_asset_grants(asset_id,account_id) VALUES($1,$2)")
+                .bind(f.hidden)
+                .bind(f.owner)
+                .execute(&f.state.pool)
+                .await
+                .unwrap();
+        }
+    }
+    let other = call(
+        &app,
+        "getPlaylists",
+        &f.password,
+        &[("username", "bob".into())],
+    )
+    .await;
+    assert_eq!(other["playlists"]["playlist"].as_array().unwrap().len(), 0);
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn stars_and_explicit_completed_plays_reuse_native_favourites_opt_out_and_replay_keys(
     pool: PgPool,
 ) {
