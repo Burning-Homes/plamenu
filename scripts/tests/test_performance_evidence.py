@@ -25,7 +25,6 @@ class ReleasePreflight(unittest.TestCase):
             "bench/bench_budgets.py",
             "bench/budgets.toml",
             "bench/release-policy.toml",
-            "crates/server/benches/hot_paths/seed.rs",
         ):
             shutil.copy(source / name, self.root / name)
         self.records = {
@@ -45,6 +44,11 @@ class ReleasePreflight(unittest.TestCase):
         # server's performance. Give its historical measurements a matching
         # test calibration so real budget changes cannot break the valid case
         # or make every rejection test pass for an unrelated reason.
+        seed = self.records["hot"]["seed_version"]
+        self.assertEqual(seed, self.records["contention"]["seed_version"])
+        (self.root / "crates/server/benches/hot_paths/seed.rs").write_text(
+            f'pub const SEED_VERSION: &str = "{seed}";\n'
+        )
         calibration = ["# Synthetic calibration for the test repository.", "[budgets]"]
         for name, measurement in self.records["hot"]["benchmarks"].items():
             fields = [f"ms = {measurement['median_ms'] * 2}"]
