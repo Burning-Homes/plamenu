@@ -1,3 +1,4 @@
+import {browserWindow} from './browser-messages.mjs';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
@@ -29,7 +30,7 @@ function fixture(buffered,pending=false,sourceUrl){
     addEventListener(event,fn){if(event==='change'){change=fn;bindings++;}}})};
   if(pending){select=document.createElement('select');select.dataset.qualityPending='true';select.disabled=true;}
   const placeholder=select;
-  const refresh=()=>runInNewContext(`${code};buildQualityMenu(video,hls,Hls)`,{video,hls,Hls,document,URL,location:new URL('https://player.test/watch')});
+  const refresh=()=>runInNewContext(`${code};buildQualityMenu(video,hls,Hls)`,{window:browserWindow,video,hls,Hls,document,URL,location:new URL('https://player.test/watch')});
   refresh();
   return{hls,placeholder,select,refresh,bindings:()=>bindings,choose(value){select.value=value;change();},flushes:()=>flushes};
 }
