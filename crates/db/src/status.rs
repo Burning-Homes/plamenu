@@ -1686,6 +1686,51 @@ pub async fn find_by_uri(pool: &PgPool, uri: &str) -> Result<Option<Status>, DbE
     Ok(status)
 }
 
+/// The subset of a status needed to route a streaming deletion.
+#[derive(sqlx::FromRow)]
+pub struct DeleteAudience {
+    pub status_id: i64,
+    pub visibility: String,
+    pub original: bool,
+    pub tags: Vec<String>,
+    pub direct_recipients: Vec<i64>,
+}
+
+#[derive(sqlx::FromRow)]
+pub struct RemoteDeleteContext {
+    #[sqlx(flatten)]
+    pub audience: DeleteAudience,
+    pub conversation_id: Option<i64>,
+    pub groups: Vec<i64>,
+}
+
+/// Capture the stream, conversation and retraction destinations in one snapshot
+/// before the status's foreign-key cascades remove them.
+pub async fn remote_delete_context(
+    pool: &PgPool,
+    uri: &str,
+    author: i64,
+) -> Result<Option<RemoteDeleteContext>, DbError> {
+    Ok(sqlx::query_as(
+        "SELECT s.id AS status_id, s.visibility, s.reblog_of_id IS NULL AS original,
+            (SELECT sc.conversation_id FROM status_conversations sc WHERE sc.status_id=s.id) AS conversation_id,
+            ARRAY(SELECT t.name FROM status_tags st JOIN tags t ON t.id=st.tag_id
+                  WHERE s.visibility='public' AND s.reblog_of_id IS NULL AND st.status_id=s.id
+                  ORDER BY t.name) AS tags,
+            ARRAY(SELECT a.id FROM status_mentions sm JOIN accounts a ON a.id=sm.account_id
+                  WHERE s.visibility='direct' AND sm.status_id=s.id AND a.domain IS NULL
+                  ORDER BY a.id) AS direct_recipients,
+            ARRAY(SELECT g.account_id FROM status_mentions sm JOIN groups g ON g.account_id=sm.account_id
+                  WHERE s.visibility='public' AND sm.status_id=s.id ORDER BY g.account_id) AS groups
+         FROM statuses s -- STUBKEEP: redelivered Deletes can name a retained thread node
+         WHERE s.uri=$1 AND s.account_id=$2",
+    )
+    .bind(uri)
+    .bind(author)
+    .fetch_optional(pool)
+    .await?)
+}
+
 /// Looks up a status by its human-facing permalink. This avoids a network
 /// round trip when a client searches for a known Discourse topic/post URL
 /// whose canonical `ActivityPub` object ID lives under `/ap/object/...`.

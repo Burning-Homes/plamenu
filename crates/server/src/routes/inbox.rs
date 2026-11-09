@@ -3598,35 +3598,29 @@ async fn handle_delete(
     } else {
         // The streaming event's routing data, and a DM's conversation, must
         // be captured before the delete cascades those rows away.
-        let existing = status::find_by_uri(&state.pool, object_uri)
-            .await?
-            .filter(|row| row.account_id == sender.id);
-        let (delete_event, conversation_id) = match &existing {
-            Some(row) => (
-                Some(crate::streaming::prepare_delete_event_for_author(state, row, sender).await?),
-                plamenu_db::conversation::of_status(&state.pool, row.id)
-                    .await?
-                    .map(|conversation| (conversation, row.id)),
-            ),
-            None => (None, None),
-        };
-        // A group submission's retraction data must be captured before the
-        // delete cascades the mention and boost rows away.
-        let (group_accounts, group_boosts) = match &existing {
-            Some(row) => {
-                let groups = crate::groups::group_accounts_of_status(state, row).await?;
-                let boosts =
-                    crate::groups::capture_boosts_from_groups(state, row, sender, &groups).await?;
-                (groups, boosts)
-            }
-            None => (Vec::new(), Vec::new()),
-        };
+        let context = status::remote_delete_context(&state.pool, object_uri, sender.id).await?;
+        let mut group_accounts = Vec::new();
+        let mut group_boosts = Vec::new();
+        let mut conversation_id = None;
+        let mut delete_event = None;
+        if let Some(context) = context {
+            let id = context.audience.status_id;
+            conversation_id = context
+                .conversation_id
+                .map(|conversation| (conversation, id));
+            group_accounts = account::find_by_ids(&state.pool, &context.groups).await?;
+            group_accounts.sort_unstable_by_key(|group| group.id);
+            group_boosts =
+                crate::groups::capture_boosts_from_groups(state, id, object_uri, &group_accounts)
+                    .await?;
+            delete_event = Some(crate::streaming::delete_event(
+                state,
+                sender,
+                context.audience,
+            ));
+        }
         let deleted = status::stub_by_uri(&state.pool, object_uri, sender.id).await?;
-        if deleted
-            && existing
-                .as_ref()
-                .is_some_and(|row| row.visibility == "public")
-        {
+        if deleted {
             // The author's Delete travels onward wrapped in the group's
             // Announce (FEP-1b12 consumers), and the compat bare Announce is
             // undone (plain-Announce consumers drop the boost).

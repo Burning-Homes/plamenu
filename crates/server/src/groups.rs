@@ -821,29 +821,29 @@ pub async fn capture_boosts(
     author: &Account,
 ) -> Result<Vec<CapturedBoost>, ApiError> {
     let groups = group_accounts_of_status(state, stored).await?;
-    capture_boosts_from_groups(state, stored, author, &groups).await
+    let uri = crate::entities::status_uri_for_account(&state.config.domain, stored, author);
+    capture_boosts_from_groups(state, stored.id, &uri, &groups).await
 }
 
 /// Capture boost rows without rereading the deletion's local-group membership.
 pub(crate) async fn capture_boosts_from_groups(
     state: &AppState,
-    stored: &Status,
-    author: &Account,
+    status_id: i64,
+    uri: &str,
     groups: &[Account],
 ) -> Result<Vec<CapturedBoost>, ApiError> {
     if groups.is_empty() {
         return Ok(Vec::new());
     }
     let ids: Vec<_> = groups.iter().map(|g| g.id).collect();
-    let boosts = status::reblog_times_by(&state.pool, stored.id, &ids).await?;
-    let uri = crate::entities::status_uri_for_account(&state.config.domain, stored, author);
+    let boosts = status::reblog_times_by(&state.pool, status_id, &ids).await?;
     let mut captured = Vec::with_capacity(boosts.len());
     for group_account in groups {
         if let Some(&(boost_id, at)) = boosts.get(&group_account.id) {
             captured.push(CapturedBoost {
                 boost_id,
                 published: crate::entities::rfc3339(at)?,
-                target_uri: uri.clone(),
+                target_uri: uri.to_owned(),
                 group_account: group_account.clone(),
             });
         }

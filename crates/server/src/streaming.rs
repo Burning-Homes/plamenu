@@ -428,46 +428,64 @@ pub(crate) async fn prepare_delete_event_for_author(
     author: &Account,
 ) -> Result<Event, ApiError> {
     let original = item.reblog_of_id.is_none();
-    let public = item.visibility == "public" && original;
-    let local_account = author.has_local_account_on(&state.config.domain);
-    let local_only = item.visibility == "local" && local_account && original;
-    let tags = if public {
+    let tags = if item.visibility == "public" && original {
         tag::names_for_statuses(&state.pool, &[item.id])
             .await?
             .remove(&item.id)
             .unwrap_or_default()
-            .iter()
-            .map(|name| name.to_lowercase())
-            .collect()
     } else {
         Vec::new()
     };
     let direct_recipients = if item.visibility == "direct" {
-        let mentioned = mention::for_statuses(&state.pool, &[item.id], false)
+        mention::for_statuses(&state.pool, &[item.id], false)
             .await?
             .remove(&item.id)
-            .unwrap_or_default();
-        let mut recipients: Vec<i64> = mentioned
+            .unwrap_or_default()
             .iter()
-            .filter(|account| account.is_local())
-            .map(|account| account.id)
-            .collect();
-        if author.is_local() && !recipients.contains(&author.id) {
-            recipients.push(author.id);
-        }
-        recipients
+            .filter(|a| a.is_local())
+            .map(|a| a.id)
+            .collect()
     } else {
         Vec::new()
     };
-    Ok(Event::StatusDelete {
-        status_id: item.id,
-        account_id: item.account_id,
-        local: local_account,
-        local_only,
-        public,
-        tags,
-        direct_recipients,
-    })
+    Ok(delete_event(
+        state,
+        author,
+        plamenu_db::status::DeleteAudience {
+            status_id: item.id,
+            visibility: item.visibility.clone(),
+            original,
+            tags,
+            direct_recipients,
+        },
+    ))
+}
+
+pub(crate) fn delete_event(
+    state: &AppState,
+    author: &Account,
+    mut audience: plamenu_db::status::DeleteAudience,
+) -> Event {
+    if audience.visibility == "direct"
+        && author.is_local()
+        && !audience.direct_recipients.contains(&author.id)
+    {
+        audience.direct_recipients.push(author.id);
+    }
+    let local = author.has_local_account_on(&state.config.domain);
+    Event::StatusDelete {
+        status_id: audience.status_id,
+        account_id: author.id,
+        local,
+        local_only: audience.visibility == "local" && local && audience.original,
+        public: audience.visibility == "public" && audience.original,
+        tags: audience
+            .tags
+            .iter()
+            .map(|name| name.to_lowercase())
+            .collect(),
+        direct_recipients: audience.direct_recipients,
+    }
 }
 
 /// Publishes an event, best-effort: the row change is already committed, so
