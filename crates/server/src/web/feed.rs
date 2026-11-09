@@ -53,6 +53,7 @@ pub async fn account_atom(
     let domain = &state.config.domain;
     // Anonymous public view (viewer = None): top-level own posts only.
     let filter = status::AccountStatusesFilter {
+        offset: 0,
         exclude_replies: true,
         exclude_reblogs: true,
         only_media: false,

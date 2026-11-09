@@ -821,6 +821,7 @@ pub async fn statuses(
         return Ok((HeaderMap::new(), Json(entities)));
     }
     let filter = status::AccountStatusesFilter {
+        offset: 0,
         exclude_replies: truthy(query.exclude_replies.as_deref()),
         exclude_reblogs: truthy(query.exclude_reblogs.as_deref()),
         only_media: truthy(query.only_media.as_deref()),

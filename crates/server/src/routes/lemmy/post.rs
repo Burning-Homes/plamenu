@@ -10,7 +10,7 @@ use crate::actions::{DeleteMode, EditParams, PostParams};
 use crate::compose::PostFormat;
 
 use super::auth::{LemmyUser, MaybeLemmyUser};
-use super::entities::{community, person, post_object, post_view};
+use super::entities::{community, person_object, post_object, post_view};
 use super::error::LemmyError;
 use super::ids::{resolve_required, resolve_required_many};
 use plamenu_db::lemmy_id::Kind;
@@ -181,7 +181,7 @@ pub async fn get(
     for account in &mod_accounts {
         mod_views.push(json!({
             "community": group_entity["community"],
-            "moderator": person(&state, account, false).await?["person"],
+            "moderator": person_object(&state, account)?,
         }));
     }
     Ok(Json(json!({

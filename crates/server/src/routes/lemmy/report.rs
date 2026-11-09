@@ -12,7 +12,7 @@ use crate::AppState;
 use crate::actions::ReportParams;
 
 use super::auth::LemmyUser;
-use super::entities::{comment_view, person, post_view};
+use super::entities::{comment_view, person_object, post_view};
 use super::error::LemmyError;
 use super::ids::resolve_required;
 use plamenu_db::lemmy_id::Kind;
@@ -149,11 +149,7 @@ async fn report_view(
     let published = crate::entities::rfc3339(report.created_at).map_err(LemmyError::from)?;
     let updated = crate::entities::rfc3339(report.updated_at).map_err(LemmyError::from)?;
     let (_, group) = root_and_group(state, status).await?;
-    let reporter_admin = reporter.is_local()
-        && plamenu_db::role::for_account(&state.pool, reporter.id)
-            .await?
-            .is_some_and(|role| role.can(permission::ADMINISTRATOR));
-    let reporter_person = person(state, &reporter, reporter_admin).await?["person"].clone();
+    let reporter_person = person_object(state, &reporter)?;
     if status.in_reply_to_id.is_some() {
         let view = comment_view(state, status, viewer).await?;
         let mut out = json!({
@@ -183,7 +179,7 @@ async fn report_view(
             "my_vote": view["my_vote"],
         });
         if let Some(resolver) = resolver {
-            out["resolver"] = person(state, &resolver, true).await?["person"].clone();
+            out["resolver"] = person_object(state, &resolver)?;
         }
         return Ok(out);
     }
@@ -219,7 +215,7 @@ async fn report_view(
         "counts": view["counts"],
     });
     if let Some(resolver) = resolver {
-        out["resolver"] = person(state, &resolver, true).await?["person"].clone();
+        out["resolver"] = person_object(state, &resolver)?;
     }
     Ok(out)
 }

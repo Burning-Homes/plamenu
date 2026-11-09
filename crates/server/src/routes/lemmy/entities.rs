@@ -14,19 +14,6 @@ use super::error::LemmyError;
 /// the rendered, sanitized HTML for remote `ActivityPub` objects. Prefer the
 /// original source for locally-authored rich text; otherwise recover Markdown
 /// from the stored HTML so clients do not display tags as literal text.
-fn lemmy_markdown_body(
-    source: Option<plamenu_db::status::StatusSource>,
-    rendered_html: &str,
-) -> String {
-    let source = source
-        .filter(|source| !source.text.is_empty())
-        .map(|source| source.text);
-    lemmy_markdown_text(source.as_deref(), rendered_html)
-}
-
-/// Recover the Markdown-valued Lemmy field for content Plamenu stores as a
-/// rendered HTML/source pair. Remote objects have no source, so they are
-/// converted from their already-sanitized HTML.
 pub(super) fn lemmy_markdown_text(source: Option<&str>, rendered_html: &str) -> String {
     source.filter(|source| !source.is_empty()).map_or_else(
         || {
@@ -56,57 +43,66 @@ pub async fn community(
     account: &Account,
     viewer: Option<i64>,
 ) -> Result<Value, LemmyError> {
-    if !account.is_group() {
-        return Err(LemmyError::new(
-            axum::http::StatusCode::NOT_FOUND,
-            "couldnt_find_community",
-        ));
-    }
-    let sidecar = plamenu_db::group::find(&state.pool, account.id).await?;
-    let published = rfc3339(account.created_at).map_err(LemmyError::from)?;
-    let aggregate = plamenu_db::group::community_aggregate(&state.pool, account.id).await?;
-    let follow = match viewer {
-        Some(viewer) => plamenu_db::follow::find(&state.pool, viewer, account.id).await?,
-        None => None,
-    };
-    let subscribed = subscription(follow.map(|edge| edge.pending));
-    let blocked = match viewer {
-        Some(viewer) => plamenu_db::block::exists(&state.pool, viewer, account.id).await?,
-        None => false,
-    };
-    let banned = match viewer {
-        Some(viewer) => {
-            plamenu_db::group::affiliation_of(&state.pool, account.id, viewer).await?
-                == Some(plamenu_db::group::Affiliation::Outcast)
-        }
-        None => false,
-    };
-    let community = community_object(
-        state,
-        account,
-        sidecar.as_ref().is_some_and(|g| g.sensitive),
-        sidecar
-            .as_ref()
-            .is_some_and(plamenu_db::group::Group::posting_restricted_to_mods),
-    )?;
-    Ok(json!({
-        "community": community,
-        "subscribed": subscribed,
-        "blocked": blocked,
-        "counts": {
-            "community_id": account.id,
-            "subscribers": aggregate.subscribers,
-            "posts": aggregate.posts,
-            "comments": aggregate.comments,
-            "published": published,
-            "users_active_day": aggregate.active_day,
-            "users_active_week": aggregate.active_week,
-            "users_active_month": aggregate.active_month,
-            "users_active_half_year": aggregate.active_half_year,
-            "subscribers_local": aggregate.subscribers_local,
-        },
-        "banned_from_community": banned,
-    }))
+    communities(state, std::slice::from_ref(account), viewer)
+        .await?
+        .pop()
+        .ok_or(crate::error::ApiError::NotFound.into())
+}
+
+pub(super) async fn communities(
+    state: &AppState,
+    accounts: &[Account],
+    viewer: Option<i64>,
+) -> Result<Vec<Value>, LemmyError> {
+    let ids: Vec<_> = accounts.iter().map(|a| a.id).collect();
+    let aggregates: std::collections::HashMap<_, _> =
+        plamenu_db::group::community_aggregates(&state.pool, &ids, viewer)
+            .await?
+            .into_iter()
+            .map(|a| (a.group_id, a))
+            .collect();
+    accounts
+        .iter()
+        .map(|account| {
+            if !account.is_group() {
+                return Err(LemmyError::new(
+                    axum::http::StatusCode::NOT_FOUND,
+                    "couldnt_find_community",
+                ));
+            }
+            let aggregate = aggregates
+                .get(&account.id)
+                .ok_or(crate::error::ApiError::NotFound)?;
+            let published = rfc3339(account.created_at)?;
+            let subscribed = subscription(aggregate.follow_pending);
+            let community = community_object(
+                state,
+                account,
+                aggregate.sensitive,
+                aggregate.posting_policy.as_deref().is_some_and(|p| {
+                    plamenu_db::group::PostingPolicy::parse(p).restricted_to_mods()
+                }),
+            )?;
+            Ok(json!({
+                "community": community,
+                "subscribed": subscribed,
+                "blocked": aggregate.blocked,
+                "counts": {
+                    "community_id": account.id,
+                    "subscribers": aggregate.subscribers,
+                    "posts": aggregate.posts,
+                    "comments": aggregate.comments,
+                    "published": published,
+                    "users_active_day": aggregate.active_day,
+                    "users_active_week": aggregate.active_week,
+                    "users_active_month": aggregate.active_month,
+                    "users_active_half_year": aggregate.active_half_year,
+                    "subscribers_local": aggregate.subscribers_local,
+                },
+                "banned_from_community": aggregate.banned,
+            }))
+        })
+        .collect()
 }
 
 fn subscription(pending: Option<bool>) -> &'static str {
@@ -203,25 +199,7 @@ pub(super) fn post_object(
         .as_deref()
         .and_then(plamenu_db::group::Affiliation::parse);
     Ok(json!({
-        "post": {
-            "id": status.id,
-            "name": status.title.as_deref().filter(|title| !title.is_empty()).unwrap_or("Untitled post"),
-            "url": status.external_url,
-            "body": lemmy_markdown_text(details.text.as_deref(), &status.content),
-            "creator_id": creator.id,
-            "community_id": community_account.id,
-            "removed": false,
-            "locked": details.locked,
-            "published": published,
-            "updated": status.edited_at.and_then(|at| rfc3339(at).ok()),
-            "deleted": false,
-            "nsfw": status.sensitive,
-            "ap_id": crate::entities::status_uri_for_account(&state.config.domain, status, creator),
-            "local": status.uri.is_none(),
-            "language_id": 1,
-            "featured_community": details.featured,
-            "featured_local": false,
-        },
+        "post": post_fields(state,status,community_account.id,creator,details)?,
         "creator": person_object(state, creator)?,
         "community": community_object(state, community_account, details.sensitive_group, details.posting_policy.as_deref().is_some_and(|p| plamenu_db::group::PostingPolicy::parse(p).restricted_to_mods()))?,
         "creator_banned_from_community": affiliation == Some(plamenu_db::group::Affiliation::Outcast),
@@ -247,132 +225,51 @@ pub(super) fn post_object(
     }))
 }
 
-async fn root_post(
+fn post_fields(
     state: &AppState,
-    comment: &plamenu_db::status::Status,
-) -> Result<plamenu_db::status::Status, LemmyError> {
-    let mut current = comment.clone();
-    for _ in 0..40 {
-        let Some(parent_id) = current.in_reply_to_id else {
-            return Ok(current);
-        };
-        current = plamenu_db::status::find_by_id(&state.pool, parent_id)
-            .await?
-            .ok_or_else(|| {
-                LemmyError::new(axum::http::StatusCode::NOT_FOUND, "couldnt_find_post")
-            })?;
-    }
-    Err(LemmyError::bad_request("max_comment_depth_reached"))
-}
-
-pub async fn comment_view(
-    state: &AppState,
-    comment: &plamenu_db::status::Status,
-    viewer: Option<i64>,
+    status: &Status,
+    group_id: i64,
+    creator: &Account,
+    details: &lemmy_post::PostDetails,
 ) -> Result<Value, LemmyError> {
-    if comment.in_reply_to_id.is_none() || comment.reblog_of_id.is_some() {
-        return Err(LemmyError::new(
-            axum::http::StatusCode::NOT_FOUND,
-            "couldnt_find_comment",
-        ));
-    }
-    let root = root_post(state, comment).await?;
-    let group = crate::groups::communities_of_status(state, &root)
-        .await
-        .map_err(LemmyError::from)?
-        .into_iter()
-        .next()
-        .ok_or_else(|| {
-            LemmyError::new(axum::http::StatusCode::NOT_FOUND, "couldnt_find_community")
-        })?;
-    let creator = plamenu_db::account::find_by_id(&state.pool, comment.account_id)
-        .await?
-        .ok_or_else(|| LemmyError::new(axum::http::StatusCode::NOT_FOUND, "person_not_found"))?;
-    let rendered =
-        crate::entities::render_status(&state.pool, &state.config.domain, comment, viewer)
-            .await
-            .map_err(LemmyError::from)?;
-    let source = plamenu_db::status::source_of(&state.pool, comment.id).await?;
-    let content = lemmy_markdown_body(source, &comment.content);
-    let engagement = plamenu_db::status::engagement_for(&state.pool, &[comment.id])
-        .await?
-        .remove(&comment.id)
-        .unwrap_or_default();
-    let ancestors = plamenu_db::status::ancestors(&state.pool, comment.id).await?;
-    let path = std::iter::once(root.id)
-        .chain(
-            ancestors
-                .iter()
-                .filter(|status| status.in_reply_to_id.is_some())
-                .map(|status| status.id),
-        )
-        .chain(std::iter::once(comment.id))
-        .map(|id| id.to_string())
-        .collect::<Vec<_>>()
-        .join(".");
-    let creator_admin = creator.is_local()
-        && plamenu_db::role::for_account(&state.pool, creator.id)
-            .await?
-            .is_some_and(|role| role.can(plamenu_db::role::permission::ADMINISTRATOR));
-    let creator_mod = matches!(
-        plamenu_db::group::affiliation_of(&state.pool, group.id, creator.id).await?,
-        Some(plamenu_db::group::Affiliation::Owner | plamenu_db::group::Affiliation::Moderator)
-    );
-    let group_view = community(state, &group, viewer).await?;
-    let published = rfc3339(comment.created_at).map_err(LemmyError::from)?;
-    let my_vote = if rendered["favourited"].as_bool() == Some(true) {
-        Some(1)
-    } else if rendered["downvoted"].as_bool() == Some(true) {
-        Some(-1)
-    } else {
-        None
-    };
+    let published = rfc3339(status.created_at)?;
     Ok(json!({
-        "comment": {
-            "id": comment.id,
-            "creator_id": creator.id,
-            "post_id": root.id,
-            "content": content,
-            "removed": false,
-            "published": published,
-            "updated": comment.edited_at.and_then(|at| rfc3339(at).ok()),
-            "deleted": false,
-            "ap_id": crate::entities::status_uri_for_account(&state.config.domain, comment, &creator),
-            "local": comment.uri.is_none(),
-            "path": format!("0.{path}"),
-            "distinguished": false,
-            "language_id": 1,
-        },
-        "creator": person_object(state, &creator)?,
-        "post": post_view(state, &root, &group, viewer).await?["post"],
-        "community": group_view["community"],
-        "counts": {
-            "comment_id": comment.id,
-            "score": engagement.favourites - engagement.dislikes,
-            "upvotes": engagement.favourites,
-            "downvotes": engagement.dislikes,
-            "published": published,
-            "child_count": engagement.replies,
-        },
-        "creator_banned_from_community": plamenu_db::group::affiliation_of(&state.pool, group.id, creator.id).await? == Some(plamenu_db::group::Affiliation::Outcast),
-        "banned_from_community": group_view["banned_from_community"],
-        "creator_is_moderator": creator_mod,
-        "creator_is_admin": creator_admin,
-        "subscribed": group_view["subscribed"],
-        "saved": rendered["bookmarked"],
-        "creator_blocked": false,
-        "my_vote": my_vote,
+        "id": status.id,
+        "name": status.title.as_deref().filter(|title| !title.is_empty()).unwrap_or("Untitled post"),
+        "url": status.external_url,
+        "body": lemmy_markdown_text(details.text.as_deref(), &status.content),
+        "creator_id": creator.id,
+        "community_id": group_id,
+        "removed": false,
+        "locked": details.locked,
+        "published": published,
+        "updated": status.edited_at.and_then(|at| rfc3339(at).ok()),
+        "deleted": false,
+        "nsfw": status.sensitive,
+        "ap_id": crate::entities::status_uri_for_account(&state.config.domain, status, creator),
+        "local": status.uri.is_none(),
+        "language_id": 1,
+        "featured_community": details.featured,
+        "featured_local": false,
     }))
 }
+
+mod comments;
+pub(super) use comments::DiscussionPage;
+pub use comments::comment_view;
 
 pub async fn person_counts(state: &AppState, account_id: i64) -> Result<Value, LemmyError> {
     let (posts, comments) =
         plamenu_db::status::count_posts_comments_by_account(&state.pool, account_id).await?;
-    Ok(json!({
+    Ok(person_counts_object(account_id, posts, comments))
+}
+
+fn person_counts_object(account_id: i64, posts: i64, comments: i64) -> Value {
+    json!({
         "person_id": account_id,
         "post_count": posts,
         "comment_count": comments,
-    }))
+    })
 }
 
 pub async fn person(
@@ -387,7 +284,19 @@ pub async fn person(
     }))
 }
 
-fn person_object(state: &AppState, account: &Account) -> Result<Value, LemmyError> {
+pub(super) async fn search_people(
+    state: &AppState,
+    people: &[Account],
+) -> Result<Vec<Value>, LemmyError> {
+    let ids: Vec<_> = people.iter().map(|a| a.id).collect();
+    let counts = plamenu_db::status::lemmy_counts_by_account(&state.pool, &ids).await?;
+    people.iter().map(|p| {
+        let (posts,comments)=counts.get(&p.id).copied().unwrap_or_default();
+        Ok(json!({"person":person_object(state,p)?,"counts":person_counts_object(p.id,posts,comments),"is_admin":false}))
+    }).collect()
+}
+
+pub(super) fn person_object(state: &AppState, account: &Account) -> Result<Value, LemmyError> {
     let published = rfc3339(account.created_at).map_err(LemmyError::from)?;
     let updated = rfc3339(account.updated_at).map_err(LemmyError::from)?;
     let fields = account
@@ -496,7 +405,7 @@ pub async fn local_user_view(
 
 #[cfg(test)]
 mod tests {
-    use super::lemmy_markdown_body;
+    use super::lemmy_markdown_text;
 
     #[test]
     fn remote_html_becomes_lemmy_markdown() {
@@ -508,7 +417,7 @@ mod tests {
         );
 
         assert_eq!(
-            lemmy_markdown_body(None, html),
+            lemmy_markdown_text(None, html),
             "[@alice](https://example.test/@alice) ping!\n\n> **Useful** context"
         );
     }
@@ -520,7 +429,7 @@ mod tests {
             content_type: "text/markdown".to_owned(),
         };
         assert_eq!(
-            lemmy_markdown_body(Some(source), "<p>rendered HTML</p>"),
+            lemmy_markdown_text(Some(&source.text), "<p>rendered HTML</p>"),
             "original *Markdown*"
         );
     }

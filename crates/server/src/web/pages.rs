@@ -1785,6 +1785,7 @@ async fn tab_feed(
     }
     let filter = match tab {
         ProfileTab::Activity { replies, boosts } => Some(status::AccountStatusesFilter {
+            offset: 0,
             exclude_replies: !replies,
             exclude_reblogs: !boosts,
             only_media: false,
@@ -1794,6 +1795,7 @@ async fn tab_feed(
             since_id: None,
         }),
         ProfileTab::Media => Some(status::AccountStatusesFilter {
+            offset: 0,
             exclude_replies: !account.show_media_replies,
             exclude_reblogs: false,
             only_media: true,
@@ -1807,6 +1809,7 @@ async fn tab_feed(
             since_id: None,
         }),
         ProfileTab::Tagged(tag) => Some(status::AccountStatusesFilter {
+            offset: 0,
             exclude_replies: false,
             exclude_reblogs: false,
             only_media: false,

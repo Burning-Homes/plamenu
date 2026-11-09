@@ -76,3 +76,39 @@ pub async fn details(
     ).fetch_all(pool).await?;
     Ok(rows.into_iter().map(|r| (r.status_id, r)).collect())
 }
+
+#[derive(sqlx::FromRow)]
+pub struct CommentPath {
+    pub leaf: i64,
+    pub ids: Vec<i64>,
+    pub complete: bool,
+    pub stored: bool,
+}
+
+/// Walk the parents of one page together. A deleted leaf can still be returned
+/// by the delete endpoint, which supplies its last known parent.
+pub async fn comment_paths(
+    pool: &PgPool,
+    leaves: &[i64],
+    parents: &[i64],
+) -> Result<HashMap<i64, CommentPath>, DbError> {
+    if leaves.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows = sqlx::query_as::<_, CommentPath>(
+        "WITH RECURSIVE path(leaf,id,parent,depth) AS (
+            SELECT leaf,leaf,parent,0 FROM unnest($1::bigint[], $2::bigint[]) input(leaf,parent)
+            UNION ALL
+            SELECT path.leaf,s.id,s.in_reply_to_id,depth+1
+            FROM path JOIN statuses s ON s.id=path.parent WHERE depth<40
+        ) SELECT leaf,array_agg(id ORDER BY depth DESC) AS ids,bool_or(parent IS NULL) AS complete,
+              EXISTS(SELECT 1 FROM statuses s WHERE s.id=leaf) AS stored
+          FROM path GROUP BY leaf
+          -- STUBKEEP: a tombstone remains a node in a comment's path",
+    )
+    .bind(leaves)
+    .bind(parents)
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(|r| (r.leaf, r)).collect())
+}

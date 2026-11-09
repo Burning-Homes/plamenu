@@ -81,10 +81,22 @@ pub fn status_uri(domain: &str, item: &Status, author_username: &str) -> String 
 /// carry a username; live federation paths must use this form.
 #[must_use]
 pub fn status_uri_for_account(domain: &str, item: &Status, author: &Account) -> String {
-    item.uri.clone().unwrap_or_else(|| {
-        let actor = account_uri(domain, author);
-        LocalStatusUrls::from_actor_id(domain, &author.username, &actor, item.id).id
-    })
+    status_uri_with_id(domain, item.uri.as_deref(), item.id, author)
+}
+
+pub(crate) fn status_uri_with_id(
+    domain: &str,
+    uri: Option<&str>,
+    id: i64,
+    author: &Account,
+) -> String {
+    uri.map_or_else(
+        || {
+            let actor = account_uri(domain, author);
+            LocalStatusUrls::from_actor_id(domain, &author.username, &actor, id).id
+        },
+        str::to_owned,
+    )
 }
 
 /// The `ActivityPub` actor id of an account (stored for remote, derived for

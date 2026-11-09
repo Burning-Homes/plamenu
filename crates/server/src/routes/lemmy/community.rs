@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::AppState;
 
 use super::auth::{LemmyUser, MaybeLemmyUser};
-use super::entities::{community, person};
+use super::entities::{community, person_object};
 use super::error::LemmyError;
 use super::ids::resolve_required;
 use plamenu_db::group::{Affiliation, MembershipPolicy, PostingPolicy};
@@ -59,6 +59,7 @@ async fn resolve(
 async fn moderators(
     state: &AppState,
     group: &plamenu_db::account::Account,
+    entity: &Value,
 ) -> Result<Vec<Value>, LemmyError> {
     let entries = plamenu_db::group::elevated(&state.pool, group.id).await?;
     let accounts = plamenu_db::account::find_by_ids(
@@ -69,12 +70,11 @@ async fn moderators(
             .collect::<Vec<_>>(),
     )
     .await?;
-    let entity = community(state, group, None).await?["community"].clone();
     let mut views = Vec::new();
     for account in &accounts {
         views.push(json!({
             "community": entity,
-            "moderator": person(state, account, false).await?["person"],
+            "moderator": person_object(state, account)?,
         }));
     }
     Ok(views)
@@ -86,9 +86,10 @@ pub async fn get(
     Query(query): Query<GetCommunity>,
 ) -> Result<Json<Value>, LemmyError> {
     let group = resolve(&state, &query).await?;
+    let view = community(&state, &group, current.as_ref().map(|u| u.account.id)).await?;
     Ok(Json(json!({
-        "community_view": community(&state, &group, current.as_ref().map(|user| user.account.id)).await?,
-        "moderators": moderators(&state, &group).await?,
+        "community_view": view,
+        "moderators": moderators(&state, &group, &view["community"]).await?,
         "discussion_languages": [1],
     })))
 }
@@ -401,19 +402,15 @@ pub async fn list(
     } else {
         ids
     };
-    let accounts = plamenu_db::account::find_by_ids(&state.pool, &ids).await?;
-    let mut communities = Vec::new();
-    for id in ids {
-        if let Some(account) = accounts.iter().find(|account| account.id == id) {
-            communities.push(
-                community(
-                    &state,
-                    account,
-                    current.as_ref().map(|user| user.account.id),
-                )
-                .await?,
-            );
-        }
-    }
+    let mut found: std::collections::HashMap<_, _> =
+        plamenu_db::account::find_by_ids(&state.pool, &ids)
+            .await?
+            .into_iter()
+            .map(|a| (a.id, a))
+            .collect();
+    let accounts: Vec<_> = ids.iter().filter_map(|id| found.remove(id)).collect();
+    let communities =
+        super::entities::communities(&state, &accounts, current.as_ref().map(|u| u.account.id))
+            .await?;
     Ok(Json(json!({ "communities": communities })))
 }

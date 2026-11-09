@@ -2850,6 +2850,8 @@ async fn local_timeline_published(
 #[derive(Debug, Default)]
 #[allow(clippy::struct_excessive_bools)] // independent, orthogonal filter flags
 pub struct AccountStatusesFilter {
+    /// Number of visible rows to skip for page-number clients.
+    pub offset: i64,
     pub exclude_replies: bool,
     pub exclude_reblogs: bool,
     pub only_media: bool,
@@ -2987,7 +2989,7 @@ async fn by_video_channel(
                OR (NOT $12 AND (s.sort_at, s.id) > ($11::timestamptz, $9)))
         ORDER BY CASE WHEN $12 THEN s.id END DESC,
                  CASE WHEN NOT $12 THEN s.sort_at END DESC, s.id DESC
-        LIMIT $13"#,
+        LIMIT $13 OFFSET $14"#,
         account_id,
         viewer,
         filter.exclude_replies,
@@ -3001,6 +3003,7 @@ async fn by_video_channel(
         since_anchor.map(|anchor| anchor.0),
         received,
         limit,
+        filter.offset.max(0),
     )
     .fetch_all(pool)
     .await?)
@@ -3093,7 +3096,7 @@ async fn by_account_received(
           AND ($8::bigint IS NULL OR s.id < $8)
           AND ($9::bigint IS NULL OR s.id > $9)
         ORDER BY s.id DESC
-        LIMIT $10
+        LIMIT $10 OFFSET $11
         "#,
         account_id,
         viewer,
@@ -3105,6 +3108,7 @@ async fn by_account_received(
         filter.max_id,
         filter.since_id,
         limit,
+        filter.offset.max(0),
     )
     .fetch_all(pool)
     .await?;
@@ -3193,7 +3197,7 @@ async fn by_account_published(
           AND ($8::timestamptz IS NULL OR (s.sort_at, s.id) < ($8, $9::bigint))
           AND ($10::timestamptz IS NULL OR (s.sort_at, s.id) > ($10, $11::bigint))
         ORDER BY s.sort_at DESC, s.id DESC
-        LIMIT $12
+        LIMIT $12 OFFSET $13
         "#,
         account_id,
         viewer,
@@ -3207,6 +3211,7 @@ async fn by_account_published(
         since_sort_at,
         since_id,
         limit,
+        filter.offset.max(0),
     )
     .fetch_all(pool)
     .await?;
@@ -3337,15 +3342,28 @@ pub async fn count_posts_comments_by_account(
     pool: &PgPool,
     account_id: i64,
 ) -> Result<(i64, i64), DbError> {
-    sqlx::query_as::<_, (i64, i64)>(
-        "SELECT count(*) FILTER (WHERE in_reply_to_id IS NULL AND reblog_of_id IS NULL),
-                count(*) FILTER (WHERE in_reply_to_id IS NOT NULL AND reblog_of_id IS NULL)
-         FROM statuses WHERE account_id = $1 AND deleted_at IS NULL -- STUBFILTER",
-    )
-    .bind(account_id)
-    .fetch_one(pool)
-    .await
-    .map_err(DbError::from)
+    Ok(lemmy_counts_by_account(pool, &[account_id])
+        .await?
+        .remove(&account_id)
+        .unwrap_or_default())
+}
+
+pub async fn lemmy_counts_by_account(
+    pool: &PgPool,
+    ids: &[i64],
+) -> Result<HashMap<i64, (i64, i64)>, DbError> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let rows=sqlx::query_as::<_,(i64,i64,i64)>(
+        "SELECT account_id,count(*) FILTER (WHERE in_reply_to_id IS NULL),count(*) FILTER (WHERE in_reply_to_id IS NOT NULL)
+         FROM statuses WHERE account_id=ANY($1) AND deleted_at IS NULL AND reblog_of_id IS NULL -- STUBFILTER
+         GROUP BY account_id"
+    ).bind(ids).fetch_all(pool).await?;
+    Ok(rows
+        .into_iter()
+        .map(|(id, posts, comments)| (id, (posts, comments)))
+        .collect())
 }
 
 /// Local root posts and replies, excluding group boosts. These are the two
@@ -3554,6 +3572,31 @@ pub async fn ancestors(pool: &PgPool, status_id: i64) -> Result<Vec<Status>, DbE
     .fetch_all(pool)
     .await?;
     Ok(statuses)
+}
+
+/// A page of Lemmy replies. Traverse ids first so only displayed bodies cross
+/// the connection, including for a deep page of a broad thread.
+pub async fn comment_page(
+    pool: &PgPool,
+    root: i64,
+    order: Option<&str>,
+    offset: i64,
+    limit: i64,
+) -> Result<Vec<Status>, DbError> {
+    Ok(sqlx::query_as::<_, Status>(
+        "WITH RECURSIVE replies(id,reblog,depth,path) AS (
+            SELECT id,reblog_of_id,1,ARRAY[id] FROM statuses WHERE in_reply_to_id=$1 -- STUBKEEP: thread positions include stubs
+            UNION ALL
+            SELECT child.id,child.reblog_of_id,parent.depth+1,parent.path || child.id
+            FROM replies parent JOIN statuses child ON child.in_reply_to_id=parent.id
+            WHERE parent.depth<$2
+        ), page AS MATERIALIZED (
+            SELECT id,path FROM replies WHERE reblog IS NULL
+            ORDER BY CASE WHEN $3='Old' THEN id END ASC, CASE WHEN $3='New' THEN id END DESC, path
+            LIMIT $4 OFFSET $5
+        ) SELECT s.* FROM page JOIN statuses s ON s.id=page.id -- STUBKEEP
+          ORDER BY CASE WHEN $3='Old' THEN page.id END ASC, CASE WHEN $3='New' THEN page.id END DESC,page.path"
+    ).bind(root).bind(THREAD_DEPTH_LIMIT).bind(order).bind(limit).bind(offset).fetch_all(pool).await?)
 }
 
 /// Descendants of a status (replies below it) in depth-first tree order —
@@ -5639,6 +5682,7 @@ mod tests {
         crate::account::silence(&pool, quiet).await.unwrap();
 
         let filter = AccountStatusesFilter {
+            offset: 0,
             exclude_replies: false,
             exclude_reblogs: false,
             only_media: false,

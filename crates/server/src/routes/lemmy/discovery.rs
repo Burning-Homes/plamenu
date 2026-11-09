@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use crate::AppState;
 
 use super::auth::MaybeLemmyUser;
-use super::entities::{comment_view, community, person, post_view};
+use super::entities::{comment_view, community, person, person_object, post_view};
 use super::error::LemmyError;
 use super::ids::resolve_required;
 use plamenu_db::lemmy_id::Kind;
@@ -105,24 +105,22 @@ pub async fn person_details(
         account.id,
         viewer,
         &plamenu_db::status::AccountStatusesFilter {
+            offset: (page - 1).saturating_mul(limit),
             exclude_reblogs: true,
             ..Default::default()
         },
         plamenu_db::user::TimelineOrder::Published,
-        limit.saturating_mul(page),
+        limit,
     )
     .await?;
-    let offset = usize::try_from((page - 1).saturating_mul(limit)).unwrap_or(usize::MAX);
-    let statuses = statuses.into_iter().skip(offset).collect::<Vec<_>>();
+    let discussion = super::entities::DiscussionPage::load(&state, &statuses, viewer).await?;
     let mut posts = Vec::new();
     let mut comments = Vec::new();
     for status in statuses {
         let view = if status.in_reply_to_id.is_some() {
-            comment_view(&state, &status, viewer).await.ok()
-        } else if let Some(group) = community_of_root(&state, &status).await? {
-            Some(post_view(&state, &status, &group, viewer).await?)
+            discussion.comment(&state, &status).ok()
         } else {
-            None
+            discussion.post(&state, &status, None)?
         };
         let Some(view) = view else { continue };
         if query.saved_only && view["saved"].as_bool() != Some(true) {
@@ -141,10 +139,10 @@ pub async fn person_details(
     let group_ids = plamenu_db::group::moderated_group_ids(&state.pool, account.id).await?;
     let groups = plamenu_db::account::find_by_ids(&state.pool, &group_ids).await?;
     let mut moderates = Vec::new();
-    let person_entity = person(&state, &account, admin).await?["person"].clone();
-    for group in groups {
+    let person_entity = person_object(&state, &account)?;
+    for view in super::entities::communities(&state, &groups, viewer).await? {
         moderates.push(json!({
-            "community": community(&state, &group, viewer).await?["community"],
+            "community": view["community"],
             "moderator": person_entity,
         }));
     }
@@ -246,7 +244,7 @@ pub async fn search(
     let mut users = Vec::new();
     let mut communities = Vec::new();
     if matches!(kind, "All" | "Users" | "Communities") {
-        for account in plamenu_db::account::search(
+        let accounts = plamenu_db::account::search(
             &state.pool,
             &AccountSearch {
                 terms: &query.q,
@@ -256,22 +254,28 @@ pub async fn search(
                 offset,
             },
         )
-        .await?
-        {
-            if !crate::instance_policy::public_account_visible(
-                &state.pool,
-                &state.config.domain,
-                &account,
-            )
-            .await?
-            {
-                continue;
-            }
-            if account.is_group() && kind != "Users" {
-                communities.push(community(&state, &account, viewer).await?);
-            } else if !account.is_group() && kind != "Communities" {
-                users.push(person(&state, &account, false).await?);
-            }
+        .await?;
+        let accounts =
+            crate::instance_policy::visible_accounts(&state.pool, &state.config.domain, accounts)
+                .await?;
+        let (groups, mut people): (Vec<_>, Vec<_>) =
+            accounts.into_iter().partition(Account::is_group);
+        if kind != "Users" {
+            communities = super::entities::communities(&state, &groups, viewer).await?;
+        }
+        if kind != "Communities" {
+            let local: Vec<_> = people
+                .iter()
+                .filter(|p| p.is_local())
+                .map(|p| p.id)
+                .collect();
+            let published: std::collections::HashSet<_> =
+                plamenu_db::account::publicly_available_ids(&state.pool, &local)
+                    .await?
+                    .into_iter()
+                    .collect();
+            people.retain(|p| !p.is_local() || published.contains(&p.id));
+            users = super::entities::search_people(&state, &people).await?;
         }
     }
     let mut posts = Vec::new();
@@ -292,19 +296,24 @@ pub async fn search(
             },
         )
         .await?;
+        let statuses: Vec<_> = statuses
+            .into_iter()
+            .filter(|s| match kind {
+                "Posts" => s.in_reply_to_id.is_none(),
+                "Comments" => s.in_reply_to_id.is_some(),
+                _ => true,
+            })
+            .collect();
+        let discussion = super::entities::DiscussionPage::load(&state, &statuses, viewer).await?;
         for status in statuses {
-            if status.in_reply_to_id.is_some() && kind != "Posts" {
-                if let Ok(view) = comment_view(&state, &status, viewer).await
+            if status.in_reply_to_id.is_some() {
+                if let Ok(view) = discussion.comment(&state, &status)
                     && community_id.is_none_or(|id| view["community"]["id"] == id)
                 {
                     comments.push(view);
                 }
-            } else if status.in_reply_to_id.is_none()
-                && kind != "Comments"
-                && let Some(group) = community_of_root(&state, &status).await?
-                && community_id.is_none_or(|id| id == group.id)
-            {
-                posts.push(post_view(&state, &status, &group, viewer).await?);
+            } else if let Some(view) = discussion.post(&state, &status, community_id)? {
+                posts.push(view);
             }
         }
     }

@@ -11,7 +11,7 @@ use time::OffsetDateTime;
 use crate::AppState;
 
 use super::auth::LemmyUser;
-use super::entities::{community, person, post_view};
+use super::entities::{community, person, person_object, post_view};
 use super::error::LemmyError;
 use super::ids::resolve_required;
 use plamenu_db::lemmy_id::Kind;
@@ -150,7 +150,7 @@ pub async fn add_mod(
     for account in &accounts {
         moderators.push(json!({
             "community": community_entity,
-            "moderator": person(&state, account, false).await?["person"],
+            "moderator": person_object(&state, account)?,
         }));
     }
     Ok(Json(json!({ "moderators": moderators })))

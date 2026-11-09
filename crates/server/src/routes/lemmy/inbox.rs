@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::AppState;
 
 use super::auth::LemmyUser;
-use super::entities::{comment_view, person};
+use super::entities::{comment_view, person_object};
 use super::error::LemmyError;
 use super::ids::resolve_required;
 use crate::actions::{DeleteMode, EditParams, PostParams};
@@ -31,7 +31,7 @@ async fn mention_page(
 ) -> Result<Vec<Value>, LemmyError> {
     let limit = query.limit.unwrap_or(20).clamp(1, 50);
     let page = query.page.unwrap_or(1).max(1);
-    let fetch = (page * limit * 3).clamp(50, 500);
+    let fetch = page.saturating_mul(limit).saturating_mul(3).clamp(50, 500);
     let kinds = vec!["mention".to_owned()];
     let notifications = plamenu_db::notification::list(
         &state.pool,
@@ -54,45 +54,66 @@ async fn mention_page(
         &ids,
     )
     .await?;
-    let mut selected = Vec::new();
-    for notification in notifications {
-        let Some(status_id) = notification.status_id else {
-            continue;
-        };
-        let Some(status) = plamenu_db::status::find_by_id(&state.pool, status_id).await? else {
-            continue;
-        };
-        if status.in_reply_to_id.is_none() || status.reblog_of_id.is_some() {
-            continue;
-        }
-        let is_reply = match status.in_reply_to_id {
-            Some(parent_id) => plamenu_db::status::find_by_id(&state.pool, parent_id)
-                .await?
-                .is_some_and(|parent| parent.account_id == current.account.id),
-            None => false,
-        };
-        if is_reply != replies {
-            continue;
-        }
-        let item_read = read.get(&notification.id).copied().unwrap_or(false);
-        if query.unread_only && item_read {
-            continue;
-        }
-        match mention_view(state, current, &notification, &status, item_read, replies).await {
-            Ok(view) => selected.push(view),
-            // Native notification rows can legitimately outlive content or a
-            // group that was purged later. One stale item must not make the
-            // entire Lemmy inbox unusable.
-            Err(error) if error.status == StatusCode::NOT_FOUND => {}
-            Err(error) => return Err(error),
+    let ids: Vec<_> = notifications.iter().filter_map(|n| n.status_id).collect();
+    let statuses = plamenu_db::status::find_by_ids(&state.pool, &ids).await?;
+    let parent_ids: Vec<_> = statuses.iter().filter_map(|s| s.in_reply_to_id).collect();
+    let own_parents: std::collections::HashSet<_> =
+        plamenu_db::status::find_by_ids(&state.pool, &parent_ids)
+            .await?
+            .into_iter()
+            .filter(|s| s.account_id == current.account.id)
+            .map(|s| s.id)
+            .collect();
+    let statuses: std::collections::HashMap<_, _> = statuses
+        .into_iter()
+        .filter(|s| {
+            s.reblog_of_id.is_none()
+                && s.in_reply_to_id
+                    .is_some_and(|id| own_parents.contains(&id) == replies)
+        })
+        .map(|s| (s.id, s))
+        .collect();
+    let selected: Vec<_> = notifications
+        .iter()
+        .filter_map(|n| {
+            let item_read = read.get(&n.id).copied().unwrap_or(false);
+            if query.unread_only && item_read {
+                return None;
+            }
+            Some((n, statuses.get(&n.status_id?)?, item_read))
+        })
+        .collect();
+    let mut skip = (page - 1).saturating_mul(limit);
+    let mut views = Vec::new();
+    for chunk in selected.chunks(50) {
+        let rows: Vec<_> = chunk.iter().map(|(_, s, _)| (*s).clone()).collect();
+        let discussion =
+            super::entities::DiscussionPage::load(state, &rows, Some(current.account.id)).await?;
+        for &(notification, status, item_read) in chunk {
+            let base = match discussion.comment(state, status) {
+                Ok(base) => base,
+                Err(error) if error.status == StatusCode::NOT_FOUND => continue,
+                Err(error) => return Err(error),
+            };
+            if skip > 0 {
+                skip -= 1;
+                continue;
+            }
+            views.push(mention_object(
+                state,
+                current,
+                notification,
+                status.id,
+                item_read,
+                replies,
+                base,
+            )?);
+            if views.len() as i64 == limit {
+                return Ok(views);
+            }
         }
     }
-    let offset = (page - 1).saturating_mul(limit);
-    Ok(selected
-        .into_iter()
-        .skip(usize::try_from(offset).unwrap_or(usize::MAX))
-        .take(usize::try_from(limit).unwrap_or(usize::MAX))
-        .collect())
+    Ok(views)
 }
 
 async fn mention_view(
@@ -104,14 +125,22 @@ async fn mention_view(
     reply: bool,
 ) -> Result<Value, LemmyError> {
     let base = comment_view(state, status, Some(current.account.id)).await?;
-    let mut object = base.as_object().cloned().unwrap_or_default();
-    let is_admin = plamenu_db::role::for_user(&state.pool, current.user.id)
-        .await?
-        .is_some_and(|role| role.can(plamenu_db::role::permission::ADMINISTRATOR));
-    object.insert(
-        "recipient".into(),
-        person(state, &current.account, is_admin).await?["person"].clone(),
-    );
+    mention_object(state, current, notification, status.id, read, reply, base)
+}
+
+fn mention_object(
+    state: &AppState,
+    current: &crate::auth::CurrentUser,
+    notification: &Notification,
+    status_id: i64,
+    read: bool,
+    reply: bool,
+    base: Value,
+) -> Result<Value, LemmyError> {
+    let Value::Object(mut object) = base else {
+        return Err(LemmyError::bad_request("couldnt_find_comment"));
+    };
+    object.insert("recipient".into(), person_object(state, &current.account)?);
     let kind = if reply {
         "comment_reply"
     } else {
@@ -122,7 +151,7 @@ async fn mention_view(
         json!({
             "id": notification.id,
             "recipient_id": current.account.id,
-            "comment_id": status.id,
+            "comment_id": status_id,
             "read": read,
             "published": crate::entities::rfc3339(notification.created_at).map_err(LemmyError::from)?,
         }),
@@ -271,6 +300,26 @@ async fn private_message_view(
     let source = plamenu_db::status::source_of(&state.pool, status.id)
         .await?
         .map_or_else(|| status.content.clone(), |source| source.text);
+    let message = plamenu_db::lemmy_inbox::PrivateMessage {
+        id: status.id,
+        account_id: status.account_id,
+        recipient_id: Some(recipient_id),
+        uri: status.uri.clone(),
+        created_at: status.created_at,
+        edited_at: status.edited_at,
+        source,
+        read: !row.unread,
+    };
+    private_message_object(state, &message, &creator, &recipient)
+}
+
+fn private_message_object(
+    state: &AppState,
+    message: &plamenu_db::lemmy_inbox::PrivateMessage,
+    creator: &plamenu_db::account::Account,
+    recipient: &plamenu_db::account::Account,
+) -> Result<Value, LemmyError> {
+    let source = &message.source;
     let content = source
         .split_once(char::is_whitespace)
         .filter(|(first, _)| first.starts_with('@'))
@@ -278,19 +327,19 @@ async fn private_message_view(
         .to_owned();
     Ok(json!({
         "private_message": {
-            "id": status.id,
+            "id": message.id,
             "creator_id": creator.id,
             "recipient_id": recipient.id,
             "content": content,
             "deleted": false,
-            "read": !row.unread,
-            "published": crate::entities::rfc3339(status.created_at).map_err(LemmyError::from)?,
-            "updated": status.edited_at.and_then(|at| crate::entities::rfc3339(at).ok()),
-            "ap_id": crate::entities::status_uri_for_account(&state.config.domain, status, &creator),
-            "local": status.uri.is_none(),
+            "read": message.read,
+            "published": crate::entities::rfc3339(message.created_at).map_err(LemmyError::from)?,
+            "updated": message.edited_at.and_then(|at| crate::entities::rfc3339(at).ok()),
+            "ap_id": crate::entities::status_uri_with_id(&state.config.domain,message.uri.as_deref(),message.id,creator),
+            "local": message.uri.is_none(),
         },
-        "creator": person(state, &creator, false).await?["person"],
-        "recipient": person(state, &recipient, false).await?["person"],
+        "creator": person_object(state, creator)?,
+        "recipient": person_object(state, recipient)?,
     }))
 }
 
@@ -304,38 +353,36 @@ pub async fn private_messages(
         Some(id) => Some(resolve_required(&state, Kind::Account, id, "couldnt_find_person").await?),
         None => None,
     };
-    let rows =
-        plamenu_db::conversation::list(&state.pool, current.account.id, None, None, None, 500)
-            .await?;
-    let mut messages = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    for row in rows {
-        if query.unread_only && !row.unread {
-            continue;
-        }
-        for id in row.status_ids.iter().rev() {
-            if !seen.insert(*id) {
-                continue;
-            }
-            let Some(status) = plamenu_db::status::find_by_id(&state.pool, *id).await? else {
-                continue;
-            };
-            if status.visibility != "direct" || creator.is_some_and(|id| id != status.account_id) {
-                continue;
-            }
-            messages.push((status, row.clone()));
-        }
-    }
-    messages.sort_by_key(|(status, _)| std::cmp::Reverse(status.id));
     let limit = query.limit.unwrap_or(20).clamp(1, 50);
     let offset = (query.page.unwrap_or(1).max(1) - 1).saturating_mul(limit);
-    let mut views = Vec::new();
-    for (status, row) in messages
+    let page = plamenu_db::lemmy_inbox::private_message_page(
+        &state.pool,
+        current.account.id,
+        creator,
+        query.unread_only,
+        offset,
+        limit,
+    )
+    .await?;
+    let ids: Vec<_> = page
         .iter()
-        .skip(usize::try_from(offset).unwrap_or(usize::MAX))
-        .take(usize::try_from(limit).unwrap_or(usize::MAX))
-    {
-        views.push(private_message_view(&state, &current, status, row).await?);
+        .flat_map(|m| Some(m.account_id).into_iter().chain(m.recipient_id))
+        .collect();
+    let accounts: std::collections::HashMap<_, _> =
+        plamenu_db::account::find_by_ids(&state.pool, &ids)
+            .await?
+            .into_iter()
+            .map(|a| (a.id, a))
+            .collect();
+    let mut views = Vec::with_capacity(page.len());
+    for message in &page {
+        let missing = || LemmyError::new(StatusCode::NOT_FOUND, "couldnt_find_person");
+        let sender = accounts.get(&message.account_id).ok_or_else(missing)?;
+        let recipient = message
+            .recipient_id
+            .and_then(|id| accounts.get(&id))
+            .ok_or_else(missing)?;
+        views.push(private_message_object(&state, message, sender, recipient)?);
     }
     Ok(Json(json!({ "private_messages": views })))
 }

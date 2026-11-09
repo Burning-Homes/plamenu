@@ -228,6 +228,7 @@ pub async fn profile(
         account.id,
         viewer,
         &plamenu_db::status::AccountStatusesFilter {
+            offset: 0,
             exclude_replies: true,
             exclude_reblogs: false,
             only_media: false,

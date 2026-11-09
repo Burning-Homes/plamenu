@@ -51,3 +51,43 @@ pub async fn conversation_for_status(
     .await
     .map_err(DbError::from)
 }
+
+#[derive(sqlx::FromRow)]
+pub struct PrivateMessage {
+    pub id: i64,
+    pub account_id: i64,
+    pub recipient_id: Option<i64>,
+    pub uri: Option<String>,
+    pub created_at: time::OffsetDateTime,
+    pub edited_at: Option<time::OffsetDateTime>,
+    pub source: String,
+    pub read: bool,
+}
+
+/// A message can appear in several participant sets for the same viewer. Keep
+/// the first eligible conversation in inbox order, then paginate distinct DMs.
+pub async fn private_message_page(
+    pool: &PgPool,
+    viewer: i64,
+    creator: Option<i64>,
+    unread_only: bool,
+    offset: i64,
+    limit: i64,
+) -> Result<Vec<PrivateMessage>, DbError> {
+    Ok(sqlx::query_as(
+        "WITH recent AS MATERIALIZED (
+            SELECT id,last_status_id,status_ids,participant_account_ids[1] AS participant,unread
+            FROM account_conversations WHERE account_id=$1 ORDER BY last_status_id DESC,id LIMIT 500
+        ), messages AS (
+            SELECT DISTINCT ON (item.id) item.id, r.participant, r.unread
+            FROM recent r CROSS JOIN LATERAL unnest(r.status_ids) item(id)
+            WHERE NOT $3 OR r.unread
+            ORDER BY item.id,r.last_status_id DESC,r.id
+        )
+        SELECT s.id,s.account_id,CASE WHEN s.account_id=$1 THEN m.participant ELSE $1 END AS recipient_id,
+               s.uri,s.created_at,s.edited_at,s.text AS source,NOT m.unread AS read
+        FROM messages m JOIN statuses s ON s.id=m.id -- STUBKEEP: preserve conversation membership on a soft delete
+        WHERE s.visibility='direct' AND ($2::bigint IS NULL OR s.account_id=$2)
+        ORDER BY s.id DESC LIMIT $4 OFFSET $5"
+    ).bind(viewer).bind(creator).bind(unread_only).bind(limit).bind(offset).fetch_all(pool).await?)
+}

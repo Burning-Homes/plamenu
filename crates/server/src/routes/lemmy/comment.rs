@@ -154,25 +154,26 @@ pub async fn list(
         .or(query.parent_id)
         .ok_or_else(|| LemmyError::bad_request("invalid_form"))?;
     let root_id = resolve_required(&state, Kind::Status, root_id, "couldnt_find_post").await?;
-    let mut descendants = plamenu_db::status::descendants(&state.pool, root_id).await?;
-    descendants.retain(|status| status.in_reply_to_id.is_some() && status.reblog_of_id.is_none());
-    if query.sort.as_deref() == Some("Old") {
-        descendants.sort_by_key(|status| status.id);
-    } else if query.sort.as_deref() == Some("New") {
-        descendants.sort_by_key(|status| std::cmp::Reverse(status.id));
-    }
     let limit = query.limit.unwrap_or(50).clamp(1, 50);
     let offset = (query.page.unwrap_or(1).max(1) - 1).saturating_mul(limit);
-    let mut comments = Vec::new();
-    for status in descendants
+    let page = plamenu_db::status::comment_page(
+        &state.pool,
+        root_id,
+        query.sort.as_deref(),
+        offset,
+        limit,
+    )
+    .await?;
+    let discussion = super::entities::DiscussionPage::load(
+        &state,
+        &page,
+        current.as_ref().map(|u| u.account.id),
+    )
+    .await?;
+    let comments = page
         .iter()
-        .skip(usize::try_from(offset).unwrap_or(usize::MAX))
-        .take(usize::try_from(limit).unwrap_or(usize::MAX))
-    {
-        comments.push(
-            comment_view(&state, status, current.as_ref().map(|user| user.account.id)).await?,
-        );
-    }
+        .map(|s| discussion.comment(&state, s))
+        .collect::<Result<Vec<_>, _>>()?;
     Ok(Json(json!({ "comments": comments })))
 }
 

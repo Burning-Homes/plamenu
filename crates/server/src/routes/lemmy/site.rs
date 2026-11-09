@@ -11,7 +11,7 @@ use crate::entities::rfc3339;
 
 use super::auth::LemmyAdmin;
 use super::auth::MaybeLemmyUser;
-use super::entities::{community, instance_id_for_domain, local_user_view, person};
+use super::entities::{community, instance_id_for_domain, local_user_view, person, person_object};
 use super::error::LemmyError;
 
 #[allow(
@@ -22,7 +22,7 @@ async fn my_user_info(
     state: &AppState,
     current: &crate::auth::CurrentUser,
 ) -> Result<Value, LemmyError> {
-    let me = person(state, &current.account, false).await?["person"].clone();
+    let me = person_object(state, &current.account)?;
     let followed_ids = plamenu_db::group::joined_group_ids(&state.pool, current.account.id).await?;
     let moderated_ids =
         plamenu_db::group::moderated_group_ids(&state.pool, current.account.id).await?;
@@ -69,7 +69,7 @@ async fn my_user_info(
         } else {
             person_blocks.push(json!({
                 "person": me,
-                "target": person(state, &target, false).await?["person"],
+                "target": person_object(state, &target)?,
             }));
         }
     }

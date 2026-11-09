@@ -1173,6 +1173,12 @@ pub async fn member_count(pool: &PgPool, group_account_id: i64) -> Result<i64, D
 /// community timelines and authorize posting.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct CommunityAggregate {
+    pub group_id: i64,
+    pub sensitive: bool,
+    pub posting_policy: Option<String>,
+    pub follow_pending: Option<bool>,
+    pub blocked: bool,
+    pub banned: bool,
     pub subscribers: i64,
     pub subscribers_local: i64,
     pub posts: i64,
@@ -1183,36 +1189,41 @@ pub struct CommunityAggregate {
     pub active_half_year: i64,
 }
 
-pub async fn community_aggregate(
+/// Include groups without submissions or a local sidecar. Aggregate membership
+/// and attributed posts separately so neither count multiplies the other.
+pub async fn community_aggregates(
     pool: &PgPool,
-    group_account_id: i64,
-) -> Result<CommunityAggregate, DbError> {
-    sqlx::query_as::<_, CommunityAggregate>(
-        r"
-        WITH attributed AS (
-            SELECT DISTINCT s.id, s.account_id, s.in_reply_to_id, s.created_at
-            FROM statuses s
-            JOIN status_mentions sm ON sm.status_id = s.id
-            WHERE sm.account_id = $1 AND s.reblog_of_id IS NULL
-              AND s.deleted_at IS NULL -- STUBFILTER
-        )
-        SELECT
-            (SELECT count(*) FROM follows WHERE target_account_id = $1 AND NOT pending) AS subscribers,
-            (SELECT count(*) FROM follows f JOIN accounts a ON a.id = f.account_id
-             WHERE f.target_account_id = $1 AND NOT f.pending AND a.domain IS NULL) AS subscribers_local,
-            count(*) FILTER (WHERE in_reply_to_id IS NULL) AS posts,
-            count(*) FILTER (WHERE in_reply_to_id IS NOT NULL) AS comments,
-            count(DISTINCT account_id) FILTER (WHERE created_at >= now() - interval '1 day') AS active_day,
-            count(DISTINCT account_id) FILTER (WHERE created_at >= now() - interval '7 days') AS active_week,
-            count(DISTINCT account_id) FILTER (WHERE created_at >= now() - interval '30 days') AS active_month,
-            count(DISTINCT account_id) FILTER (WHERE created_at >= now() - interval '182 days') AS active_half_year
-        FROM attributed
-        ",
-    )
-    .bind(group_account_id)
-    .fetch_one(pool)
-    .await
-    .map_err(DbError::from)
+    ids: &[i64],
+    viewer: Option<i64>,
+) -> Result<Vec<CommunityAggregate>, DbError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_as::<_,CommunityAggregate>(r"
+        SELECT requested.id AS group_id, COALESCE(g.sensitive,false) AS sensitive,g.posting_policy,
+               f.pending AS follow_pending, EXISTS(SELECT 1 FROM blocks b WHERE b.account_id=$2 AND b.target_account_id=requested.id) AS blocked,
+               COALESCE(aff.affiliation='outcast',false) AS banned, members.*, activity.*
+        FROM unnest($1::bigint[]) requested(id)
+        LEFT JOIN groups g ON g.account_id=requested.id
+        LEFT JOIN follows f ON f.account_id=$2 AND f.target_account_id=requested.id
+        LEFT JOIN group_affiliations aff ON aff.group_account_id=requested.id AND aff.account_id=$2
+            AND (aff.expires_at IS NULL OR aff.expires_at>now())
+        CROSS JOIN LATERAL (
+            SELECT count(*) AS subscribers,count(*) FILTER(WHERE a.domain IS NULL) AS subscribers_local
+            FROM follows sub JOIN accounts a ON a.id=sub.account_id
+            WHERE sub.target_account_id=requested.id AND NOT sub.pending
+        ) members
+        CROSS JOIN LATERAL (
+            SELECT count(*) FILTER (WHERE s.in_reply_to_id IS NULL) AS posts,
+                   count(*) FILTER (WHERE s.in_reply_to_id IS NOT NULL) AS comments,
+                   count(DISTINCT s.account_id) FILTER (WHERE s.created_at >= now() - interval '1 day') AS active_day,
+                   count(DISTINCT s.account_id) FILTER (WHERE s.created_at >= now() - interval '7 days') AS active_week,
+                   count(DISTINCT s.account_id) FILTER (WHERE s.created_at >= now() - interval '30 days') AS active_month,
+                   count(DISTINCT s.account_id) FILTER (WHERE s.created_at >= now() - interval '182 days') AS active_half_year
+            FROM status_mentions sm JOIN statuses s ON s.id=sm.status_id
+            WHERE sm.account_id=requested.id AND s.reblog_of_id IS NULL AND s.deleted_at IS NULL -- STUBFILTER
+        ) activity
+        ").bind(ids).bind(viewer).fetch_all(pool).await?)
 }
 
 /// Locks a thread in the group (Lemmy `Lock`): no new comments. `status_id` is

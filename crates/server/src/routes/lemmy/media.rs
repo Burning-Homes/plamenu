@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use crate::AppState;
 
 use super::auth::{LemmyAdmin, LemmyUser};
-use super::entities::person;
+use super::entities::person_object;
 use super::error::LemmyError;
 
 pub async fn upload(
@@ -143,7 +143,7 @@ async fn list_views(
                 "pictrs_delete_token": upload.delete_token,
                 "published": crate::entities::rfc3339(upload.created_at).map_err(LemmyError::from)?,
             },
-            "person": person(state, account, false).await?["person"],
+            "person": person_object(state, account)?,
         }));
     }
     Ok(images)
