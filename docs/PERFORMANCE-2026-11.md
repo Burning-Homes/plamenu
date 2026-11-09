@@ -307,3 +307,24 @@ Incoming Delete also captures tag streams, local direct-message recipients,
 conversation membership and public group retraction destinations in one indexed
 query before the status cascade. It still gates that lookup on the verified
 author and publishes the event after the deletion succeeds.
+
+### Calibration checks
+
+On the first full pilot, the 20 new directory-discussion replies occupied
+**every slot** on the dense home timeline. The 42.6 KB page displaced the
+previous 92.5 KB workload. Seed 8 uses authors outside the dense reader's
+follow graph, backdates the discussion, and rejects either discussion marker
+on the home page. The dense timeline's previous ceilings were retained.
+
+The deep context request still returned 40 descendants, 10 attachments and
+zero ancestors on the old and new routes. Its SQL trace fell from 52 to 38
+because the empty ancestor list no longer went through the status renderer.
+The populated descendant list still runs through normal visibility checks.
+The SQL ceilings for ordinary, grouped and web notifications each fell by
+eight statements. Their latency and response-size ceilings were retained.
+
+The seven new latency ceilings are twice the slower of two measured medians,
+rounded up to 0.1 ms. The favourite case uses a longer sampling window after
+the ten-sample full pilot produced 16% median absolute deviation. The shortest
+linear sample covered only six requests, and the largest covered 60. The new
+schedule retains a distinct, successfully favourited status for every request.

@@ -12,6 +12,16 @@
 
 [budgets]
 
+# Full client pages and signed gallery ingest. Paired measurements and seed
+# isolation checks are recorded in docs/PERFORMANCE-2026-11.md.
+"api/lemmy_comments" = { ms = 10.0, queries = 13, bytes = 36454, calibrated = "2026-11-10" }
+"api/lemmy_communities" = { ms = 12.4, queries = 7, bytes = 14187, calibrated = "2026-11-10" }
+"api/lemmy_private_messages" = { ms = 4.1, queries = 7, bytes = 21643, calibrated = "2026-11-10" }
+"api/notification_reports" = { ms = 33.1, queries = 46, bytes = 109037, calibrated = "2026-11-10" }
+"api/subsonic_playlists" = { ms = 4.1, queries = 13, bytes = 4472, calibrated = "2026-11-10" }
+"web/discovery_people" = { ms = 14.7, queries = 33, bytes = 61209, calibrated = "2026-11-10" }
+"write/inbox_create_gallery" = { ms = 8.9, calibrated = "2026-11-10" }
+
 # Populated November reads; see docs/PERFORMANCE-2026-11.md for comparisons.
 "api/filters_v2" = { ms = 1.5, queries = 6, bytes = 7171, calibrated = "2026-11-09" }
 "api/lemmy_community_posts" = { ms = 38.1, queries = 10, bytes = 33435, calibrated = "2026-11-09" }
@@ -32,7 +42,7 @@
 "api/account_lookup" = { ms = 2.13, queries = 9, bytes = 1140, calibrated = "2026-07-28" }
 "api/account_statuses" = { ms = 15.4, queries = 36, bytes = 54646, calibrated = "2026-07-28" }
 "api/bookmarks_page" = { ms = 12.0, queries = 33, bytes = 81549, calibrated = "2026-08-22" }
-"api/context_deep" = { ms = 33.5, queries = 52, bytes = 106503, calibrated = "2026-08-22" }
+"api/context_deep" = { ms = 33.5, queries = 38, bytes = 106503, calibrated = "2026-08-22" }
 "api/conversations" = { ms = 24.5, queries = 38, bytes = 71326, calibrated = "2026-07-28" }
 "api/favourites_page" = { ms = 12.0, queries = 33, bytes = 78709, calibrated = "2026-08-22" }
 "api/followers_page" = { ms = 39.8, queries = 13, bytes = 40421, calibrated = "2026-07-28" }
@@ -47,8 +57,8 @@
 # Warm cached instance document; excludes recomputing the instance totals.
 "api/instance_v1" = { ms = 1.27, queries = 5, bytes = 1557, calibrated = "2026-07-28" }
 "api/list_timeline" = { ms = 65.5, queries = 33, bytes = 78977, calibrated = "2026-07-28" }
-"api/notifications" = { ms = 24.5, queries = 41, bytes = 134573, calibrated = "2026-07-28" }
-"api/notifications_grouped" = { ms = 58.6, queries = 42, bytes = 277944, calibrated = "2026-07-30" }
+"api/notifications" = { ms = 24.5, queries = 33, bytes = 134573, calibrated = "2026-07-28" }
+"api/notifications_grouped" = { ms = 58.6, queries = 34, bytes = 277944, calibrated = "2026-07-30" }
 "api/public_federated" = { ms = 40.5, queries = 57, bytes = 59500, calibrated = "2026-07-30" }
 "api/public_federated_anon" = { ms = 35.4, queries = 45, bytes = 55909, calibrated = "2026-07-30" }
 "api/public_local" = { ms = 19.7, queries = 31, bytes = 68770, calibrated = "2026-07-28" }
@@ -114,7 +124,7 @@
 
 # Current 40-item inbox, including advancing the read marker and all controls.
 # The old size/timing calibration used 20 items. See README.md for provenance.
-"web/web_notifications" = { ms = 36.9, queries = 52, bytes = 322478, calibrated = "2026-10-27" }
+"web/web_notifications" = { ms = 36.9, queries = 44, bytes = 322478, calibrated = "2026-10-27" }
 
 # Includes the profile’s identity-proof lookup.
 "web/web_profile" = { ms = 39.8, queries = 84, bytes = 228934, calibrated = "2026-08-22" }
