@@ -1,0 +1,27 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH existing AS MATERIALIZED (\n            SELECT conversation_id FROM status_conversations WHERE status_id=$1\n        ), assigned AS (\n            INSERT INTO status_conversations(status_id,conversation_id)\n            SELECT $1,$2 WHERE NOT EXISTS (SELECT 1 FROM existing)\n            ON CONFLICT(status_id) DO UPDATE SET status_id=excluded.status_id\n            RETURNING conversation_id\n        ), created AS (\n            INSERT INTO conversations(id,history_uri,owner_account_id,root_status_id)\n            SELECT conversation_id,$3,$4,$5 FROM assigned WHERE conversation_id=$2\n        )\n        SELECT conversation_id AS \"conversation_id!\" FROM existing\n        UNION ALL SELECT conversation_id FROM assigned\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "conversation_id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "726b62522512d94643bd7c47dc9773d8d024bbf9979e18d80727c573958f697b"
+}

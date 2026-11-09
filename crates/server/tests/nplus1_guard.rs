@@ -1048,6 +1048,12 @@ async fn hashtag_upsert_and_links_share_snapshot_preserving_names_dates_and_roll
     .await
     .unwrap();
     let rust_id = tag::ensure(&pool, "Rust").await.unwrap();
+    let tag_version = || {
+        sqlx::query_scalar::<_, String>("SELECT xmin::text FROM tags WHERE id=$1")
+            .bind(rust_id)
+            .fetch_one(&pool)
+    };
+    let original_version = tag_version().await.unwrap();
     let reads = Arc::new(AtomicUsize::new(0));
     let _guard = tracing::subscriber::set_default(
         tracing_subscriber::registry().with(QueryCounter(reads.clone())),
@@ -1063,6 +1069,7 @@ async fn hashtag_upsert_and_links_share_snapshot_preserving_names_dates_and_roll
     .await
     .unwrap();
     counts.push(reads.load(Ordering::Relaxed));
+    assert_eq!(tag_version().await.unwrap(), original_version);
     let ids: Vec<i64> =
         sqlx::query_scalar("SELECT tag_id FROM status_tags WHERE status_id=$1 ORDER BY tag_id")
             .bind(original.id)

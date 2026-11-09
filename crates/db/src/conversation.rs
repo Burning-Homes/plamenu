@@ -248,6 +248,9 @@ pub async fn ensure_for_status_conn(
     conn: &mut sqlx::PgConnection,
     params: &EnsureConversation<'_>,
 ) -> Result<i64, DbError> {
+    if params.in_reply_to_id.is_none() && params.refs.context_uri.is_none() {
+        return attach_new_conversation(conn, params).await;
+    }
     if let Some(existing) = of_status(&mut *conn, params.status_id).await? {
         return Ok(existing);
     }
@@ -291,28 +294,20 @@ pub async fn ensure_for_status_conn(
             find_by_uri(&mut *conn, uri).await?.unwrap_or(fresh)
         }
     } else {
-        let fresh = id::next();
-        sqlx::query!(
-            "INSERT INTO conversations (id, history_uri, owner_account_id, root_status_id)
-             VALUES ($1, $2, $3, $4)",
-            fresh,
-            params.refs.history_uri,
-            owner,
-            root,
-        )
-        .execute(&mut *conn)
-        .await?;
-        initialized = true;
-        fresh
+        return attach_new_conversation(conn, params).await;
     };
-    sqlx::query!(
+    let linked = sqlx::query_scalar!(
         "INSERT INTO status_conversations (status_id, conversation_id)
-         VALUES ($1, $2) ON CONFLICT (status_id) DO NOTHING",
+         VALUES ($1, $2) ON CONFLICT (status_id) DO UPDATE SET status_id=excluded.status_id
+         RETURNING conversation_id",
         params.status_id,
         conversation_id,
     )
-    .execute(&mut *conn)
+    .fetch_one(&mut *conn)
     .await?;
+    if linked != conversation_id {
+        return Ok(linked);
+    }
     // A freshly inserted conversation already has its identity and history.
     // Ordinary replies cannot change those fields on an inherited row either.
     // Avoid redundant rewrites and shared conversation locks in both cases.
@@ -339,6 +334,39 @@ pub async fn ensure_for_status_conn(
     .execute(&mut *conn)
     .await?;
     Ok(conversation_id)
+}
+
+/// Initialize a root or orphan that has no known conversation to inherit. The
+/// membership winner creates its parent in the same statement, before foreign
+/// keys are checked. A concurrent loser returns the actual winning id.
+async fn attach_new_conversation(
+    conn: &mut sqlx::PgConnection,
+    params: &EnsureConversation<'_>,
+) -> Result<i64, DbError> {
+    Ok(sqlx::query_scalar!(
+        r#"
+        WITH existing AS MATERIALIZED (
+            SELECT conversation_id FROM status_conversations WHERE status_id=$1
+        ), assigned AS (
+            INSERT INTO status_conversations(status_id,conversation_id)
+            SELECT $1,$2 WHERE NOT EXISTS (SELECT 1 FROM existing)
+            ON CONFLICT(status_id) DO UPDATE SET status_id=excluded.status_id
+            RETURNING conversation_id
+        ), created AS (
+            INSERT INTO conversations(id,history_uri,owner_account_id,root_status_id)
+            SELECT conversation_id,$3,$4,$5 FROM assigned WHERE conversation_id=$2
+        )
+        SELECT conversation_id AS "conversation_id!" FROM existing
+        UNION ALL SELECT conversation_id FROM assigned
+        "#,
+        params.status_id,
+        id::next(),
+        params.refs.history_uri,
+        (!params.is_reply).then_some(params.account_id),
+        (!params.is_reply).then_some(params.status_id),
+    )
+    .fetch_one(conn)
+    .await?)
 }
 
 /// Adding a status to one participant's conversation row.
@@ -966,6 +994,38 @@ mod tests {
     }
 
     /// A local root owns a fresh conversation; its self-reply inherits it.
+    #[sqlx::test]
+    async fn concurrent_root_assignment_keeps_one_conversation(pool: PgPool) {
+        let owner = local_account(&pool, "root_author").await;
+        let root = status::create_local(
+            &pool,
+            status::NewLocalStatus::new(owner, "root", "public", None),
+        )
+        .await
+        .unwrap();
+        let params = EnsureConversation {
+            status_id: root.id,
+            account_id: owner,
+            in_reply_to_id: None,
+            is_reply: false,
+            refs: ContextRefs::default(),
+        };
+        let (left, right) = tokio::join!(
+            ensure_for_status(&pool, &params),
+            ensure_for_status(&pool, &params)
+        );
+        let linked = of_status(&pool, root.id).await.unwrap().unwrap();
+        assert_eq!(left.unwrap(), linked);
+        assert_eq!(right.unwrap(), linked);
+        let roots: Vec<i64> =
+            sqlx::query_scalar("SELECT id FROM conversations WHERE root_status_id=$1")
+                .bind(root.id)
+                .fetch_all(&pool)
+                .await
+                .unwrap();
+        assert_eq!(roots, [linked]);
+    }
+
     #[sqlx::test]
     async fn local_root_owns_conversation(pool: PgPool) {
         let alice = local_account(&pool, "alice").await;

@@ -49,7 +49,9 @@ pub async fn attach<'e, E: PgExecutor<'e>>(
 /// collide case-insensitively are deduplicated in the statement itself —
 /// `DISTINCT ON (lower(name))` keeps the first spelling, as sequential
 /// [`ensure`] calls would, and uses the same `lower()` the unique index does,
-/// so two same-statement upserts can never hit one row.
+/// so two same-statement upserts can never hit one row. Known tags are locked
+/// against renaming/deletion without rewriting them. The conflict update is
+/// needed only for a tag inserted concurrently after our snapshot.
 pub async fn ensure_and_attach_many(
     conn: &mut sqlx::PgConnection,
     status_id: i64,
@@ -61,18 +63,27 @@ pub async fn ensure_and_attach_many(
     let ids: Vec<i64> = names.iter().map(|_| id::next()).collect();
     sqlx::query!(
         r#"
-        WITH ensured AS (
-            -- STUBKEEP: attachment writes read status sort_at by identity, including stubs.
-            INSERT INTO tags (id, name)
+        WITH input AS MATERIALIZED (
             SELECT DISTINCT ON (lower(v.name)) v.id, v.name
             FROM unnest($1::bigint[], $2::text[]) WITH ORDINALITY AS v(id, name, ord)
             ORDER BY lower(v.name), v.ord
+        ), known AS MATERIALIZED (
+            SELECT i.id AS input_id, t.id
+            FROM input i JOIN tags t ON lower(t.name)=lower(i.name)
+            ORDER BY lower(i.name)
+            FOR SHARE OF t
+        ), created AS (
+            INSERT INTO tags (id, name)
+            SELECT i.id, i.name FROM input i
+            WHERE NOT EXISTS (SELECT 1 FROM known k WHERE k.input_id=i.id)
+            ORDER BY lower(i.name)
             ON CONFLICT (lower(name)) DO UPDATE SET name = tags.name
             RETURNING id
         )
         INSERT INTO status_tags (status_id, tag_id, sort_at)
-        SELECT $3, ensured.id, (SELECT sort_at FROM statuses WHERE id = $3)
-        FROM ensured
+        -- STUBKEEP: attachment writes read status sort_at by identity, including stubs.
+        SELECT $3, tag.id, (SELECT sort_at FROM statuses WHERE id = $3)
+        FROM (SELECT id FROM known UNION ALL SELECT id FROM created) tag
         ON CONFLICT DO NOTHING
         "#,
         &ids,

@@ -2443,7 +2443,7 @@ async fn store_remote_note(
     if delivery_effects && (!inserted || !hashtags.is_empty()) {
         tag::record_uses(&state.pool, stored.id, OffsetDateTime::now_utc().date()).await?;
     }
-    if delivery_effects {
+    if delivery_effects && stored.visibility == "direct" {
         let mut conn = state
             .pool
             .acquire()

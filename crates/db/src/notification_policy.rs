@@ -38,7 +38,7 @@ const NEW_FOLLOWER_THRESHOLD_DAYS: i64 = 3;
 
 /// What to do with a notification whose sender matches a policy category.
 /// Stored as Mastodon's integer enum (`0`/`1`/`2`).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Disposition {
     /// Deliver normally.
     Accept,
@@ -236,142 +236,68 @@ pub async fn evaluate_many(
     if recipient_ids.is_empty() || !FILTERABLE_KINDS.contains(&kind) {
         return Ok(result);
     }
-    let mut targets: Vec<i64> = result.keys().copied().collect();
-    targets.sort_unstable();
-
-    // Explicitly accepted senders bypass all policy categories.
-    let permitted: HashSet<i64> = sqlx::query_scalar!(
+    let targets: Vec<_> = result.keys().copied().collect();
+    // Keep the two follow directions distinct. A pending recipient→sender
+    // follow never counts. The sender→recipient rule uses the edge's age.
+    // Overridden recipients keep their seeded Accept without any policy work.
+    let facts = sqlx::query!(
         r#"
-        SELECT account_id FROM notification_permissions
-        WHERE from_account_id = $1 AND account_id = ANY($2)
+        SELECT recipient.id AS "id!", sender.created_at AS "created_at?", sender.is_bot AS "bot?",
+               following.account_id IS NOT NULL AS "following!", follower.created_at AS "follower_since?",
+               p.for_not_following AS "not_following?", p.for_not_followers AS "not_follower?",
+               p.for_new_accounts AS "new_account?", p.for_bots AS "bot_policy?",
+               p.for_private_mentions AS "private_mention?"
+        FROM unnest($1::bigint[]) AS recipient(id)
+        LEFT JOIN accounts sender ON sender.id=$2
+        LEFT JOIN notification_policies p ON p.account_id=recipient.id
+        LEFT JOIN follows following ON following.account_id=recipient.id
+          AND following.target_account_id=$2 AND NOT following.pending
+        LEFT JOIN follows follower ON follower.account_id=$2 AND follower.target_account_id=recipient.id
+        WHERE NOT EXISTS (SELECT 1 FROM notification_permissions perm
+                          WHERE perm.account_id=recipient.id AND perm.from_account_id=$2)
         "#,
-        sender_id,
         &targets,
-    )
-    .fetch_all(pool)
-    .await?
-    .into_iter()
-    .collect();
-    targets.retain(|id| !permitted.contains(id));
-    if targets.is_empty() {
-        return Ok(result);
-    }
-
-    let policies = policies_of(pool, &targets).await?;
-    let policy_of = |id: i64| policies.get(&id).copied().unwrap_or_default();
-
-    let sender = sender_facts(pool, sender_id).await?;
-
-    // Recipients who actively follow the sender (accepted, non-pending edge).
-    let following: HashSet<i64> = sqlx::query_scalar!(
-        r#"
-        SELECT account_id FROM follows
-        WHERE target_account_id = $1 AND NOT pending AND account_id = ANY($2)
-        "#,
         sender_id,
-        &targets,
-    )
-    .fetch_all(pool)
-    .await?
-    .into_iter()
-    .collect();
-
-    // The strongest disposition across every matching category wins —
-    // Mastodon's `DropCondition`/`FilterCondition` (`drop` beats `filter`
-    // beats `accept`).
-    for &id in &targets {
-        let policy = policy_of(id);
-        let not_following = !following.contains(&id);
-        let entry = result.get_mut(&id).expect("seeded above");
-        let mut apply = |cond: bool, disposition: Disposition| {
-            if cond && (disposition as u8) > (*entry as u8) {
-                *entry = disposition;
-            }
-        };
-        // `not_following` applies to every filterable kind.
-        apply(not_following, policy.for_not_following);
-        // New accounts and bots only count when the recipient does not follow them.
-        apply(not_following && sender.is_new, policy.for_new_accounts);
-        apply(not_following && sender.is_bot, policy.for_bots);
-        // `for_limited_accounts` keys off the sender being silenced by a
-        // moderator; Plamenu has no moderation surface, so it never fires
-        // (kept for API compat).
-    }
-
-    // Mastodon's `not_follower?`: the sender does not follow the recipient, or
-    // only started following within the new-follower window. Checked only for
-    // recipients whose policy enables the category.
-    let follower_subset: Vec<i64> = targets
-        .iter()
-        .copied()
-        .filter(|&id| policy_of(id).for_not_followers != Disposition::Accept)
-        .collect();
-    for id in recent_or_absent_follower_of(pool, sender_id, &follower_subset).await? {
-        let disposition = policy_of(id).for_not_followers;
-        let entry = result.get_mut(&id).expect("seeded above");
-        if (disposition as u8) > (*entry as u8) {
-            *entry = disposition;
-        }
-    }
-
-    // Private mentions: a direct mention from a non-followed sender that is not
-    // a reply within a thread the recipient already DM'd the sender in.
-    if kind == "mention"
-        && let Some(status_id) = status_id
-    {
-        let dm_subset: Vec<i64> = targets
-            .iter()
-            .copied()
-            .filter(|&id| {
-                let disposition = policy_of(id).for_private_mentions;
-                !following.contains(&id)
-                    && disposition != Disposition::Accept
-                    && (disposition as u8) > (result[&id] as u8)
-            })
-            .collect();
-        if !dm_subset.is_empty() {
-            for id in unsolicited_private_mention_of(pool, &dm_subset, sender_id, status_id).await?
-            {
-                let entry = result.get_mut(&id).expect("seeded above");
-                *entry = policy_of(id).for_private_mentions;
-            }
-        }
-    }
-
-    Ok(result)
-}
-
-/// The stored policies for `account_ids` in one read; accounts without a row
-/// are absent (callers fall back to [`Policy::default`], matching
-/// [`get_or_default`]).
-async fn policies_of(pool: &PgPool, account_ids: &[i64]) -> Result<HashMap<i64, Policy>, DbError> {
-    let rows = sqlx::query!(
-        r#"
-        SELECT account_id, for_not_following, for_not_followers, for_new_accounts,
-               for_private_mentions, for_limited_accounts, for_bots
-        FROM notification_policies
-        WHERE account_id = ANY($1)
-        "#,
-        account_ids,
     )
     .fetch_all(pool)
     .await?;
-    Ok(rows
-        .into_iter()
-        .map(|r| {
-            (
-                r.account_id,
-                Policy {
-                    for_not_following: Disposition::from_i16(r.for_not_following),
-                    for_not_followers: Disposition::from_i16(r.for_not_followers),
-                    for_new_accounts: Disposition::from_i16(r.for_new_accounts),
-                    for_private_mentions: Disposition::from_i16(r.for_private_mentions),
-                    for_limited_accounts: Disposition::from_i16(r.for_limited_accounts),
-                    for_bots: Disposition::from_i16(r.for_bots),
-                },
-            )
-        })
-        .collect())
+    let now = OffsetDateTime::now_utc();
+    let new_account = now - Duration::days(NEW_ACCOUNT_THRESHOLD_DAYS);
+    let recent_follow = now - Duration::days(NEW_FOLLOWER_THRESHOLD_DAYS);
+    let defaults = Policy::default();
+    let rule = |stored: Option<i16>, default| stored.map_or(default, Disposition::from_i16);
+    let mut private_mentions = HashMap::new();
+    for row in facts {
+        let created = row.created_at.ok_or(sqlx::Error::RowNotFound)?;
+        let is_bot = row.bot.ok_or(sqlx::Error::RowNotFound)?;
+        let mut decision = Disposition::Accept;
+        if !row.following {
+            decision = rule(row.not_following, defaults.for_not_following);
+            if created > new_account {
+                decision = decision.max(rule(row.new_account, defaults.for_new_accounts));
+            }
+            if is_bot {
+                decision = decision.max(rule(row.bot_policy, defaults.for_bots));
+            }
+        }
+        if row.follower_since.is_none_or(|since| since > recent_follow) {
+            decision = decision.max(rule(row.not_follower, defaults.for_not_followers));
+        }
+        result.insert(row.id, decision);
+        let private = rule(row.private_mention, defaults.for_private_mentions);
+        if kind == "mention" && !row.following && private > decision {
+            private_mentions.insert(row.id, private);
+        }
+    }
+    if let Some(status_id) = status_id
+        && !private_mentions.is_empty()
+    {
+        let ids: Vec<_> = private_mentions.keys().copied().collect();
+        for id in unsolicited_private_mention_of(pool, &ids, sender_id, status_id).await? {
+            result.insert(id, private_mentions[&id]);
+        }
+    }
+    Ok(result)
 }
 
 /// Whether `recipient` has accepted `sender` (override row present).
@@ -393,57 +319,6 @@ pub async fn permission_exists(
     .fetch_one(pool)
     .await?;
     Ok(found)
-}
-
-struct SenderFacts {
-    is_new: bool,
-    is_bot: bool,
-}
-
-async fn sender_facts(pool: &PgPool, sender_id: i64) -> Result<SenderFacts, DbError> {
-    let threshold = OffsetDateTime::now_utc() - Duration::days(NEW_ACCOUNT_THRESHOLD_DAYS);
-    let row = sqlx::query!(
-        r#"SELECT created_at, is_bot FROM accounts WHERE id = $1"#,
-        sender_id,
-    )
-    .fetch_one(pool)
-    .await?;
-    Ok(SenderFacts {
-        is_new: row.created_at > threshold,
-        is_bot: row.is_bot,
-    })
-}
-
-/// Mastodon's `not_follower?`, batched: of `recipient_ids`, the ones the
-/// sender does not follow — or only started following within the new-follower
-/// window.
-async fn recent_or_absent_follower_of(
-    pool: &PgPool,
-    sender_id: i64,
-    recipient_ids: &[i64],
-) -> Result<Vec<i64>, DbError> {
-    if recipient_ids.is_empty() {
-        return Ok(Vec::new());
-    }
-    let follow_created: HashMap<i64, OffsetDateTime> = sqlx::query!(
-        r#"
-        SELECT target_account_id, created_at FROM follows
-        WHERE account_id = $1 AND target_account_id = ANY($2)
-        "#,
-        sender_id,
-        recipient_ids,
-    )
-    .fetch_all(pool)
-    .await?
-    .into_iter()
-    .map(|r| (r.target_account_id, r.created_at))
-    .collect();
-    let threshold = OffsetDateTime::now_utc() - Duration::days(NEW_FOLLOWER_THRESHOLD_DAYS);
-    Ok(recipient_ids
-        .iter()
-        .copied()
-        .filter(|id| follow_created.get(id).is_none_or(|&at| at > threshold))
-        .collect())
 }
 
 /// Mastodon's `private_mention_not_in_response?`, batched: of `recipient_ids`,

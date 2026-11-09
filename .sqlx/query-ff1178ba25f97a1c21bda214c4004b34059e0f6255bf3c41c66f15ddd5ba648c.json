@@ -1,0 +1,127 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT recipient.id AS \"id!\", sender.created_at AS \"created_at?\", sender.is_bot AS \"bot?\",\n               following.account_id IS NOT NULL AS \"following!\", follower.created_at AS \"follower_since?\",\n               p.for_not_following AS \"not_following?\", p.for_not_followers AS \"not_follower?\",\n               p.for_new_accounts AS \"new_account?\", p.for_bots AS \"bot_policy?\",\n               p.for_private_mentions AS \"private_mention?\"\n        FROM unnest($1::bigint[]) AS recipient(id)\n        LEFT JOIN accounts sender ON sender.id=$2\n        LEFT JOIN notification_policies p ON p.account_id=recipient.id\n        LEFT JOIN follows following ON following.account_id=recipient.id\n          AND following.target_account_id=$2 AND NOT following.pending\n        LEFT JOIN follows follower ON follower.account_id=$2 AND follower.target_account_id=recipient.id\n        WHERE NOT EXISTS (SELECT 1 FROM notification_permissions perm\n                          WHERE perm.account_id=recipient.id AND perm.from_account_id=$2)\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "created_at?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "bot?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "accounts",
+            "name": "is_bot"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "following!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "follower_since?",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "follows",
+            "name": "created_at"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
+        "name": "not_following?",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "notification_policies",
+            "name": "for_not_following"
+          }
+        }
+      },
+      {
+        "ordinal": 6,
+        "name": "not_follower?",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "notification_policies",
+            "name": "for_not_followers"
+          }
+        }
+      },
+      {
+        "ordinal": 7,
+        "name": "new_account?",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "notification_policies",
+            "name": "for_new_accounts"
+          }
+        }
+      },
+      {
+        "ordinal": 8,
+        "name": "bot_policy?",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "notification_policies",
+            "name": "for_bots"
+          }
+        }
+      },
+      {
+        "ordinal": 9,
+        "name": "private_mention?",
+        "type_info": "Int2",
+        "origin": {
+          "Table": {
+            "table": "notification_policies",
+            "name": "for_private_mentions"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      null,
+      true,
+      false,
+      false,
+      false,
+      false,
+      false
+    ]
+  },
+  "hash": "ff1178ba25f97a1c21bda214c4004b34059e0f6255bf3c41c66f15ddd5ba648c"
+}

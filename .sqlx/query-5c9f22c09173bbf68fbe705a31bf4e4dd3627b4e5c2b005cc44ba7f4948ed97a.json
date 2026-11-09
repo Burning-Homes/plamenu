@@ -1,0 +1,29 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO status_conversations (status_id, conversation_id)\n         VALUES ($1, $2) ON CONFLICT (status_id) DO UPDATE SET status_id=excluded.status_id\n         RETURNING conversation_id",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "conversation_id",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "status_conversations",
+            "name": "conversation_id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "5c9f22c09173bbf68fbe705a31bf4e4dd3627b4e5c2b005cc44ba7f4948ed97a"
+}
