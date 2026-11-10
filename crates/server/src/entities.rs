@@ -1892,7 +1892,7 @@ async fn render_accounts_inner(
     let allow_direct = allow_direct_media(pool, viewer).await;
     let relations = FeatureRelations::load(pool, viewer, &ids).await?;
     let overlays = user::account_entity_overlay_batch(pool, &ids).await?;
-    let silenced_domains = silenced_domain_set(pool).await?;
+    let silenced_domains = silenced_domain_set(pool, accounts.iter()).await?;
     let emojis = profile_emoji_map(pool, domain, accounts.iter(), allow_direct).await?;
     let ctx = AccountRenderCtx::Batched {
         relations: &relations,
@@ -1929,7 +1929,13 @@ pub async fn render_accounts_by_ids(
 /// The set of domains under a `silence` block, prefetched once for the batched
 /// account renderer's `limited` flag. Usually empty or tiny (one row per
 /// admin-silenced server).
-async fn silenced_domain_set(pool: &PgPool) -> Result<HashSet<String>, ApiError> {
+async fn silenced_domain_set<'a>(
+    pool: &PgPool,
+    mut accounts: impl Iterator<Item = &'a Account> + Send,
+) -> Result<HashSet<String>, ApiError> {
+    if !accounts.any(|account| account.domain.is_some()) {
+        return Ok(HashSet::new());
+    }
     Ok(plamenu_db::instance_policy::silenced_domains(pool)
         .await?
         .into_iter()
@@ -4284,7 +4290,7 @@ async fn author_pass_for_viewer_set(
                 .await
                 .map_err(ApiError::from)
         },
-        silenced_domain_set(pool),
+        silenced_domain_set(pool, author_rows.values().chain(&moved_rows)),
         async {
             if signed_in.is_empty() {
                 return Ok(HashSet::new());
