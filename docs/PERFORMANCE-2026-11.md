@@ -1,5 +1,10 @@
 # November 2026 performance audit
 
+On November 10, all 83 hot-path benchmarks and all three contention scenarios
+passed the strict release checks on seed 8. The [qualification
+record](#release-qualification) includes the signed-write timings and links to
+the raw scores.
+
 This pass traced SQL-bearing loops through the server's request handlers, shared
 entity renderers, database helpers, federation ingest and workers. A loop over a
 batch already loaded by SQL is not an N+1. The candidates below issue additional
@@ -386,3 +391,29 @@ vote gate then loaded each hosted group's affiliation separately. It now reads
 all live outcast bans in one indexed query and checks boosting communities
 only when there are no local submissions. Group relays load their actors as a
 batch and preserve the existing delivery order.
+
+### Release qualification
+
+A clean checkout of `0618b09b9897` rebuilt seed 8 and passed the strict,
+unfiltered suite on the calibration machine. All 83 latency cases qualified,
+including all 50 routed SQL and response-size checks. The release gate also
+checked the dispersion, sample counts, timing windows, ratios and run metadata.
+[Full hot-path record](../bench/results/0618b09b9897-20261110T014546Z.json)
+
+| Operation | Median | Ceiling | Headroom |
+| --- | ---: | ---: | ---: |
+| Signed rich Create | 6.96 ms | 10.90 ms | 36.2% |
+| Signed gallery Create | 4.30 ms | 8.90 ms | 51.7% |
+| Signed Like | 3.14 ms | 5.38 ms | 41.6% |
+| Signed Delete | 2.41 ms | 3.49 ms | 31.0% |
+| Account purge | 4.34 ms | 5.87 ms | 26.0% |
+
+With eight workers, concurrent-to-serial median ratios were
+1.43× for fan-out, 1.34× for mixed reads and writes, and
+2.33× for credentials. Each was within the 2.96× limit, there
+were zero request failures, and the 128 posts enqueued exactly 1,850 delivery
+jobs each (236,800 total). The complete Rust workspace passed 3,630 tests
+with the release profile's single test worker, with 2 skipped. A preceding
+four-worker run hit five-second deadlines in two Music encoder cancellation
+cases. Both passed individually and in the full release run.
+[Full contention record](../bench/results/contention-0618b09b9897-20261110T014613Z.json)

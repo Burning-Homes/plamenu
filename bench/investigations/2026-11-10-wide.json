@@ -606,5 +606,27 @@
     "signed_requests": 16,
     "sql_per_request": 21,
     "attribution_query_median_ms": 0.672
+  },
+  "release_qualification": {
+    "revision": "0618b09b9897760d3391f5e7c5bfb7ce50395cd0",
+    "hot_paths_record": "bench/results/0618b09b9897-20261110T014546Z.json",
+    "contention_record": "bench/results/contention-0618b09b9897-20261110T014613Z.json",
+    "seed": 8,
+    "full_hot_paths": 83,
+    "routed_sql_and_body_cases": 50,
+    "workspace_passed": 3630,
+    "workspace_ignored": 2,
+    "median_ms": {
+      "write/inbox_create_rich": 6.9556,
+      "write/inbox_create_gallery": 4.299,
+      "write/inbox_like": 3.1401,
+      "write/inbox_delete_note": 2.4097,
+      "db_jobs/purge_account": 4.3421
+    },
+    "contention_ratios": {
+      "credential burst": 2.3276,
+      "fan-out contention": 1.4286,
+      "mixed read/write": 1.3424
+    }
   }
 }
