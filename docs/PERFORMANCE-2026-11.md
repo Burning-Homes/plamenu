@@ -417,3 +417,47 @@ with the release profile's single test worker, with 2 skipped. A preceding
 four-worker run hit five-second deadlines in two Music encoder cancellation
 cases. Both passed individually and in the full release run.
 [Full contention record](../bench/results/contention-0618b09b9897-20261110T014613Z.json)
+
+## Discovery results and staff indexes
+
+The inventory sweep selected three request paths with repeated SQL on populated
+pages. A discovery journey can examine 2,000 candidates to fill 20 slots.
+Both staff indexes accept up to 200 rows. A report can reference four accounts,
+50 statuses and multiple rules. The four benchmarks below each exercise a
+20-row response through the router. Post and video discovery have separate
+cases because their consent and card-rendering queries differ.
+
+| Route | SQL statements before → after | Median before → after | Response bytes |
+| --- | ---: | ---: | ---: |
+| Staff accounts | 68 → 12 | 13.46 → 3.45 ms | 26,967 |
+| Staff reports | 676 → 35 | 133.50 → 7.85 ms | 118,004 |
+| Discovery posts | 341 → 35 | 35.71 → 6.19 ms | 66,087 |
+| Discovery videos | 641 → 39 | 65.90 → 7.15 ms | 66,341 |
+
+The control and two optimized runs used the same seed 9 database, 20 Criterion
+samples per route and the iteration profile. Both staff responses matched byte
+for byte. The complete ordered list of 20 article elements on each discovery
+page matched after normalizing per-session CSRF tokens. Timing ceilings are
+twice the slower of the two optimized medians, rounded up to 0.1 ms. Query
+ceilings use the observed counts. The seed adds catalogue records separately
+from timelines and grants the benchmark moderator the read scopes required by
+the two staff routes.
+[Measurements and 95% intervals](../bench/investigations/2026-11-10-inventory.json)
+
+Building the account fixture exposed an HTTP 400 on both staff account indexes
+when clients supplied numeric pagination parameters. Both comparisons include
+the parsing fix in `28c1c238`. Tests cover valid numeric limits and cursors,
+invalid input, ordering and filters.
+
+Discovery now reads source, author, owner/channel and stored-status evidence
+for up to 64 candidates at a time. When filling a page, it applies durable
+moderation changes only to entries the journey actually visits. Card rendering
+batches the additional consent checks for showing a profile name or channel.
+Staff account rendering shares public fields across the page and preserves the
+cursor order. Report rendering also shares account overlays, rules and cited
+statuses. It renders statuses in batches of up to 256 and then assembles each
+case with its own citations and optional staff accounts.
+
+Current Move replay already batches follower and blocker relationships.
+Notifications for a local Move destination still run once per eligible follower
+and remain in the [inventory](NPLUS1_INVENTORY.md).

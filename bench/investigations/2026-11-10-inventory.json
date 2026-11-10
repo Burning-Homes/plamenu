@@ -1,0 +1,163 @@
+{
+  "seed_version": "9",
+  "machine": "Intel Core i7-11700F, PostgreSQL 18, Cargo iteration profile",
+  "method": "Each filtered Criterion run uses the same persistent seed and routed responses. Times are medians and bootstrap 95% confidence intervals in milliseconds. Each clean attempt measures the four new cases.",
+  "cases": {
+    "api/admin_accounts": {
+      "control": {
+        "revision": "28c1c2382e6cfa910b7e6334f88e40bb5e1369c8",
+        "run_id": "run-GAeFB6",
+        "median_ms": 13.4559,
+        "ci_ms": [
+          13.02824,
+          13.77982
+        ],
+        "samples": 20,
+        "bytes": 26967,
+        "queries": 68
+      },
+      "optimized": {
+        "revision": "ec49cba846835d281cfb8a6d7a4c89943b4db574",
+        "run_id": "run-tQ9z8i",
+        "median_ms": 3.45251,
+        "ci_ms": [
+          3.38226,
+          3.71562
+        ],
+        "samples": 20,
+        "bytes": 26967,
+        "queries": 12
+      },
+      "repeat": {
+        "revision": "ec49cba846835d281cfb8a6d7a4c89943b4db574",
+        "run_id": "run-c2EQus",
+        "median_ms": 3.43817,
+        "ci_ms": [
+          3.37038,
+          3.54459
+        ],
+        "samples": 20,
+        "bytes": 26967,
+        "queries": 12
+      },
+      "response_comparison": "byte-identical JSON"
+    },
+    "api/admin_reports": {
+      "control": {
+        "revision": "28c1c2382e6cfa910b7e6334f88e40bb5e1369c8",
+        "run_id": "run-GAeFB6",
+        "median_ms": 133.50018,
+        "ci_ms": [
+          119.47065,
+          173.31256
+        ],
+        "samples": 20,
+        "bytes": 118004,
+        "queries": 676
+      },
+      "optimized": {
+        "revision": "ec49cba846835d281cfb8a6d7a4c89943b4db574",
+        "run_id": "run-tQ9z8i",
+        "median_ms": 7.84953,
+        "ci_ms": [
+          7.70855,
+          7.96774
+        ],
+        "samples": 20,
+        "bytes": 118004,
+        "queries": 35
+      },
+      "repeat": {
+        "revision": "ec49cba846835d281cfb8a6d7a4c89943b4db574",
+        "run_id": "run-c2EQus",
+        "median_ms": 8.05571,
+        "ci_ms": [
+          7.77829,
+          8.27778
+        ],
+        "samples": 20,
+        "bytes": 118004,
+        "queries": 35
+      },
+      "response_comparison": "byte-identical JSON"
+    },
+    "web/discovery_posts": {
+      "control": {
+        "revision": "28c1c2382e6cfa910b7e6334f88e40bb5e1369c8",
+        "run_id": "run-GAeFB6",
+        "median_ms": 35.70836,
+        "ci_ms": [
+          34.28295,
+          36.85974
+        ],
+        "samples": 20,
+        "bytes": 66087,
+        "queries": 341
+      },
+      "optimized": {
+        "revision": "ec49cba846835d281cfb8a6d7a4c89943b4db574",
+        "run_id": "run-tQ9z8i",
+        "median_ms": 6.19095,
+        "ci_ms": [
+          6.05996,
+          6.3986
+        ],
+        "samples": 20,
+        "bytes": 66087,
+        "queries": 35
+      },
+      "repeat": {
+        "revision": "ec49cba846835d281cfb8a6d7a4c89943b4db574",
+        "run_id": "run-c2EQus",
+        "median_ms": 6.0787,
+        "ci_ms": [
+          5.99208,
+          6.20426
+        ],
+        "samples": 20,
+        "bytes": 66087,
+        "queries": 35
+      },
+      "response_comparison": "all 20 ordered article elements identical after CSRF normalization"
+    },
+    "web/discovery_videos": {
+      "control": {
+        "revision": "28c1c2382e6cfa910b7e6334f88e40bb5e1369c8",
+        "run_id": "run-GAeFB6",
+        "median_ms": 65.8953,
+        "ci_ms": [
+          63.85384,
+          66.92349
+        ],
+        "samples": 20,
+        "bytes": 66341,
+        "queries": 641
+      },
+      "optimized": {
+        "revision": "ec49cba846835d281cfb8a6d7a4c89943b4db574",
+        "run_id": "run-tQ9z8i",
+        "median_ms": 7.15233,
+        "ci_ms": [
+          7.04518,
+          7.36277
+        ],
+        "samples": 20,
+        "bytes": 66341,
+        "queries": 39
+      },
+      "repeat": {
+        "revision": "ec49cba846835d281cfb8a6d7a4c89943b4db574",
+        "run_id": "run-c2EQus",
+        "median_ms": 7.17543,
+        "ci_ms": [
+          7.0722,
+          7.28332
+        ],
+        "samples": 20,
+        "bytes": 66341,
+        "queries": 39
+      },
+      "response_comparison": "all 20 ordered article elements identical after CSRF normalization"
+    }
+  }
+}

@@ -12,6 +12,12 @@
 
 [budgets]
 
+# Discovery content and staff pages. Paired measurements in the November audit.
+"api/admin_accounts" = { ms = 7.0, queries = 12, bytes = 26967, calibrated = "2026-11-10" }
+"api/admin_reports" = { ms = 16.2, queries = 35, bytes = 118004, calibrated = "2026-11-10" }
+"web/discovery_posts" = { ms = 12.4, queries = 35, bytes = 66087, calibrated = "2026-11-10" }
+"web/discovery_videos" = { ms = 14.4, queries = 39, bytes = 66341, calibrated = "2026-11-10" }
+
 # Full client pages and signed gallery ingest. Paired measurements and seed
 # isolation checks are recorded in docs/PERFORMANCE-2026-11.md.
 "api/lemmy_comments" = { ms = 10.0, queries = 13, bytes = 36454, calibrated = "2026-11-10" }
