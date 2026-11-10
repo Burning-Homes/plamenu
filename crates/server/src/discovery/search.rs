@@ -34,22 +34,29 @@ pub async fn search(
     let filters = crate::filters::compiled_filters(&state.pool, viewer).await?;
     let mut results = Vec::new();
     let mut skipped = 0;
-    for (id, kind) in candidates {
-        let entry = match kind.as_str() {
-            "post" => super::posts::eligible(state, viewer, id, Use::IndexPost).await?,
-            "video" => super::videos::eligible(state, viewer, id, Use::IndexVideo).await?,
-            _ => super::browse::eligible(state, viewer, id).await?,
-        };
-        if let Some(mut entry) = entry
-            && super::posts::apply_filters_in_context(state, &filters, &mut entry, "search").await?
-        {
-            if skipped < offset {
-                skipped += 1;
-                continue;
-            }
-            results.push(entry);
-            if results.len() >= limit {
-                break;
+    let policy = super::browse::ViewerPolicy::load(state, viewer).await?;
+    'page: for chunk in candidates.chunks(64) {
+        let ids: Vec<_> = chunk.iter().map(|c| c.0).collect();
+        let mut batch =
+            super::browse::PageCandidates::load(state, viewer, &ids, kinds, &policy, &filters)
+                .await?;
+        for (id, kind) in chunk {
+            let usage = if kind == "video" {
+                Use::IndexVideo
+            } else {
+                Use::IndexPost
+            };
+            if let Some((mut entry, known)) = batch.take(state, &policy, *id, usage).await?
+                && super::posts::apply_loaded_filters(&filters, &mut entry, "search", known)?
+            {
+                if skipped < offset {
+                    skipped += 1;
+                    continue;
+                }
+                results.push(entry);
+                if results.len() >= limit {
+                    break 'page;
+                }
             }
         }
     }

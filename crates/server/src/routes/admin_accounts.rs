@@ -204,10 +204,8 @@ async fn respond(
 ) -> Result<(HeaderMap, Json<Value>), ApiError> {
     let limit = filter.limit;
     let views = admin_account::list(&state.pool, &filter).await?;
-    let mut out = Vec::with_capacity(views.len());
-    for view in &views {
-        out.push(admin_account_json(&state.pool, &state.config.domain, view).await?);
-    }
+    let out =
+        crate::entities::render_admin_accounts(&state.pool, &state.config.domain, &views).await?;
     let headers = link_header(state, path, page, limit, &views);
     Ok((headers, Json(Value::Array(out))))
 }

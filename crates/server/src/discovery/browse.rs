@@ -1,6 +1,9 @@
 //! Member-facing catalogue reads. No resolution or acquisition occurs here.
+mod objects;
 mod profiles;
-use profiles::{Candidates, ViewerPolicy};
+pub(crate) use objects::{CardEvidence, ObjectCandidates};
+use profiles::Candidates;
+pub(crate) use profiles::ViewerPolicy;
 
 use std::collections::{HashMap, HashSet};
 
@@ -270,59 +273,24 @@ pub async fn recovery_page(
     let filters = crate::filters::compiled_filters(&state.pool, viewer).await?;
     let mut entries = Vec::new();
     let start = usize::try_from(position.ordinal).unwrap_or(0);
-    let profile_policy = if matches!(options.kind, "post" | "video") {
-        None
+    let policy = ViewerPolicy::load(state, viewer).await?;
+    let usage = if options.term.is_empty() {
+        super::policy::Use::Recommend
+    } else if options.kind == "post" {
+        super::policy::Use::IndexPost
     } else {
-        Some(ViewerPolicy::load(state, viewer).await?)
+        super::policy::Use::IndexVideo
     };
     'scan: for chunk in ids.get(start..).unwrap_or_default().chunks(64) {
-        let mut profiles = match &profile_policy {
-            Some(policy) => Some((
-                Candidates::load(state, viewer, chunk, policy, &filters).await?,
-                policy,
-            )),
-            None => None,
-        };
+        let mut batch =
+            PageCandidates::load(state, viewer, chunk, &[options.kind], &policy, &filters).await?;
         for id in chunk {
             position.ordinal += 1;
             position.after = *id;
-            let candidate = if let Some((batch, policy)) = &mut profiles {
-                batch.take(state, policy, *id).await?
-            } else if options.kind == "post" {
-                super::posts::eligible(
-                    state,
-                    viewer,
-                    *id,
-                    if options.term.is_empty() {
-                        super::policy::Use::Recommend
-                    } else {
-                        super::policy::Use::IndexPost
-                    },
-                )
-                .await?
-            } else {
-                super::videos::eligible(
-                    state,
-                    viewer,
-                    *id,
-                    if options.term.is_empty() {
-                        super::policy::Use::Recommend
-                    } else {
-                        super::policy::Use::IndexVideo
-                    },
-                )
-                .await?
-            };
-            if let Some(mut entry) = candidate {
-                let visible = if let Some((batch, _)) = &profiles {
-                    let id = batch.status_id(&entry.canonical_uri);
-                    super::posts::apply_loaded_filters(&filters, &mut entry, "public", id)?
-                } else {
-                    super::posts::apply_filters(state, &filters, &mut entry).await?
-                };
-                if visible {
-                    entries.push(entry);
-                }
+            if let Some((mut entry, status_id)) = batch.take(state, &policy, *id, usage).await?
+                && super::posts::apply_loaded_filters(&filters, &mut entry, "public", status_id)?
+            {
+                entries.push(entry);
             }
             if entries.len() == 20 {
                 break 'scan;
@@ -332,4 +300,59 @@ pub async fn recovery_page(
     let next =
         (usize::try_from(position.ordinal).unwrap_or(usize::MAX) < ids.len()).then_some(position);
     Ok(Page { entries, next })
+}
+
+/// Current eligibility for one slice. Mixed search results keep their existing
+/// order while each kind shares its account, source and visibility reads.
+pub(super) struct PageCandidates {
+    profiles: Option<Candidates>,
+    objects: Option<ObjectCandidates>,
+}
+impl PageCandidates {
+    pub(super) async fn load(
+        state: &AppState,
+        viewer: i64,
+        ids: &[i64],
+        kinds: &[&str],
+        policy: &ViewerPolicy,
+        filters: &[crate::filters::CompiledFilter],
+    ) -> Result<Self, crate::error::ApiError> {
+        let profiles = if kinds.iter().any(|k| matches!(*k, "profile" | "community")) {
+            Some(Candidates::load(state, viewer, ids, policy, filters).await?)
+        } else {
+            None
+        };
+        let media: Vec<_> = kinds
+            .iter()
+            .copied()
+            .filter(|k| matches!(*k, "post" | "video"))
+            .collect();
+        let objects = if media.is_empty() {
+            None
+        } else {
+            Some(ObjectCandidates::load(state, viewer, ids, &media).await?)
+        };
+        Ok(Self { profiles, objects })
+    }
+    pub(super) async fn take(
+        &mut self,
+        state: &AppState,
+        policy: &ViewerPolicy,
+        id: i64,
+        usage: super::policy::Use,
+    ) -> Result<Option<(db::Entry, Option<i64>)>, crate::error::ApiError> {
+        if let Some(batch) = &mut self.profiles
+            && let Some(entry) = batch.take(state, policy, id).await?
+        {
+            let known = batch.status_id(&entry.canonical_uri);
+            return Ok(Some((entry, known)));
+        }
+        if let Some(batch) = &mut self.objects
+            && let Some(entry) = batch.eligible(state, policy, id, usage).await?
+        {
+            let known = batch.status_id(&entry.canonical_uri);
+            return Ok(Some((entry, known)));
+        }
+        Ok(None)
+    }
 }

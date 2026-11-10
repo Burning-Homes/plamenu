@@ -18,26 +18,23 @@ pub(super) fn location(q: &PageQuery, notice: Option<&str>) -> String {
         q.options_query()
     )
 }
-pub(super) async fn card(
-    state: &AppState,
+pub(super) fn card(
     entry: &db::Entry,
     user: &WebUser,
     back: &str,
     images: &super::images::Images,
-) -> Result<Markup, ApiError> {
+) -> Markup {
     let l = user.locale;
-    let Some(details) = db::video_details(&state.pool, entry.id).await? else {
-        return Ok(html! {});
+    let Some(details) = images.cards.videos.get(&entry.id) else {
+        return html! {};
     };
-    let channel = service::eligible(state, user.current.account.id, entry.id, Use::Recommend)
-        .await?
-        .is_some();
+    let channel = images.cards.recommended.contains(&entry.id);
     let channel_name = details
         .channel_title
         .as_deref()
         .filter(|s| channel && !s.is_empty())
         .map_or_else(|| server_name(&details.channel_uri), str::to_owned);
-    Ok(html! {
+    html! {
         article.discovery-card.discovery-video id=(format!("discovery-video-{}",entry.id)) data-discovery-video=(entry.id) {
             header.discovery-card__identity {
                 (super::images::avatar(
@@ -70,7 +67,7 @@ pub(super) async fn card(
                 }
             }
         }
-    })
+    }
 }
 pub async fn index(
     State(state): State<AppState>,
@@ -134,7 +131,7 @@ pub async fn index(
         .collect();
     let images = super::images::Images::load(&state, &user, &page.entries, &channel_actors).await?;
     for entry in &page.entries {
-        cards.push(card(&state, entry, &user, &back, &images).await?);
+        cards.push(card(entry, &user, &back, &images));
     }
     let next = page.next.map(|c| {
         format!(

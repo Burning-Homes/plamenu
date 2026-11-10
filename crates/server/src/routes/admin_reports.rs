@@ -65,10 +65,8 @@ pub async fn index(
     };
     let reports = report::list_for_admin(&state.pool, &filter).await?;
 
-    let mut out = Vec::with_capacity(reports.len());
-    for report in &reports {
-        out.push(admin_report_json(&state.pool, &state.config.domain, report).await?);
-    }
+    let out =
+        crate::entities::render_admin_reports(&state.pool, &state.config.domain, &reports).await?;
     let headers = link_header(&state, &query, limit, &reports);
     Ok((headers, Json(Value::Array(out))))
 }

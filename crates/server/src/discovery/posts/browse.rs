@@ -1,4 +1,4 @@
-use super::{ApiError, AppState, Entry, OffsetDateTime, Use, db, eligible, status};
+use super::{ApiError, AppState, Entry, OffsetDateTime, Use, db, status};
 use crate::discovery::browse::{Cursor, Page};
 use std::collections::HashMap;
 
@@ -40,48 +40,59 @@ pub async fn page(
     let mut origins = HashMap::<String, usize>::new();
     let mut entries = Vec::new();
     let mut authors = std::collections::HashSet::new();
-    for candidate in candidates {
-        if entries.len() == 20 || origins.get(&candidate.origin).copied().unwrap_or(0) == 4 {
-            return Ok(Page {
-                entries,
-                next: Some(position),
-            });
-        }
-        // Preserve the candidate for the next page instead of losing it to
-        // deduplication. Stable author rounds put other authors first.
-        if term.is_empty()
-            && candidate
-                .actor_uri
-                .as_ref()
-                .is_some_and(|a| authors.contains(a))
-        {
-            return Ok(Page {
-                entries,
-                next: Some(position),
-            });
-        }
-        position.creator_ordinal = candidate.creator_ordinal;
-        position.ordinal = candidate.ordinal;
-        position.source_order = candidate.source_order;
-        position.after = candidate.id;
-        if let Some(mut entry) = eligible(
-            state,
-            viewer,
-            candidate.id,
-            if term.is_empty() {
-                Use::Recommend
-            } else {
-                Use::IndexPost
-            },
-        )
-        .await?
-            && apply_filters(state, &filters, &mut entry).await?
-        {
-            *origins.entry(candidate.origin).or_default() += 1;
-            if let Some(actor) = &entry.actor_uri {
-                authors.insert(actor.clone());
+    let policy = crate::discovery::browse::ViewerPolicy::load(state, viewer).await?;
+    for chunk in candidates.chunks(64) {
+        let ids: Vec<_> = chunk.iter().map(|c| c.id).collect();
+        let mut batch =
+            crate::discovery::browse::ObjectCandidates::load(state, viewer, &ids, &["post"])
+                .await?;
+        for candidate in chunk {
+            if entries.len() == 20 || origins.get(&candidate.origin).copied().unwrap_or(0) == 4 {
+                return Ok(Page {
+                    entries,
+                    next: Some(position),
+                });
             }
-            entries.push(entry);
+            // Preserve the candidate for the next page instead of losing it to
+            // deduplication. Stable author rounds put other authors first.
+            if term.is_empty()
+                && candidate
+                    .actor_uri
+                    .as_ref()
+                    .is_some_and(|a| authors.contains(a))
+            {
+                return Ok(Page {
+                    entries,
+                    next: Some(position),
+                });
+            }
+            position.creator_ordinal = candidate.creator_ordinal;
+            position.ordinal = candidate.ordinal;
+            position.source_order = candidate.source_order;
+            position.after = candidate.id;
+            if let Some(mut entry) = batch
+                .eligible(
+                    state,
+                    &policy,
+                    candidate.id,
+                    if term.is_empty() {
+                        Use::Recommend
+                    } else {
+                        Use::IndexPost
+                    },
+                )
+                .await?
+                && {
+                    let id = batch.status_id(&entry.canonical_uri);
+                    apply_loaded_filters(&filters, &mut entry, "public", id)?
+                }
+            {
+                *origins.entry(candidate.origin.clone()).or_default() += 1;
+                if let Some(actor) = &entry.actor_uri {
+                    authors.insert(actor.clone());
+                }
+                entries.push(entry);
+            }
         }
     }
     Ok(Page {
@@ -95,15 +106,6 @@ pub(crate) async fn apply_filters(
     filters: &[crate::filters::CompiledFilter],
     entry: &mut Entry,
 ) -> Result<bool, ApiError> {
-    apply_filters_in_context(state, filters, entry, "public").await
-}
-
-pub(crate) async fn apply_filters_in_context(
-    state: &AppState,
-    filters: &[crate::filters::CompiledFilter],
-    entry: &mut Entry,
-    context: &str,
-) -> Result<bool, ApiError> {
     if filters.is_empty() {
         return Ok(true);
     }
@@ -114,7 +116,7 @@ pub(crate) async fn apply_filters_in_context(
     } else {
         None
     };
-    apply_loaded_filters(filters, entry, context, known_id)
+    apply_loaded_filters(filters, entry, "public", known_id)
 }
 
 pub(crate) fn apply_loaded_filters(

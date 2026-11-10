@@ -212,6 +212,45 @@ async fn lists_accounts_with_overlay(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn both_staff_indexes_accept_numeric_cursors_and_reject_invalid_limits(pool: PgPool) {
+    let (admin, token) = user_with_scope(&pool, "staff", "admin:read").await;
+    make_admin(&pool, admin.id).await;
+    let older = create_local_account(&pool, "page_old", "Older").await;
+    let newer = create_local_account(&pool, "page_new", "Newer").await;
+    let app = test_app(pool);
+    for path in ["/api/v1/admin/accounts", "/api/v2/admin/accounts"] {
+        for (cursor, id) in [
+            (format!("max_id={}", newer.id), older.id),
+            (format!("min_id={}", older.id), newer.id),
+        ] {
+            let (code, rows) = api(
+                app.clone(),
+                "GET",
+                &format!("{path}?username=page&limit=1&{cursor}"),
+                Some(&token),
+                None,
+            )
+            .await;
+            assert_eq!(code, StatusCode::OK);
+            assert_eq!(rows.as_array().unwrap().len(), 1);
+            assert_eq!(rows[0]["id"], id.to_string());
+        }
+        assert_eq!(
+            api(
+                app.clone(),
+                "GET",
+                &format!("{path}?limit=bad"),
+                Some(&token),
+                None
+            )
+            .await
+            .0,
+            StatusCode::BAD_REQUEST
+        );
+    }
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn show_returns_admin_entity(pool: PgPool) {
     let (account, token) =
         user_with_scope(&pool, "moddy", "read write admin:read admin:write").await;

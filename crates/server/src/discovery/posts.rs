@@ -1,8 +1,8 @@
 //! Public text excerpts verified at canonical object and actor authorities.
 use super::{
     outbox,
-    policy::{Access, Outcome, Use},
-    profiles, store, transport,
+    policy::{Access, Use},
+    profiles, transport,
 };
 use crate::{AppState, error::ApiError};
 use plamenu_ap::{
@@ -10,7 +10,6 @@ use plamenu_ap::{
     discovery::{DiscoverySignals, Signal},
 };
 use plamenu_db::{
-    account_domain_block,
     discovery_store::{self as db, Entry, Lease},
     status,
 };
@@ -20,7 +19,7 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
 mod browse;
 pub use browse::page;
-pub(crate) use browse::{apply_filters, apply_filters_in_context, apply_loaded_filters};
+pub(crate) use browse::{apply_filters, apply_loaded_filters};
 
 const PUBLIC: &str = "https://www.w3.org/ns/activitystreams#Public";
 fn db_error(error: &plamenu_db::DbError) -> FederationError {
@@ -260,99 +259,10 @@ pub async fn eligible(
     id: i64,
     usage: Use,
 ) -> Result<Option<Entry>, ApiError> {
-    let Some(entry) = db::entry_by_id(&state.pool, id).await? else {
-        return Ok(None);
-    };
-    if entry.kind != "post" || db::viewer_hides(&state.pool, viewer, id).await? {
-        return Ok(None);
-    }
-    let Some(actor_uri) = entry.actor_uri.as_deref() else {
-        return Ok(None);
-    };
-    let settings = db::settings(&state.pool).await?;
-    let Some(actor) = db::entry(&state.pool, actor_uri)
-        .await?
-        .filter(|a| outbox::author_allows(a, &settings))
-    else {
-        return Ok(None);
-    };
-    if profiles::access(state, actor_uri).await? != Access::Allowed {
-        db::invalidate_entry(
-            &state.pool,
-            actor_uri,
-            db::Invalidation::Denied,
-            "local_moderation",
-        )
-        .await?;
-        return Ok(None);
-    }
-    let domains = account_domain_block::all_domains(&state.pool, viewer).await?;
-    if crate::instance_policy::domain_from_url(actor_uri).is_some_and(|d| domains.contains(&d)) {
-        return Ok(None);
-    }
-    let Some(source) = db::source(&state.pool, entry.source_id).await? else {
-        return Ok(None);
-    };
-    if actor.source_id != entry.source_id
-        || store::evaluate_entry(
-            &settings,
-            &source,
-            &entry,
-            Use::IndexPost,
-            Access::Allowed,
-            OffsetDateTime::now_utc(),
-        )?
-        .outcome
-            != Outcome::Allow
-    {
-        return Ok(None);
-    }
-    if usage == Use::Recommend {
-        let mut current = entry.clone();
-        current.discoverable.clone_from(&actor.discoverable);
-        if store::evaluate_entry(
-            &settings,
-            &source,
-            &current,
-            Use::Recommend,
-            Access::Allowed,
-            OffsetDateTime::now_utc(),
-        )?
-        .outcome
-            != Outcome::Allow
-        {
-            return Ok(None);
-        }
-    }
-    if !stored_post_visible(state, viewer, &entry).await? {
-        return Ok(None);
-    }
-    Ok(Some(entry))
-}
-
-async fn stored_post_visible(
-    state: &AppState,
-    viewer: i64,
-    entry: &Entry,
-) -> Result<bool, ApiError> {
-    if let Some(known) = status::find_by_uri(&state.pool, &entry.canonical_uri).await? {
-        let deleted = status::is_deleted(&state.pool, known.id).await?;
-        if known.visibility != "public" || deleted {
-            if let Some(actor) = entry.actor_uri.as_deref() {
-                db::invalidate_owned_post(
-                    &state.pool,
-                    actor,
-                    &entry.canonical_uri,
-                    deleted,
-                    "stored_post_restricted",
-                )
-                .await?;
-            }
-            return Ok(false);
-        }
-        return crate::entities::can_view(&state.pool, &known, Some(viewer)).await;
-    }
-    Ok(true)
+    let policy = crate::discovery::browse::ViewerPolicy::load(state, viewer).await?;
+    let mut objects =
+        crate::discovery::browse::ObjectCandidates::load(state, viewer, &[id], &["post"]).await?;
+    objects.eligible(state, &policy, id, usage).await
 }
 
 /// Drop old excerpts even for a positive edit: only a new canonical fetch may

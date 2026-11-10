@@ -55,6 +55,17 @@ pub async fn saved_topics(pool: &PgPool, viewer: i64) -> Result<Vec<String>, DbE
     .await?)
 }
 
+/// Topics from visible, non-sensitive entries, preserving the per-card cap.
+pub async fn topics_for_entries(pool: &PgPool, ids: &[i64]) -> Result<Vec<String>, DbError> {
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT DISTINCT t.topic FROM unnest($1::bigint[]) e(id)
+         CROSS JOIN LATERAL (SELECT topic FROM discovery_topics WHERE entry_id=e.id ORDER BY topic LIMIT 16) t"
+    ).bind(ids).fetch_all(pool).await?)
+}
+
 /// The account lock serializes concurrent saves without holding the global
 /// discovery lock. Removal/reset remain possible while discovery is disabled.
 pub async fn save_topic(pool: &PgPool, viewer: i64, topic: &str) -> Result<bool, DbError> {

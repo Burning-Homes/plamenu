@@ -7,7 +7,7 @@ use serde_json::Value;
 use time::OffsetDateTime;
 
 use super::{
-    browse::{Cursor, Page},
+    browse::{Cursor, Page, PageCandidates, ViewerPolicy},
     policy::Use,
 };
 use crate::{AppState, error::ApiError};
@@ -73,6 +73,27 @@ pub async fn eligible(
         .then_some(entry))
 }
 
+/// Topic cards require recommendation consent, then apply public-context
+/// filters to post/video content. Profile and community cards use listing consent.
+async fn topic_entry(
+    state: &AppState,
+    batch: &mut PageCandidates,
+    policy: &ViewerPolicy,
+    filters: &[crate::filters::CompiledFilter],
+    id: i64,
+) -> Result<Option<db::Entry>, ApiError> {
+    let Some((mut entry, known)) = batch.take(state, policy, id, Use::Recommend).await? else {
+        return Ok(None);
+    };
+    if matches!(entry.kind.as_str(), "post" | "video")
+        && !super::posts::apply_loaded_filters(filters, &mut entry, "public", known)?
+    {
+        return Ok(None);
+    }
+    Ok(Some(entry))
+}
+const TOPIC_KINDS: &[&str] = &["profile", "community", "post", "video"];
+
 pub async fn page(
     state: &AppState,
     viewer: i64,
@@ -114,20 +135,29 @@ pub async fn page(
     .await?;
     let full = candidates.len() == 200;
     let mut origins = HashMap::<String, usize>::new();
-    for candidate in candidates {
-        if entries.len() == 20 || origins.get(&candidate.origin).copied().unwrap_or(0) == 4 {
-            return Ok(Page {
-                entries,
-                next: Some(position),
-            });
-        }
-        position.creator_ordinal = candidate.creator_ordinal;
-        position.ordinal = candidate.ordinal;
-        position.source_order = candidate.source_order;
-        position.after = candidate.id;
-        if let Some(entry) = eligible(state, viewer, candidate.id).await? {
-            *origins.entry(candidate.origin).or_default() += 1;
-            entries.push(entry);
+    let filters = crate::filters::compiled_filters(&state.pool, viewer).await?;
+    let policy = ViewerPolicy::load(state, viewer).await?;
+    for chunk in candidates.chunks(64) {
+        let ids: Vec<_> = chunk.iter().map(|c| c.id).collect();
+        let mut batch =
+            PageCandidates::load(state, viewer, &ids, TOPIC_KINDS, &policy, &filters).await?;
+        for candidate in chunk {
+            if entries.len() == 20 || origins.get(&candidate.origin).copied().unwrap_or(0) == 4 {
+                return Ok(Page {
+                    entries,
+                    next: Some(position),
+                });
+            }
+            position.creator_ordinal = candidate.creator_ordinal;
+            position.ordinal = candidate.ordinal;
+            position.source_order = candidate.source_order;
+            position.after = candidate.id;
+            if let Some(entry) =
+                topic_entry(state, &mut batch, &policy, &filters, candidate.id).await?
+            {
+                *origins.entry(candidate.origin.clone()).or_default() += 1;
+                entries.push(entry);
+            }
         }
     }
     Ok(Page {
@@ -156,12 +186,21 @@ pub async fn available(state: &AppState, viewer: i64) -> Result<Vec<String>, Api
         (0, 0, 0),
     )
     .await?;
-    for candidate in candidates {
-        if let Some(entry) = eligible(state, viewer, candidate.id).await?
-            && !entry.sensitive
-        {
-            topics.extend(db::entry_topics(&state.pool, entry.id).await?);
+    let filters = crate::filters::compiled_filters(&state.pool, viewer).await?;
+    let policy = ViewerPolicy::load(state, viewer).await?;
+    for chunk in candidates.chunks(64) {
+        let ids: Vec<_> = chunk.iter().map(|c| c.id).collect();
+        let mut batch =
+            PageCandidates::load(state, viewer, &ids, TOPIC_KINDS, &policy, &filters).await?;
+        let mut public_ids = Vec::new();
+        for id in ids {
+            if let Some(entry) = topic_entry(state, &mut batch, &policy, &filters, id).await?
+                && !entry.sensitive
+            {
+                public_ids.push(id);
+            }
         }
+        topics.extend(db::topics_for_entries(&state.pool, &public_ids).await?);
     }
     for c in collections(state, viewer, "", "").await? {
         if !c.collection.sensitive

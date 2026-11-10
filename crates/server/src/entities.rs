@@ -1347,27 +1347,99 @@ pub async fn admin_report_json(
     domain: &str,
     report: &Report,
 ) -> Result<Value, ApiError> {
-    // The reporter/target always exist; the assigned/acting moderators are
-    // optional and serialize as `null` when unset.
-    let account = admin_account_for(pool, domain, Some(report.account_id)).await?;
-    let target_account = admin_account_for(pool, domain, Some(report.target_account_id)).await?;
-    let assigned_account = admin_account_for(pool, domain, report.assigned_account_id).await?;
-    let action_taken_by_account =
-        admin_account_for(pool, domain, report.action_taken_by_account_id).await?;
+    Ok(
+        render_admin_reports(pool, domain, std::slice::from_ref(report))
+            .await?
+            .remove(0),
+    )
+}
 
-    let statuses = status::find_by_ids(pool, &report.status_ids).await?;
-    let statuses = render_statuses(pool, domain, &statuses, None).await?;
+/// All private party overlays, anonymous status renders and translated rules
+/// for a staff page. The caller has checked instance staff authority.
+pub async fn render_admin_reports(
+    pool: &PgPool,
+    domain: &str,
+    reports: &[Report],
+) -> Result<Vec<Value>, ApiError> {
+    let mut parties: Vec<_> = reports
+        .iter()
+        .flat_map(|r| {
+            [
+                Some(r.account_id),
+                Some(r.target_account_id),
+                r.assigned_account_id,
+                r.action_taken_by_account_id,
+            ]
+        })
+        .flatten()
+        .collect();
+    parties.sort_unstable();
+    parties.dedup();
+    let views = admin_account::by_ids(pool, &parties).await?;
+    let accounts: HashMap<_, _> = views
+        .iter()
+        .map(|v| v.account.id)
+        .zip(render_admin_accounts(pool, domain, &views).await?)
+        .collect();
 
-    // `rule_ids` cites violation rules; resolve them (Mastodon includes
-    // discarded rules here so historical reports still render).
-    let rules = match &report.rule_ids {
-        Some(ids) if !ids.is_empty() => {
-            let cited = rule::find_by_ids(pool, ids).await?;
-            rules_json(pool, &cited).await?
+    let mut cited: Vec<_> = reports
+        .iter()
+        .flat_map(|r| r.status_ids.iter().copied())
+        .collect();
+    cited.sort_unstable();
+    cited.dedup();
+    let items = status::find_by_ids(pool, &cited).await?;
+    let statuses: HashMap<_, _> = render_statuses(pool, domain, &items, None)
+        .await?
+        .into_iter()
+        .filter_map(|v| Some((v["id"].as_str()?.parse::<i64>().ok()?, v)))
+        .collect();
+    let mut rule_ids: Vec<_> = reports
+        .iter()
+        .filter_map(|r| r.rule_ids.as_ref())
+        .flatten()
+        .copied()
+        .collect();
+    rule_ids.sort_unstable();
+    rule_ids.dedup();
+    let mut rules = HashMap::new();
+    if !rule_ids.is_empty() {
+        let rows = rule::find_by_ids(pool, &rule_ids).await?;
+        let rendered = rules_json(pool, &rows).await?;
+        for (order, (row, value)) in rows.iter().zip(rendered).enumerate() {
+            rules.insert(row.id, (order, value));
         }
-        _ => Vec::new(),
-    };
+    }
+    reports
+        .iter()
+        .map(|report| {
+            let mut seen = HashSet::new();
+            let cited: Vec<_> = report
+                .status_ids
+                .iter()
+                .filter(|id| seen.insert(**id))
+                .filter_map(|id| statuses.get(id))
+                .collect();
+            let mut ordered: Vec<_> = report
+                .rule_ids
+                .iter()
+                .flatten()
+                .filter_map(|id| rules.get(id))
+                .collect();
+            ordered.sort_unstable_by_key(|(order, _)| *order);
+            ordered.dedup_by_key(|(order, _)| *order);
+            let cited_rules: Vec<_> = ordered.into_iter().map(|(_, rule)| rule).collect();
+            admin_report_fields(report, &accounts, &cited, &cited_rules)
+        })
+        .collect()
+}
 
+fn admin_report_fields(
+    report: &Report,
+    accounts: &HashMap<i64, Value>,
+    statuses: &[&Value],
+    rules: &[&Value],
+) -> Result<Value, ApiError> {
     let action_taken_at = match report.action_taken_at {
         Some(at) => Value::String(rfc3339(at)?),
         None => Value::Null,
@@ -1381,10 +1453,10 @@ pub async fn admin_report_json(
         "forwarded": report.forwarded.unwrap_or(false),
         "created_at": rfc3339(report.created_at)?,
         "updated_at": rfc3339(report.updated_at)?,
-        "account": account,
-        "target_account": target_account,
-        "assigned_account": assigned_account,
-        "action_taken_by_account": action_taken_by_account,
+        "account": accounts.get(&report.account_id),
+        "target_account": accounts.get(&report.target_account_id),
+        "assigned_account": report.assigned_account_id.and_then(|id|accounts.get(&id)),
+        "action_taken_by_account": report.action_taken_by_account_id.and_then(|id|accounts.get(&id)),
         "statuses": statuses,
         "rules": rules,
     }))
@@ -1528,22 +1600,6 @@ pub fn admin_canonical_email_block_json(block: &CanonicalEmailBlock) -> Value {
         "id": block.id.to_string(),
         "canonical_email_hash": block.canonical_email_hash,
     })
-}
-
-/// Renders an optional account id through the `Admin::Account` serializer,
-/// yielding `null` when the id is absent or no longer resolves.
-async fn admin_account_for(
-    pool: &PgPool,
-    domain: &str,
-    account_id: Option<i64>,
-) -> Result<Value, ApiError> {
-    let Some(id) = account_id else {
-        return Ok(Value::Null);
-    };
-    match admin_account::show(pool, id).await? {
-        Some(view) => admin_account_json(pool, domain, &view).await,
-        None => Ok(Value::Null),
-    }
 }
 
 /// A client-facing media-proxy URL: `/media/proxy/{kind}/{id}` (`/small` for
@@ -2126,6 +2182,24 @@ pub async fn admin_account_json(
     view: &AdminAccountView,
 ) -> Result<Value, ApiError> {
     let account = account_json(pool, domain, &view.account, None).await?;
+    admin_account_fields(view, account)
+}
+
+pub async fn render_admin_accounts(
+    pool: &PgPool,
+    domain: &str,
+    views: &[AdminAccountView],
+) -> Result<Vec<Value>, ApiError> {
+    let accounts: Vec<_> = views.iter().map(|view| view.account.clone()).collect();
+    let rendered = render_accounts(pool, domain, &accounts, None).await?;
+    views
+        .iter()
+        .zip(rendered)
+        .map(|(view, account)| admin_account_fields(view, account))
+        .collect()
+}
+
+fn admin_account_fields(view: &AdminAccountView, account: Value) -> Result<Value, ApiError> {
     // Mastodon's `confirmed`/`approved`/`disabled` come from the local user;
     // remote accounts have none, so the attributes serialize as `null`.
     let (confirmed, approved, disabled) = if view.has_user {
@@ -2146,7 +2220,7 @@ pub async fn admin_account_json(
         .ips
         .first()
         .map_or(Value::Null, |ip| Value::String(ip.ip.clone()));
-    Ok(json!({
+    let mut fields = json!({
         "id": view.account.id.to_string(),
         "username": view.account.username,
         "domain": if view.portable { Value::Null } else { json!(view.account.domain) },
@@ -2164,8 +2238,9 @@ pub async fn admin_account_json(
         "suspended": view.account.suspended(),
         "silenced": view.account.silenced(),
         "sensitized": view.account.sensitized(),
-        "account": account,
-    }))
+    });
+    fields["account"] = account;
+    Ok(fields)
 }
 
 /// The Mastodon `Relationship` entity between the viewer and `target`.

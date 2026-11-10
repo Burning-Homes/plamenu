@@ -209,19 +209,20 @@ pub async fn listable_source_domains(
 }
 
 /// Reread current entries and viewer exclusions for one slice of a saved journey.
-pub async fn browse_profile_candidates(
+pub async fn browse_candidates(
     pool: &PgPool,
     viewer: i64,
     ids: &[i64],
+    kinds: &[&str],
 ) -> Result<Vec<Entry>, DbError> {
     Ok(sqlx::query_as::<_,Entry>(
         "SELECT e.* FROM discovery_entries e
-         WHERE e.id=ANY($2) AND e.kind IN ('profile','community')
+         WHERE e.id=ANY($2) AND e.kind=ANY($3::text[])
            AND NOT EXISTS (SELECT 1 FROM discovery_dismissals d WHERE d.account_id=$1 AND d.entry_id=e.id)
            AND NOT EXISTS (SELECT 1 FROM accounts a WHERE a.uri=e.actor_uri
                  AND (a.id=$1 OR account_hidden($1,a.id) OR EXISTS
                       (SELECT 1 FROM follow_recommendation_mutes m WHERE m.account_id=$1 AND m.target_account_id=a.id)))"
-    ).bind(viewer).bind(ids).fetch_all(pool).await?)
+    ).bind(viewer).bind(ids).bind(kinds).fetch_all(pool).await?)
 }
 
 pub async fn sources_by_ids(pool: &PgPool, ids: &[i64]) -> Result<Vec<super::Source>, DbError> {
@@ -262,4 +263,29 @@ pub async fn catalogue_status_ids(
             .into_iter()
             .collect(),
     )
+}
+
+/// Resolve stored actor evidence by the same canonical URL as the scalar lookup.
+pub async fn entries_for_uris(
+    pool: &PgPool,
+    uris: &[String],
+) -> Result<std::collections::HashMap<String, Entry>, DbError> {
+    let mut aliases = Vec::with_capacity(uris.len());
+    for uri in uris {
+        aliases.push(super::address(uri)?.0);
+    }
+    let rows: Vec<Entry> =
+        sqlx::query_as("SELECT * FROM discovery_entries WHERE canonical_uri=ANY($1)")
+            .bind(&aliases)
+            .fetch_all(pool)
+            .await?;
+    let rows: std::collections::HashMap<_, _> = rows
+        .into_iter()
+        .map(|e| (e.canonical_uri.clone(), e))
+        .collect();
+    Ok(uris
+        .iter()
+        .zip(aliases)
+        .filter_map(|(input, key)| rows.get(&key).map(|entry| (input.clone(), entry.clone())))
+        .collect())
 }

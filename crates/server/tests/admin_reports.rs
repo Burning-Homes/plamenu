@@ -425,3 +425,105 @@ async fn missing_report_is_404(pool: PgPool) {
     .await;
     assert_eq!(status, StatusCode::NOT_FOUND);
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn staff_pages_share_render_queries_without_crossing_case_boundaries(pool: PgPool) {
+    use plamenu_db::status::{self, NewLocalStatus};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    };
+    use tracing_subscriber::prelude::*;
+    let (token, reporter, target) = fixture(&pool).await;
+    let first_rule = rule::create(&pool, "Rule one", "", Some(1)).await.unwrap();
+    let other_rule = rule::create(&pool, "Rule two", "", Some(2)).await.unwrap();
+    let mut report_ids = Vec::new();
+    for n in 0..8 {
+        let post = status::create_local(
+            &pool,
+            NewLocalStatus::new(target.id, &format!("case evidence {n}"), "public", None),
+        )
+        .await
+        .unwrap();
+        let rules = if n % 2 == 0 {
+            vec![other_rule.id, first_rule.id]
+        } else {
+            vec![other_rule.id]
+        };
+        let row = report::create(
+            &pool,
+            NewReport {
+                account_id: reporter.id,
+                target_account_id: target.id,
+                status_ids: &[post.id, post.id],
+                category: "violation",
+                comment: "review",
+                forwarded: None,
+                rule_ids: Some(&rules),
+                uri: None,
+            },
+        )
+        .await
+        .unwrap();
+        if n % 2 == 0 {
+            report::assign(&pool, row.id, Some(reporter.id))
+                .await
+                .unwrap();
+        }
+        report_ids.push((row.id, post.id));
+    }
+    rule::delete(&pool, first_rule.id).await.unwrap();
+    let app = test_app(pool);
+    let count = Arc::new(AtomicUsize::new(0));
+    let _guard = tracing::subscriber::set_default(
+        tracing_subscriber::registry().with(common::QueryCounter(count.clone())),
+    );
+    for (path, widths) in [
+        ("/api/v1/admin/reports", [2, 8]),
+        ("/api/v2/admin/accounts", [1, 3]),
+    ] {
+        let mut reads = Vec::new();
+        for width in widths {
+            let uri = format!("{path}?limit={width}");
+            assert_eq!(
+                api(app.clone(), "GET", &uri, Some(&token), None).await.0,
+                StatusCode::OK
+            );
+            count.store(0, Ordering::Relaxed);
+            let (code, body) = api(app.clone(), "GET", &uri, Some(&token), None).await;
+            reads.push(count.load(Ordering::Relaxed));
+            assert_eq!(code, StatusCode::OK);
+            let rows = body.as_array().unwrap();
+            assert_eq!(rows.len(), width);
+            for (index, row) in rows.iter().enumerate() {
+                if path.ends_with("reports") {
+                    let n = 7 - index;
+                    assert_eq!(row["id"], report_ids[n].0.to_string());
+                    assert_eq!(row["statuses"].as_array().unwrap().len(), 1);
+                    assert_eq!(row["statuses"][0]["id"], report_ids[n].1.to_string());
+                    assert_eq!(row["target_account"]["id"], target.id.to_string());
+                    assert_eq!(
+                        row["target_account"]["account"]["id"],
+                        target.id.to_string()
+                    );
+                    assert_eq!(row["assigned_account"].is_null(), n % 2 != 0);
+                    assert_eq!(
+                        row["rules"][0]["id"],
+                        if n % 2 == 0 {
+                            first_rule.id
+                        } else {
+                            other_rule.id
+                        }
+                        .to_string()
+                    );
+                } else {
+                    assert_eq!(row["id"], row["account"]["id"]);
+                }
+            }
+        }
+        assert_eq!(
+            reads[0], reads[1],
+            "{path} SQL counts at widths {widths:?}: {reads:?}"
+        );
+    }
+}

@@ -1031,3 +1031,68 @@ async fn explicit_open_reconciles_once_with_delivery_and_preserves_personal_sear
     let body: Value = serde_json::from_str(&personal.2).unwrap();
     assert_eq!(body["statuses"].as_array().unwrap().len(), 1);
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn saved_post_journey_scans_in_batches_and_only_invalidates_visited_entries(pool: PgPool) {
+    use plamenu::discovery::browse::recovery_page;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    use tracing_subscriber::prelude::*;
+    let f = fixture(pool.clone()).await;
+    let viewer = common::create_local_account(&pool, "viewer", "Viewer").await;
+    let actor = format!("{ORIGIN}/users/author");
+    sqlx::query("UPDATE discovery_sources SET enabled=true,verified_at=now(),valid_until=now()+interval '1 day' WHERE id=$1")
+        .bind(f.source).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO discovery_entries(id,canonical_uri,source_id,kind,actor_uri,policy_revision,discoverable,indexable,visibility,verified_at,valid_until)
+        VALUES(100,$1,$2,'profile',$1,1,'allow','allow','public',now(),now()+interval '1 day')")
+        .bind(&actor).bind(f.source).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO discovery_entries(id,canonical_uri,source_id,kind,actor_uri,policy_revision,discoverable,indexable,visibility,verified_at,valid_until)
+        SELECT n,$1||'/posts/'||n,$2,'post',$1,1,'allow',CASE WHEN n>21 THEN 'deny' ELSE 'allow' END,'public',now(),now()+interval '1 day'
+        FROM generate_series(1,90) n")
+        .bind(&actor).bind(f.source).execute(&pool).await.unwrap();
+    let restricted = plamenu_db::status::create_local(
+        &pool,
+        plamenu_db::status::NewLocalStatus::new(viewer.id, "private", "private", None),
+    )
+    .await
+    .unwrap();
+    let uri = format!("{actor}/posts/1");
+    sqlx::query("UPDATE statuses SET uri=$1 WHERE id=$2")
+        .bind(&uri)
+        .bind(restricted.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let options = db::DiscoveryOptions {
+        kind: "post",
+        sort: "discovered",
+        ..Default::default()
+    };
+    let count = Arc::new(AtomicUsize::new(0));
+    let _guard = tracing::subscriber::set_default(
+        tracing_subscriber::registry().with(common::QueryCounter(count.clone())),
+    );
+    let first = recovery_page(&f.state, viewer.id, None, &options)
+        .await
+        .unwrap();
+    let queries = count.load(Ordering::Relaxed);
+    assert!(
+        queries < 50,
+        "90 candidates in two slices issued {queries} statements"
+    );
+    assert_eq!(
+        first.entries.iter().map(|e| e.id).collect::<Vec<_>>(),
+        (2..=21).rev().collect::<Vec<_>>()
+    );
+    assert_eq!(
+        db::entry(&pool, &uri).await.unwrap().unwrap().state,
+        "active"
+    );
+    let next = recovery_page(&f.state, viewer.id, Some(first.next.unwrap()), &options)
+        .await
+        .unwrap();
+    assert!(next.entries.is_empty());
+    assert_eq!(
+        db::entry(&pool, &uri).await.unwrap().unwrap().state,
+        "denied"
+    );
+}

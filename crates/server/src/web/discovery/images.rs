@@ -3,7 +3,11 @@ use std::collections::HashMap;
 
 use super::{ApiError, AppState, Markup, WebUser, db, html};
 
-pub(super) struct Images(HashMap<String, String>, HashMap<String, String>);
+pub(super) struct Images {
+    avatars: HashMap<String, String>,
+    labels: HashMap<String, String>,
+    pub(super) cards: crate::discovery::browse::CardEvidence,
+}
 
 impl Images {
     pub(super) async fn load(
@@ -27,11 +31,19 @@ impl Images {
                 (uri, handle)
             })
             .collect();
-        Ok(Self(images, labels))
+        let cards =
+            crate::discovery::browse::CardEvidence::load(state, user.current.account.id, entries)
+                .await?;
+        Ok(Self {
+            avatars: images,
+            labels,
+            cards,
+        })
     }
 
     pub(super) fn handle(&self, actor: &str, community: bool) -> Markup {
-        let Some((username, domain)) = self.1.get(actor).and_then(|h| h.rsplit_once('@')) else {
+        let Some((username, domain)) = self.labels.get(actor).and_then(|h| h.rsplit_once('@'))
+        else {
             // The original-profile link remains available while canonical metadata
             // is pending. A URL is not an account handle.
             return html! {};
@@ -45,7 +57,7 @@ impl Images {
         }
     }
     pub(super) fn get(&self, actor: &str) -> Option<&str> {
-        self.0.get(actor).map(String::as_str)
+        self.avatars.get(actor).map(String::as_str)
     }
 }
 

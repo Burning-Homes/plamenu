@@ -134,6 +134,28 @@ pub async fn video_hint(pool: &PgPool, lease: &Lease) -> Result<Option<VideoHint
     Ok(hint)
 }
 
+pub async fn video_details_for(pool: &PgPool, ids: &[i64]) -> Result<Vec<VideoDetails>, DbError> {
+    Ok(
+        sqlx::query_as("SELECT * FROM discovery_video_details WHERE entry_id=ANY($1)")
+            .bind(ids)
+            .fetch_all(pool)
+            .await?,
+    )
+}
+
+/// Both the video's owner and channel have independent viewer exclusions.
+pub async fn hidden_video_actors(
+    pool: &PgPool,
+    viewer: i64,
+    uris: &[String],
+) -> Result<std::collections::HashSet<String>, DbError> {
+    let hidden: Vec<String> = sqlx::query_scalar(
+        "SELECT a.uri FROM accounts a WHERE a.uri=ANY($2) AND (a.id=$1 OR account_hidden($1,a.id)
+         OR EXISTS(SELECT 1 FROM follow_recommendation_mutes m WHERE m.account_id=$1 AND m.target_account_id=a.id))"
+    ).bind(viewer).bind(uris).fetch_all(pool).await?;
+    Ok(hidden.into_iter().collect())
+}
+
 pub async fn video_details(pool: &PgPool, id: i64) -> Result<Option<VideoDetails>, DbError> {
     Ok(sqlx::query_as!(
         VideoDetails,

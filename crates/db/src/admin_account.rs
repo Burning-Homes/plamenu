@@ -98,23 +98,27 @@ pub async fn list(
 ) -> Result<Vec<AdminAccountView>, DbError> {
     let ids = ids(pool, filter).await?;
 
+    by_ids(pool, &ids).await
+}
+
+/// Load private account overlays once and preserve the requested ID order.
+pub async fn by_ids(pool: &PgPool, ids: &[i64]) -> Result<Vec<AdminAccountView>, DbError> {
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-
-    // `find_by_ids` returns rows in arbitrary order; reassemble in cursor order.
-    let mut accounts = account::find_by_ids(pool, &ids).await?;
-    let mut overlays = overlay_for(pool, &ids).await?;
-    let mut views = Vec::with_capacity(ids.len());
-    for account_id in &ids {
-        let Some(pos) = accounts.iter().position(|a| a.id == *account_id) else {
-            continue;
-        };
-        let account = accounts.swap_remove(pos);
-        let overlay = overlays.remove(account_id).unwrap_or_default();
-        views.push(overlay.into_view(account));
-    }
-    Ok(views)
+    let mut accounts: std::collections::HashMap<_, _> = account::find_by_ids(pool, ids)
+        .await?
+        .into_iter()
+        .map(|account| (account.id, account))
+        .collect();
+    let mut overlays = overlay_for(pool, ids).await?;
+    Ok(ids
+        .iter()
+        .filter_map(|id| {
+            let account = accounts.remove(id)?;
+            Some(overlays.remove(id).unwrap_or_default().into_view(account))
+        })
+        .collect())
 }
 
 /// Returns matching account ids in the same keyset order as [`list`]. This is

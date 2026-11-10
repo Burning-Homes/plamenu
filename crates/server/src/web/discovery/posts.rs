@@ -4,21 +4,20 @@ use super::{
 };
 use crate::discovery::{policy::Use, posts};
 
-pub(super) async fn card(
-    state: &AppState,
+pub(super) fn card(
     entry: &db::Entry,
     user: &WebUser,
     term: &str,
     back: &str,
     images: &super::images::Images,
-) -> Result<Markup, ApiError> {
+) -> Markup {
     let l = user.locale;
     let actor = entry.actor_uri.as_deref().unwrap_or_default();
-    let profile = crate::discovery::profiles::eligible(state, actor).await?;
-    let name = profile
-        .as_ref()
-        .and_then(|p| p.title.as_deref())
-        .unwrap_or(actor);
+    let name = images
+        .cards
+        .author_names
+        .get(actor)
+        .map_or(actor, String::as_str);
     let initials: String = name
         .split_whitespace()
         .take(2)
@@ -26,7 +25,7 @@ pub(super) async fn card(
         .flat_map(char::to_uppercase)
         .collect();
     let title = entry.title.as_deref().unwrap_or_default();
-    Ok(html! {
+    html! {
         article.discovery-card.discovery-post id=(format!("discovery-post-{}",entry.id)) data-discovery-post=(entry.id) {
             header.discovery-card__identity {
                 (super::images::avatar(images.get(actor), &html! {(initials)}))
@@ -64,7 +63,7 @@ pub(super) async fn card(
                 }
             }
         }
-    })
+    }
 }
 
 pub async fn index(
@@ -110,7 +109,7 @@ pub async fn index(
     let mut cards = Vec::new();
     let images = super::images::Images::load(&state, &user, &page.entries, &[]).await?;
     for entry in &page.entries {
-        cards.push(card(&state, entry, &user, term, "", &images).await?);
+        cards.push(card(entry, &user, term, "", &images));
     }
     let next = page.next.map(|cursor| {
         format!(

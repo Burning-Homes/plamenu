@@ -42,9 +42,9 @@ async fn cards(
     let images = super::images::Images::load(state, user, entries, &[]).await?;
     for entry in entries {
         rendered.push(if entry.kind == "video" {
-            super::videos::card(state, entry, user, back, &images).await?
+            super::videos::card(entry, user, back, &images)
         } else if entry.kind == "post" {
-            super::posts::card(state, entry, user, "", back, &images).await?
+            super::posts::card(entry, user, "", back, &images)
         } else {
             super::card(entry, user, back, &images)
         });

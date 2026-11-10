@@ -10,13 +10,13 @@ use plamenu_db::{
     DbError, account::Account, account_domain_block, discovery_store as db, instance_policy,
 };
 
-pub(super) struct ViewerPolicy {
-    settings: db::Settings,
-    hidden_domains: HashSet<String>,
+pub(crate) struct ViewerPolicy {
+    pub(super) settings: db::Settings,
+    pub(super) hidden_domains: HashSet<String>,
 }
 
 impl ViewerPolicy {
-    pub(super) async fn load(state: &AppState, viewer: i64) -> Result<Self, DbError> {
+    pub(crate) async fn load(state: &AppState, viewer: i64) -> Result<Self, DbError> {
         Ok(Self {
             settings: db::settings(&state.pool).await?,
             hidden_domains: account_domain_block::all_domains(&state.pool, viewer).await?,
@@ -39,7 +39,8 @@ impl Candidates {
         policy: &ViewerPolicy,
         filters: &[CompiledFilter],
     ) -> Result<Self, DbError> {
-        let mut entries = db::browse_profile_candidates(&state.pool, viewer, ids).await?;
+        let mut entries =
+            db::browse_candidates(&state.pool, viewer, ids, &["profile", "community"]).await?;
         entries.retain(|entry| {
             !crate::instance_policy::domain_from_url(&entry.canonical_uri)
                 .is_some_and(|d| policy.hidden_domains.contains(&d))
@@ -88,7 +89,10 @@ impl Candidates {
     }
 }
 
-async fn blocked_uris(state: &AppState, uris: &[String]) -> Result<HashSet<String>, DbError> {
+pub(super) async fn blocked_uris(
+    state: &AppState,
+    uris: &[String],
+) -> Result<HashSet<String>, DbError> {
     let local = &state.config.domain;
     let mut authorities: Vec<_> = uris
         .iter()

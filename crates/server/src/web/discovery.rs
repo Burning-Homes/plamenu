@@ -718,8 +718,8 @@ pub(super) async fn search_cards(
     let mut cards = Vec::new();
     for entry in entries {
         cards.push(match entry.kind.as_str() {
-            "post" => posts::card(state, entry, user, term, &back, &images).await?,
-            "video" => videos::card(state, entry, user, &back, &images).await?,
+            "post" => posts::card(entry, user, term, &back, &images),
+            "video" => videos::card(entry, user, &back, &images),
             _ => card(entry, user, &back, &images),
         });
     }
