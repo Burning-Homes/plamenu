@@ -78,7 +78,7 @@ use time::{Duration, OffsetDateTime};
 
 /// Bump to invalidate existing `plamenu_bench` databases after changing the
 /// dataset shape below.
-pub const SEED_VERSION: &str = "8";
+pub const SEED_VERSION: &str = "9";
 
 const BENCH_DB: &str = "plamenu_bench";
 const RNG_SEED: u64 = 0x0050_6c61_6d65_6e75; // "Plamenu"
@@ -1270,6 +1270,21 @@ async fn seed_community_directory(pool: &PgPool, locals: &[i64], group: i64) {
         FROM generate_series(1,96) n CROSS JOIN LATERAL (SELECT 1+n%8 AS src) source
         CROSS JOIN LATERAL (SELECT 'https://directory-'||src||'.bench.invalid/users/reader'||n AS uri) actor")
         .execute(pool).await.unwrap();
+    // These are catalogue records only. New discovery workloads must not
+    // displace real statuses from the established timeline fixtures.
+    for (kind, offset) in [("post", 1000_i64), ("video", 2000)] {
+        sqlx::query(
+            "INSERT INTO discovery_entries(id,canonical_uri,source_id,kind,actor_uri,policy_revision,
+                    discoverable,indexable,visibility,title,summary,verified_at,valid_until,published_at)
+             SELECT $2+p.id, p.canonical_uri||'/'||$1, p.source_id, $1, p.canonical_uri, 1,
+                    'allow','allow','public','Catalogue '||$1||' '||p.id,'Benchmark excerpt',
+                    now(),now()+interval '20 years',now()
+             FROM discovery_entries p WHERE p.kind='profile' AND p.id BETWEEN 1 AND 24",
+        ).bind(kind).bind(offset).execute(pool).await.unwrap();
+    }
+    sqlx::query("INSERT INTO discovery_video_details(entry_id,uuid,owner_uri,channel_uri,channel_title,duration)
+        SELECT id, ('00000000-0000-0000-0000-'||lpad(to_hex(id),12,'0')),actor_uri,actor_uri||'/channel','Fixture channel',125
+        FROM discovery_entries WHERE kind='video'").execute(pool).await.unwrap();
     let key = keys::generate_keypair().unwrap();
     // SEED-SHAPE-UNCHANGED: community owners are local accounts 1 through 19.
     for (n, &created_by) in locals[..20].iter().enumerate().skip(1) {

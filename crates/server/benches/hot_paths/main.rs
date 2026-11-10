@@ -57,6 +57,7 @@ static READ_BOOTSTRAP: Mutex<BTreeMap<String, read_warmup::BootstrapEvidence>> =
     Mutex::new(BTreeMap::new());
 
 const SCOPES: &str = "read write follow push";
+const STAFF_SCOPES: &str = "read write follow push admin:read";
 /// Sender notes pre-ingested for the `inbox_update_note` bench to edit.
 const UPDATE_NOTES: u64 = 256;
 static DATASET_DATE_ANCHOR: OnceLock<OffsetDateTime> = OnceLock::new();
@@ -662,7 +663,7 @@ async fn setup() -> Fixture {
             client_id: &generate_secret(),
             client_secret_hash: &hash_secret(&generate_secret()),
             redirect_uris: &[],
-            scopes: SCOPES,
+            scopes: STAFF_SCOPES,
         },
     )
     .await
@@ -824,10 +825,10 @@ async fn setup() -> Fixture {
     seed::verify(&pool).await;
 
     Fixture {
-        moderator_token: mint_token(&pool, app.id, seed.moderator).await,
-        sparse_token: mint_token(&pool, app.id, seed.sparse).await,
-        dense_token: mint_token(&pool, app.id, seed.dense).await,
-        writer_token: mint_token(&pool, app.id, seed.writer).await,
+        moderator_token: mint_token(&pool, app.id, seed.moderator, STAFF_SCOPES).await,
+        sparse_token: mint_token(&pool, app.id, seed.sparse, SCOPES).await,
+        dense_token: mint_token(&pool, app.id, seed.dense, SCOPES).await,
+        writer_token: mint_token(&pool, app.id, seed.writer, SCOPES).await,
         sparse_account: seed.sparse,
         thread_root: seed.thread_root,
         comment_root_alias: lemmy_id::alias_for(&pool, lemmy_id::Kind::Status, seed.comment_root)
@@ -1386,13 +1387,13 @@ async fn upsert_sender(pool: &PgPool, sender: &common::RemoteUser) -> i64 {
     .id
 }
 
-async fn mint_token(pool: &PgPool, app_id: i64, account_id: i64) -> String {
+async fn mint_token(pool: &PgPool, app_id: i64, account_id: i64, scopes: &str) -> String {
     let user = user::find_by_account_id(pool, account_id)
         .await
         .unwrap()
         .expect("bench persona has a user row");
     let token = generate_secret();
-    oauth::create_token(pool, &hash_secret(&token), app_id, Some(user.id), SCOPES)
+    oauth::create_token(pool, &hash_secret(&token), app_id, Some(user.id), scopes)
         .await
         .unwrap();
     token
@@ -1554,6 +1555,21 @@ fn api_cases(fx: &Fixture) -> Vec<ReadCase> {
     let sparse = || Auth::Bearer(fx.sparse_token.clone());
     let dense = || Auth::Bearer(fx.dense_token.clone());
     vec![
+        ReadCase::new(
+            "admin_accounts",
+            "/api/v2/admin/accounts?origin=local&username=bench_local&limit=20",
+            Auth::Bearer(fx.moderator_token.clone()),
+            15_000,
+        )
+        .exactly(r#""invite_request":"#, 20),
+        ReadCase::new(
+            "admin_reports",
+            "/api/v1/admin/reports?limit=20",
+            Auth::Bearer(fx.moderator_token.clone()),
+            40_000,
+        )
+        .exactly("Bench moderation case", 20)
+        .exactly(r#""target_account":"#, 20),
         ReadCase::new(
             "notification_reports",
             "/api/v1/notifications?types%5B%5D=admin.report",
@@ -2651,6 +2667,22 @@ fn web_cases(fx: &Fixture) -> Vec<ReadCase> {
     // persona's session.
     let dense_cookie = || Auth::Cookie(format!("__Host-plamenu_session={}", fx.dense_token));
     vec![
+        ReadCase::new(
+            "discovery_posts",
+            "/discover/posts?sort=discovered",
+            cookie(),
+            10_000,
+        )
+        .exactly("data-discovery-post=", 20)
+        .exactly("Benchmark excerpt", 20),
+        ReadCase::new(
+            "discovery_videos",
+            "/discover/videos?sort=discovered",
+            cookie(),
+            10_000,
+        )
+        .exactly("data-discovery-video=", 20)
+        .exactly("Fixture channel", 20),
         ReadCase::new(
             "discovery_people",
             "/discover?sort=discovered",
