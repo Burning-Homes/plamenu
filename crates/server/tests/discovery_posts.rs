@@ -1042,11 +1042,11 @@ async fn saved_post_journey_scans_in_batches_and_only_invalidates_visited_entrie
     let actor = format!("{ORIGIN}/users/author");
     sqlx::query("UPDATE discovery_sources SET enabled=true, canonical_uri=origin||'/actor', verified_at=now(), valid_until=now()+interval '1 day' WHERE id=$1")
         .bind(f.source).execute(&pool).await.unwrap();
-    sqlx::query("INSERT INTO discovery_entries(id,canonical_uri,source_id,kind,actor_uri,policy_revision,discoverable,indexable,visibility,verified_at,valid_until)
-        VALUES(100,$1,$2,'profile',$1,1,'allow','allow','public',now(),now()+interval '1 day')")
+    sqlx::query("INSERT INTO discovery_entries(id,canonical_uri,source_id,kind,actor_uri,policy_revision,discoverable,indexable,visibility,title,summary,verified_at,valid_until)
+        VALUES(100,$1,$2,'profile',$1,1,'allow','allow','public','Author','Profile summary',now(),now()+interval '1 day')")
         .bind(&actor).bind(f.source).execute(&pool).await.unwrap();
-    sqlx::query("INSERT INTO discovery_entries(id,canonical_uri,source_id,kind,actor_uri,policy_revision,discoverable,indexable,visibility,verified_at,valid_until)
-        SELECT n,$1||'/posts/'||n,$2,'post',$1,1,'allow',CASE WHEN n>21 THEN 'deny' ELSE 'allow' END,'public',now(),now()+interval '1 day'
+    sqlx::query("INSERT INTO discovery_entries(id,canonical_uri,source_id,kind,actor_uri,policy_revision,discoverable,indexable,visibility,title,summary,verified_at,valid_until)
+        SELECT n,$1||'/posts/'||n,$2,'post',$1,1,'allow',CASE WHEN n>21 THEN 'deny' ELSE 'allow' END,'public','Post '||n,'Post summary',now(),now()+interval '1 day'
         FROM generate_series(1,90) n")
         .bind(&actor).bind(f.source).execute(&pool).await.unwrap();
     let restricted = plamenu_db::status::create_local(
