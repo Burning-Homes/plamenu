@@ -15,10 +15,7 @@ pub async fn eligible(
     id: i64,
     usage: Use,
 ) -> Result<Option<db::Entry>, ApiError> {
-    let policy = crate::discovery::browse::ViewerPolicy::load(state, viewer).await?;
-    let mut objects =
-        crate::discovery::browse::ObjectCandidates::load(state, viewer, &[id], &["video"]).await?;
-    objects.eligible(state, &policy, id, usage).await
+    crate::discovery::browse::ObjectCandidates::one(state, viewer, id, "video", usage).await
 }
 
 pub async fn page(

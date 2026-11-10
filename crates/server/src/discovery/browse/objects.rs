@@ -16,6 +16,7 @@ use crate::{
     error::ApiError,
 };
 
+#[derive(Default)]
 pub(crate) struct ObjectCandidates {
     entries: HashMap<i64, db::Entry>,
     authors: HashMap<String, db::Entry>,
@@ -74,6 +75,19 @@ impl ObjectCandidates {
         kinds: &[&str],
     ) -> Result<Self, ApiError> {
         let entries = db::browse_candidates(&state.pool, viewer, ids, kinds).await?;
+        let videos = if kinds.contains(&"video") {
+            db::video_details_for(&state.pool, ids).await?
+        } else {
+            Vec::new()
+        };
+        if entries.is_empty() {
+            // Card rendering may still need the channel's original host for a
+            // search-only result. No actor or stored-status reads are needed.
+            return Ok(Self {
+                videos: videos.into_iter().map(|v| (v.entry_id, v)).collect(),
+                ..Self::default()
+            });
+        }
         let mut source_ids: Vec<_> = entries.iter().map(|e| e.source_id).collect();
         source_ids.sort_unstable();
         source_ids.dedup();
@@ -89,11 +103,6 @@ impl ObjectCandidates {
             HashMap::new()
         } else {
             db::entries_for_uris(&state.pool, &actors).await?
-        };
-        let videos = if kinds.contains(&"video") {
-            db::video_details_for(&state.pool, ids).await?
-        } else {
-            Vec::new()
         };
         let mut video_actors: Vec<_> = videos
             .iter()
@@ -148,6 +157,21 @@ impl ObjectCandidates {
             videos: videos.into_iter().map(|d| (d.entry_id, d)).collect(),
             stored,
         })
+    }
+
+    pub(crate) async fn one(
+        state: &AppState,
+        viewer: i64,
+        id: i64,
+        kind: &str,
+        usage: Use,
+    ) -> Result<Option<db::Entry>, ApiError> {
+        let mut batch = Self::load(state, viewer, &[id], &[kind]).await?;
+        if batch.entries.is_empty() {
+            return Ok(None);
+        }
+        let policy = ViewerPolicy::load(state, viewer).await?;
+        batch.eligible(state, &policy, id, usage).await
     }
 
     pub(crate) fn status_id(&self, uri: &str) -> Option<i64> {

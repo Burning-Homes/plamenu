@@ -259,10 +259,7 @@ pub async fn eligible(
     id: i64,
     usage: Use,
 ) -> Result<Option<Entry>, ApiError> {
-    let policy = crate::discovery::browse::ViewerPolicy::load(state, viewer).await?;
-    let mut objects =
-        crate::discovery::browse::ObjectCandidates::load(state, viewer, &[id], &["post"]).await?;
-    objects.eligible(state, &policy, id, usage).await
+    crate::discovery::browse::ObjectCandidates::one(state, viewer, id, "post", usage).await
 }
 
 /// Drop old excerpts even for a positive edit: only a new canonical fetch may

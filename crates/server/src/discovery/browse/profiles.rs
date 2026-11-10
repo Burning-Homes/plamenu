@@ -93,6 +93,9 @@ pub(super) async fn blocked_uris(
     state: &AppState,
     uris: &[String],
 ) -> Result<HashSet<String>, DbError> {
+    if uris.is_empty() {
+        return Ok(HashSet::new());
+    }
     let local = &state.config.domain;
     let mut authorities: Vec<_> = uris
         .iter()
