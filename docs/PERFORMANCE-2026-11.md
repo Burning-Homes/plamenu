@@ -360,7 +360,8 @@ The account purge fixture retained its five statuses, eight tag usages and
 three preview-card usages. Since the October calibration, 14 new foreign-key
 checks fire on this exact delete, including one check on each deleted status.
 The [calibration](../bench/README.md#account-erasure-calibration-10-november-2026)
-adds their measured median of 0.193 ms to the previous ceiling.
+uses 0.076 ms from twenty steady-state deletes after eleven warmups. The first
+ten-sample probe, with only one warmup, had measured 0.193 ms.
 
 On the next full attempt, rich Create met its budget at 6.8 ms, and signed
 Delete was the only headroom miss. A 16-request trace of Delete showed 14 SQL
@@ -370,3 +371,18 @@ acquires the same import lock and invalidates any matching non-catalogue resourc
 in one database call. A leaf deletion now returns its pre-cascade storage keys
 from the delete statement itself. Replies still preserve their parent as a stub,
 and only the verified owner's deletion can enqueue the files.
+
+The revised Delete trace dropped from 14 SQL events to 11. A concurrency test
+held the Music import lock while publishing a new resource and verified that
+the waiting Delete saw and tombstoned it. The leaf-deletion test checked the
+exact original, preview and HLS keys queued while protecting another author's
+files and the separately managed Music files. Eighteen foreign keys have been
+added to status deletion since July. Their steady-state checks took 0.078 ms
+on this leaf. The signed Delete ceiling remains 3.49 ms.
+
+A signed Like on a locally hosted group post made 21 SQL calls. The generic
+community-attribution lookup took a median 0.67 ms across 16 requests. The
+vote gate then loaded each hosted group's affiliation separately. It now reads
+all live outcast bans in one indexed query and checks boosting communities
+only when there are no local submissions. Group relays load their actors as a
+batch and preserve the existing delivery order.

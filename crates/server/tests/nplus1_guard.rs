@@ -49,6 +49,59 @@ impl<S: tracing::Subscriber> Layer<S> for QueryCounter {
 struct ApplicationSettingsReadCounter(Arc<AtomicUsize>);
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn local_vote_checks_all_crossposted_groups_in_one_statement(pool: PgPool) {
+    use plamenu_db::group::{self, Affiliation, MembershipPolicy, NewLocalGroup, PostingPolicy};
+    let voter = create_local_account(&pool, "voter", "Voter").await;
+    let owner = create_local_account(&pool, "owner", "Owner").await;
+    let post = status::create_local(&pool, NewLocalStatus::new(voter.id, "vote", "public", None))
+        .await
+        .unwrap();
+    let reads = Arc::new(AtomicUsize::new(0));
+    let _guard = tracing::subscriber::set_default(
+        tracing_subscriber::registry().with(QueryCounter(reads.clone())),
+    );
+    let mut counts = Vec::new();
+    for n in 0..4 {
+        if n > 0 {
+            let name = format!("group{n}");
+            let (group, _) = group::create(
+                &pool,
+                NewLocalGroup {
+                    account: account::NewLocalAccount {
+                        username: &name,
+                        display_name: &name,
+                        note: "",
+                        public_key_pem: "",
+                    },
+                    membership_policy: MembershipPolicy::Open,
+                    posting_policy: PostingPolicy::Members,
+                    created_by: owner.id,
+                },
+            )
+            .await
+            .unwrap();
+            mention::attach(&pool, post.id, group.id, true)
+                .await
+                .unwrap();
+            if n >= 2 {
+                let expiry =
+                    (n == 2).then(|| time::OffsetDateTime::now_utc() - time::Duration::hours(1));
+                group::set_affiliation(&pool, group.id, voter.id, Affiliation::Outcast, expiry)
+                    .await
+                    .unwrap();
+            }
+        }
+        reads.store(0, Ordering::Relaxed);
+        let allowed = group::local_vote_allowed(&pool, post.id, voter.id)
+            .await
+            .unwrap();
+        counts.push(reads.load(Ordering::Relaxed));
+        assert_eq!(allowed, (n > 0).then_some(n < 3));
+    }
+    assert_eq!(counts, [1, 1, 1, 1]);
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn combined_follow_counts_preserve_both_directions_pending_and_missing_accounts(
     pool: PgPool,
 ) {

@@ -347,6 +347,30 @@ pub async fn groups_of_status<'e, E: sqlx::PgExecutor<'e>>(
     Ok(groups)
 }
 
+/// A local submission can name several hosted groups. Any active outcast
+/// affiliation vetoes the vote. No matching group leaves the remote community
+/// boost (or the activity's own group audience) to decide attribution.
+pub async fn local_vote_allowed<'e, E: sqlx::PgExecutor<'e>>(
+    executor: E,
+    status_id: i64,
+    sender_id: i64,
+) -> Result<Option<bool>, DbError> {
+    Ok(sqlx::query_scalar!(
+        r#"
+        SELECT bool_and(ban.account_id IS NULL) AS "allowed?"
+        FROM status_mentions sm JOIN groups g ON g.account_id=sm.account_id
+        LEFT JOIN group_affiliations ban ON ban.group_account_id=g.account_id
+          AND ban.account_id=$2 AND ban.affiliation='outcast'
+          AND (ban.expires_at IS NULL OR ban.expires_at > now())
+        WHERE sm.status_id=$1
+        "#,
+        status_id,
+        sender_id,
+    )
+    .fetch_one(executor)
+    .await?)
+}
+
 /// The `(status_id, group_account_id)` attributions for `status_ids`.
 ///
 /// A local group is recorded as a silent mention; a remote group is recorded

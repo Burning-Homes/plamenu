@@ -434,6 +434,36 @@ pub async fn is_group_post_conn(
         .is_empty())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum VotePermission {
+    Personal,
+    Allowed,
+    Outcast,
+}
+
+/// Classify a signed vote and check every hosted group's current ban in one
+/// snapshot. A status associated only with a boosting community has no local
+/// ban to apply. Video channels are excluded by the shared boost lookup.
+pub async fn vote_permission(
+    state: &AppState,
+    sender: i64,
+    status: i64,
+) -> Result<VotePermission, ApiError> {
+    Ok(
+        match group::local_vote_allowed(&state.pool, status, sender).await? {
+            Some(true) => VotePermission::Allowed,
+            Some(false) => VotePermission::Outcast,
+            None if !group::boosting_group_ids(&state.pool, status)
+                .await?
+                .is_empty() =>
+            {
+                VotePermission::Allowed
+            }
+            None => VotePermission::Personal,
+        },
+    )
+}
+
 /// Whether `sender_id` may vote on `status_id`: outcasts of any of
 /// the target's local groups are dropped at the gate — like their
 /// submissions; everyone else votes (Lemmy accepts votes from any actor with
@@ -454,14 +484,9 @@ pub async fn may_vote_conn(
     sender_id: i64,
     status_id: i64,
 ) -> Result<bool, ApiError> {
-    for g in group::groups_of_status(&mut *conn, status_id).await? {
-        if group::affiliation_of(&mut *conn, g.account_id, sender_id).await?
-            == Some(Affiliation::Outcast)
-        {
-            return Ok(false);
-        }
-    }
-    Ok(true)
+    Ok(group::local_vote_allowed(&mut *conn, status_id, sender_id)
+        .await?
+        .unwrap_or(true))
 }
 
 /// Announces a voter's `Like`/`Dislike` (or an `Undo` of one) through every
@@ -487,10 +512,14 @@ pub async fn announce_vote_conn(
     if target.visibility != "public" {
         return Ok(());
     }
-    for g in group::groups_of_status(&mut *conn, target.id).await? {
-        let Some(group_account) = account::find_by_id(&mut *conn, g.account_id).await? else {
-            continue;
-        };
+    let ids: Vec<i64> = group::groups_of_status(&mut *conn, target.id)
+        .await?
+        .into_iter()
+        .map(|group| group.account_id)
+        .collect();
+    let mut groups = account::find_by_ids(&mut *conn, &ids).await?;
+    groups.sort_unstable_by_key(|group| group.id);
+    for group_account in groups {
         announce_wrapped_conn(state, conn, &group_account, raw).await?;
     }
     Ok(())

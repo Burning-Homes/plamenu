@@ -437,8 +437,34 @@
     "median_ms": 0.193,
     "budget_ms": [
       5.79,
-      5.98
-    ]
+      5.87
+    ],
+    "steady_state": {
+      "warmup_deletes": 11,
+      "additional_fk_ms": [
+        0.094,
+        0.111,
+        0.082,
+        0.074,
+        0.153,
+        0.06,
+        0.075,
+        0.065,
+        0.079,
+        0.074,
+        0.078,
+        0.093,
+        0.069,
+        0.082,
+        0.071,
+        0.075,
+        0.08,
+        0.077,
+        0.071,
+        0.059
+      ],
+      "median_ms": 0.076
+    }
   },
   "managed_notification_lookup": {
     "method": "Six alternating pgbench prepared-statement trials per variant on seed 8, 160 requests per connection, first 20 discarded. Same resolved recipient rows checked in both implementations.",
@@ -501,5 +527,84 @@
       "requests": 16,
       "sql_per_request": 14
     }
+  },
+  "leaf_delete": {
+    "comparison_schema": "656e75591d73a8be88f85de50556d9f9b81b670d",
+    "warmup_deletes": 11,
+    "new_fk_checks": [
+      "statuses:music_client_playing_status_id_fkey",
+      "statuses:music_collection_entries_status_id_fkey",
+      "statuses:music_favourites_status_id_fkey",
+      "statuses:music_listen_sessions_status_id_fkey",
+      "statuses:music_publications_status_id_fkey",
+      "statuses:music_queue_entries_status_id_fkey",
+      "statuses:music_saved_resources_status_id_fkey",
+      "statuses:post_reads_status_id_fkey",
+      "statuses:remote_video_channel_checks_status_id_fkey",
+      "statuses:remote_video_channels_status_id_fkey",
+      "statuses:remote_video_presentation_status_id_fkey",
+      "statuses:status_music_status_id_fkey",
+      "statuses:video_mirrors_status_id_fkey",
+      "statuses:video_playlist_entries_status_id_fkey",
+      "statuses:video_publications_status_id_fkey",
+      "statuses:webmention_interactions_status_id_fkey",
+      "statuses:webxdc_invitation_links_status_id_fkey",
+      "statuses:webxdc_invitations_status_id_fkey"
+    ],
+    "additional_fk_ms": [
+      0.059,
+      0.079,
+      0.131,
+      0.099,
+      0.082,
+      0.094,
+      0.075,
+      0.072,
+      0.096,
+      0.071,
+      0.071,
+      0.076,
+      0.061,
+      0.065,
+      0.068,
+      0.092,
+      0.099,
+      0.09,
+      0.09,
+      0.063
+    ],
+    "median_ms": 0.0775,
+    "delete_ms": [
+      0.407,
+      0.457,
+      0.848,
+      0.735,
+      0.59,
+      0.884,
+      0.504,
+      0.569,
+      0.611,
+      0.507,
+      0.496,
+      0.53,
+      0.457,
+      0.939,
+      0.517,
+      0.538,
+      0.62,
+      0.552,
+      0.552,
+      0.509
+    ],
+    "signed_sql_before": 14,
+    "signed_sql_after": 11,
+    "requests_per_trace": 16,
+    "ceiling_ms": 3.49
+  },
+  "group_vote_gate": {
+    "source": "a26fc8dcb7aaa9e38d9ee49b9b431e3b22535af3",
+    "signed_requests": 16,
+    "sql_per_request": 21,
+    "attribution_query_median_ms": 0.672
   }
 }

@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT bool_and(ban.account_id IS NULL) AS \"allowed?\"\n        FROM status_mentions sm JOIN groups g ON g.account_id=sm.account_id\n        LEFT JOIN group_affiliations ban ON ban.group_account_id=g.account_id\n          AND ban.account_id=$2 AND ban.affiliation='outcast'\n          AND (ban.expires_at IS NULL OR ban.expires_at > now())\n        WHERE sm.status_id=$1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "allowed?",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "cb334c63cb6f5cec637dca3caf5625b72176749b3486206c451ea5b38b093d5f"
+}

@@ -311,9 +311,11 @@ uploads and bookmarks. The status cascade also checks remote video presentation
 for each of the five statuses. A media inventory trigger added during the same
 period did not fire on this footprint.
 
-Ten warmed rollback-only deletes on the seeded PostgreSQL 18.4 database
-measured 0.193 ms median for those additional triggers combined. Adding that
-fixed work to 5.79 ms gives a 5.98 ms ceiling, rounded to the nearest 0.01 ms.
+The first ten rollback-only deletes after one warmup measured 0.193 ms median
+for those additional triggers combined. The first five consistently cost more.
+A second trial on the seeded PostgreSQL 18.4 database discarded eleven deletes
+before measuring twenty. Their median was 0.076 ms. Adding the steady-state
+cost to 5.79 ms gives a 5.87 ms ceiling, rounded to the nearest 0.01 ms.
 The strict headroom requirement remains 25%. The
 [per-trial timings](investigations/2026-11-10-wide.json) identify the measured
 trigger set and the comparison schema.

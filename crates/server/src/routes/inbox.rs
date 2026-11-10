@@ -346,8 +346,8 @@ async fn handle_like(
     // Group votes: on a group post a Like is an upvote — outcasts drop at the
     // gate, the sender's downvote is displaced (mutually exclusive, Lemmy's
     // model) and local groups relay the vote to their followers.
-    let group_post = crate::groups::is_group_post(state, target.id).await?;
-    if group_post && !crate::groups::may_vote(state, sender.id, target.id).await? {
+    let vote = crate::groups::vote_permission(state, sender.id, target.id).await?;
+    if vote == crate::groups::VotePermission::Outcast {
         return Ok(());
     }
     let marker =
@@ -356,7 +356,7 @@ async fn handle_like(
     if !marker.inserted {
         return Ok(());
     }
-    if group_post {
+    if vote == crate::groups::VotePermission::Allowed {
         dislike::delete(&state.pool, sender.id, target.id).await?;
         crate::groups::announce_vote(state, &target, raw).await?;
     }
@@ -496,12 +496,11 @@ async fn handle_dislike(
     // The group claim: local attribution rows / a group's boost — or the
     // activity naming a known group in `audience`/`to`/`cc` (Lemmy stamps
     // votes with the community).
-    if crate::groups::is_group_post(state, target.id).await?
-        || names_group_audience(state, raw).await?
-    {
-        if !crate::groups::may_vote(state, sender.id, target.id).await? {
-            return Ok(());
-        }
+    let vote = crate::groups::vote_permission(state, sender.id, target.id).await?;
+    if vote == crate::groups::VotePermission::Outcast {
+        return Ok(());
+    }
+    if vote == crate::groups::VotePermission::Allowed || names_group_audience(state, raw).await? {
         let marker =
             dislike::create(&state.pool, sender.id, target.id, activity.id.as_deref()).await?;
         // A redelivered Dislike must not re-announce.
