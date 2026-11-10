@@ -1,9 +1,8 @@
 # November 2026 performance audit
 
-On November 10, all 83 hot-path benchmarks and all three contention scenarios
-passed the strict release checks on seed 8. The [qualification
-record](#release-qualification) includes the signed-write timings and links to
-the raw scores.
+On November 10, the full seed 10 run qualified all 87 hot paths, including
+54 routed SQL and response-size checks, and all three contention scenarios.
+[Latest qualification and inventory results](#seed-10-release-qualification)
 
 This pass traced SQL-bearing loops through the server's request handlers, shared
 entity renderers, database helpers, federation ingest and workers. A loop over a
@@ -473,6 +472,40 @@ response.
 The same traces showed all-local author batches loading the instance domain
 silence list. Local accounts have no remote domain to test. The two shared
 account renderers now skip that read when the whole batch is local and check
-migration targets alongside their authors. The strict seed 10 run consequently
+migration targets alongside their authors. The first full seed 10 run consequently
 required lower SQL ceilings for both staff indexes, followers, the three group
 feeds, report notifications, the local public timeline and the web profile.
+
+### Seed 10 release qualification
+
+The final paired comparison used the seed 10 harness with the original
+application at `28c1c238` and then the optimized application at
+`e5b0b65d2aa6`. Both passes used the same populated database. Staff JSON was
+byte-identical. After normalizing the CSRF tokens, the 20 ordered discovery
+cards on each page were identical. Each row reports 20-sample Criterion medians.
+[Paired results and confidence intervals](../bench/investigations/2026-11-10-inventory.json)
+
+| Route | SQL statements before → after | Paired median before → after | Fresh full-run median |
+| --- | ---: | ---: | ---: |
+| Staff accounts | 68 → 11 | 13.05 → 3.39 ms | 4.22 ms |
+| Staff reports | 676 → 34 | 93.98 → 8.06 ms | 9.12 ms |
+| Discovery posts | 341 → 35 | 35.69 → 6.13 ms | 6.57 ms |
+| Discovery videos | 641 → 39 | 65.83 → 7.11 ms | 7.53 ms |
+
+The unfiltered run at `e5b0b65d2aa6` rebuilt seed 10 and passed all 87
+latency budgets and all 54 routed SQL and response-size checks. The four
+SQL counts matched the paired run on the fresh seed.
+[Full hot-path record](../bench/results/e5b0b65d2aa6-20261110T051806Z.json)
+
+With eight workers, the concurrent-to-serial median ratios were 1.31× for
+fan-out, 1.29× for mixed reads and writes, and 2.38× for credentials. All
+three stayed within 2.96× with zero request failures. Each of the 128 posts
+produced exactly 1,850 deliveries, for 236,800 jobs.
+[Full contention record](../bench/results/contention-e5b0b65d2aa6-20261110T051833Z.json)
+
+The release application runner passed 3,633 tests across 160 binaries with one
+test worker and two configured skips. The online SQLx check regenerated and
+verified all 2,000 committed query descriptions. The regression tests include a
+90-candidate journey that crosses a batch boundary and checks when a private
+post is invalidated, and staff pages of different widths that share queries
+while retaining the correct accounts, citations and rules for each case.

@@ -159,5 +159,127 @@
       },
       "response_comparison": "all 20 ordered article elements identical after CSRF normalization"
     }
+  },
+  "final_comparison": {
+    "seed_version": "10",
+    "control_source": "28c1c2382e6cfa910b7e6334f88e40bb5e1369c8",
+    "control_overlay": "crates/server/benches/hot_paths/{main.rs,seed.rs} from 7063e86a",
+    "cases": {
+      "api/admin_accounts": {
+        "control": {
+          "revision": "28c1c2382e6cfa910b7e6334f88e40bb5e1369c8",
+          "run_id": "run-wGPaVs",
+          "median_ms": 13.04779,
+          "ci_ms": [
+            12.81659,
+            13.42703
+          ],
+          "samples": 20,
+          "bytes": 27028,
+          "queries": 68
+        },
+        "candidate": {
+          "revision": "e5b0b65d2aa602a182a88e1f73d4f4822bc9f8a2",
+          "run_id": "run-jZs6Tz",
+          "median_ms": 3.39301,
+          "ci_ms": [
+            3.30421,
+            3.43005
+          ],
+          "samples": 20,
+          "bytes": 27028,
+          "queries": 11
+        },
+        "response_comparison": "byte-identical JSON"
+      },
+      "api/admin_reports": {
+        "control": {
+          "revision": "28c1c2382e6cfa910b7e6334f88e40bb5e1369c8",
+          "run_id": "run-wGPaVs",
+          "median_ms": 93.97769,
+          "ci_ms": [
+            91.72439,
+            94.90558
+          ],
+          "samples": 20,
+          "bytes": 113912,
+          "queries": 676
+        },
+        "candidate": {
+          "revision": "e5b0b65d2aa602a182a88e1f73d4f4822bc9f8a2",
+          "run_id": "run-jZs6Tz",
+          "median_ms": 8.06218,
+          "ci_ms": [
+            7.96727,
+            8.22649
+          ],
+          "samples": 20,
+          "bytes": 113912,
+          "queries": 34
+        },
+        "response_comparison": "byte-identical JSON"
+      },
+      "web/discovery_posts": {
+        "control": {
+          "revision": "28c1c2382e6cfa910b7e6334f88e40bb5e1369c8",
+          "run_id": "run-wGPaVs",
+          "median_ms": 35.68603,
+          "ci_ms": [
+            34.61419,
+            37.02237
+          ],
+          "samples": 20,
+          "bytes": 66087,
+          "queries": 341
+        },
+        "candidate": {
+          "revision": "e5b0b65d2aa602a182a88e1f73d4f4822bc9f8a2",
+          "run_id": "run-jZs6Tz",
+          "median_ms": 6.1271,
+          "ci_ms": [
+            5.99539,
+            6.24101
+          ],
+          "samples": 20,
+          "bytes": 66087,
+          "queries": 35
+        },
+        "response_comparison": "20 identical ordered cards after CSRF normalization"
+      },
+      "web/discovery_videos": {
+        "control": {
+          "revision": "28c1c2382e6cfa910b7e6334f88e40bb5e1369c8",
+          "run_id": "run-wGPaVs",
+          "median_ms": 65.83112,
+          "ci_ms": [
+            64.62652,
+            67.8727
+          ],
+          "samples": 20,
+          "bytes": 66341,
+          "queries": 641
+        },
+        "candidate": {
+          "revision": "e5b0b65d2aa602a182a88e1f73d4f4822bc9f8a2",
+          "run_id": "run-jZs6Tz",
+          "median_ms": 7.11207,
+          "ci_ms": [
+            6.8746,
+            7.26349
+          ],
+          "samples": 20,
+          "bytes": 66341,
+          "queries": 39
+        },
+        "response_comparison": "20 identical ordered cards after CSRF normalization"
+      }
+    },
+    "method": "One persistent seed 10 database, four routes, 20 samples per route. The control used the unoptimized application at control_source with only the two benchmark files replaced by the versions in control_overlay. The candidate used the clean source revision recorded per case. Each comparison uses the same 20 rows in the same order."
+  },
+  "release_qualification": {
+    "source": "e5b0b65d2aa602a182a88e1f73d4f4822bc9f8a2",
+    "hot_paths": "bench/results/e5b0b65d2aa6-20261110T051806Z.json",
+    "contention": "bench/results/contention-e5b0b65d2aa6-20261110T051833Z.json",
+    "seed_version": "10"
   }
 }

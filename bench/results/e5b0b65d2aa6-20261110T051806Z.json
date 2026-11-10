@@ -1,0 +1,984 @@
+{
+  "benchmarks": {
+    "ap/actor": {
+      "bytes": 5983,
+      "ci_ms": [
+        0.7774273559523809,
+        0.8107134689542483
+      ],
+      "mad_ms": 0.02900641646461653,
+      "median_ms": 0.7969919161706349,
+      "queries": 3,
+      "samples": 20
+    },
+    "ap/followers_collection": {
+      "bytes": 841,
+      "ci_ms": [
+        1.8423473250000002,
+        1.9030381094771243
+      ],
+      "mad_ms": 0.049978155807534674,
+      "median_ms": 1.8673233305555554,
+      "queries": 4,
+      "samples": 20
+    },
+    "ap/outbox_page": {
+      "bytes": 51756,
+      "ci_ms": [
+        2.4262827458333334,
+        2.5842848406862746
+      ],
+      "mad_ms": 0.125781933664841,
+      "median_ms": 2.473070828125,
+      "queries": 14,
+      "samples": 20
+    },
+    "ap/status_note": {
+      "bytes": 3771,
+      "ci_ms": [
+        1.7782291366959064,
+        1.8477265310457516
+      ],
+      "mad_ms": 0.05966153204912937,
+      "median_ms": 1.8195397465277778,
+      "queries": 17,
+      "samples": 20
+    },
+    "ap/status_replies": {
+      "bytes": 82607,
+      "ci_ms": [
+        2.7344723541666665,
+        2.8341757426470586
+      ],
+      "mad_ms": 0.07930266881805806,
+      "median_ms": 2.786144355769231,
+      "queries": 15,
+      "samples": 20
+    },
+    "api/account_lookup": {
+      "bytes": 1170,
+      "ci_ms": [
+        1.2124845729166664,
+        1.2820023833333334
+      ],
+      "mad_ms": 0.04579715445068796,
+      "median_ms": 1.2330641982323232,
+      "queries": 9,
+      "samples": 20
+    },
+    "api/account_statuses": {
+      "bytes": 57433,
+      "ci_ms": [
+        5.272096696428571,
+        5.411779016176471
+      ],
+      "mad_ms": 0.13747690535166593,
+      "median_ms": 5.3502219166666665,
+      "queries": 36,
+      "samples": 20
+    },
+    "api/admin_accounts": {
+      "bytes": 27079,
+      "ci_ms": [
+        4.175053503770739,
+        4.433519692857143
+      ],
+      "mad_ms": 0.21710162886859208,
+      "median_ms": 4.221645561507937,
+      "queries": 11,
+      "samples": 20
+    },
+    "api/admin_reports": {
+      "bytes": 113901,
+      "ci_ms": [
+        9.013248625,
+        9.19773419243421
+      ],
+      "mad_ms": 0.1794450422792142,
+      "median_ms": 9.11918275,
+      "queries": 34,
+      "samples": 20
+    },
+    "api/bookmarks_page": {
+      "bytes": 84249,
+      "ci_ms": [
+        6.786206216666667,
+        6.996494725
+      ],
+      "mad_ms": 0.16879275914832934,
+      "median_ms": 6.889798136877827,
+      "queries": 33,
+      "samples": 20
+    },
+    "api/context_deep": {
+      "bytes": 111163,
+      "ci_ms": [
+        12.435502525,
+        12.711470027777779
+      ],
+      "mad_ms": 0.2274382294542694,
+      "median_ms": 12.579764027777777,
+      "queries": 38,
+      "samples": 20
+    },
+    "api/conversations": {
+      "bytes": 73743,
+      "ci_ms": [
+        9.142532758333333,
+        9.401129916666667
+      ],
+      "mad_ms": 0.2468864270868891,
+      "median_ms": 9.278562797619049,
+      "queries": 38,
+      "samples": 20
+    },
+    "api/favourites_page": {
+      "bytes": 80915,
+      "ci_ms": [
+        7.1266635,
+        7.264825993055556
+      ],
+      "mad_ms": 0.17616248768915702,
+      "median_ms": 7.167544416666667,
+      "queries": 33,
+      "samples": 20
+    },
+    "api/filters_v2": {
+      "bytes": 7171,
+      "ci_ms": [
+        0.7959445238095237,
+        0.822036259502924
+      ],
+      "mad_ms": 0.020010253101830446,
+      "median_ms": 0.8067841784722223,
+      "queries": 6,
+      "samples": 20
+    },
+    "api/followers_page": {
+      "bytes": 41300,
+      "ci_ms": [
+        5.138793052777778,
+        5.313730382575757
+      ],
+      "mad_ms": 0.1514581508360803,
+      "median_ms": 5.220567721719457,
+      "queries": 12,
+      "samples": 20
+    },
+    "api/group_hot": {
+      "bytes": 125568,
+      "ci_ms": [
+        17.673134830409357,
+        17.91770533272059
+      ],
+      "mad_ms": 0.208455053434479,
+      "median_ms": 17.775457900641022,
+      "queries": 39,
+      "samples": 20
+    },
+    "api/group_new": {
+      "bytes": 125653,
+      "ci_ms": [
+        10.39892025,
+        10.616238448529412
+      ],
+      "mad_ms": 0.20171539887383555,
+      "median_ms": 10.47585809090909,
+      "queries": 39,
+      "samples": 20
+    },
+    "api/group_top": {
+      "bytes": 123905,
+      "ci_ms": [
+        15.921857150000001,
+        16.25127232291667
+      ],
+      "mad_ms": 0.26224218450426956,
+      "median_ms": 16.096697380392158,
+      "queries": 37,
+      "samples": 20
+    },
+    "api/home_dense": {
+      "bytes": 92523,
+      "ci_ms": [
+        85.928991,
+        87.76680833333333
+      ],
+      "mad_ms": 1.5988726295143292,
+      "median_ms": 86.58655733333335,
+      "queries": 33,
+      "samples": 20
+    },
+    "api/home_sparse": {
+      "bytes": 54652,
+      "ci_ms": [
+        10.604386392857142,
+        10.735122951417003
+      ],
+      "mad_ms": 0.14429810329588846,
+      "median_ms": 10.653317724999999,
+      "queries": 32,
+      "samples": 20
+    },
+    "api/instance_v1": {
+      "bytes": 1583,
+      "ci_ms": [
+        0.5097069881578947,
+        0.5302787789473685
+      ],
+      "mad_ms": 0.021001125299611595,
+      "median_ms": 0.5229465582871653,
+      "queries": 5,
+      "samples": 20
+    },
+    "api/lemmy_comments": {
+      "bytes": 36080,
+      "ci_ms": [
+        5.568285357954545,
+        5.712592214285714
+      ],
+      "mad_ms": 0.14314514539275663,
+      "median_ms": 5.646724423076923,
+      "queries": 13,
+      "samples": 20
+    },
+    "api/lemmy_communities": {
+      "bytes": 14147,
+      "ci_ms": [
+        6.664857991596639,
+        6.806391681818182
+      ],
+      "mad_ms": 0.0778585896828642,
+      "median_ms": 6.703304421052631,
+      "queries": 7,
+      "samples": 20
+    },
+    "api/lemmy_community_posts": {
+      "bytes": 33457,
+      "ci_ms": [
+        19.432077916666664,
+        19.85254175
+      ],
+      "mad_ms": 0.3961554078668347,
+      "median_ms": 19.564801666666668,
+      "queries": 10,
+      "samples": 20
+    },
+    "api/lemmy_private_messages": {
+      "bytes": 21525,
+      "ci_ms": [
+        2.367507247869318,
+        2.4292849333333337
+      ],
+      "mad_ms": 0.0709543930903076,
+      "median_ms": 2.4001088055555555,
+      "queries": 7,
+      "samples": 20
+    },
+    "api/list_timeline": {
+      "bytes": 81537,
+      "ci_ms": [
+        19.9412773,
+        20.4484025
+      ],
+      "mad_ms": 0.35353011500358694,
+      "median_ms": 19.9947066,
+      "queries": 33,
+      "samples": 20
+    },
+    "api/notification_reports": {
+      "bytes": 106025,
+      "ci_ms": [
+        16.01905095054945,
+        16.363205625
+      ],
+      "mad_ms": 0.32709137828046664,
+      "median_ms": 16.1703304375,
+      "queries": 44,
+      "samples": 20
+    },
+    "api/notification_requests": {
+      "bytes": 170948,
+      "ci_ms": [
+        18.346735861344538,
+        18.81631785855263
+      ],
+      "mad_ms": 0.40624472660771377,
+      "median_ms": 18.5903252,
+      "queries": 67,
+      "samples": 20
+    },
+    "api/notifications": {
+      "bytes": 140503,
+      "ci_ms": [
+        16.175490433333334,
+        16.656405651785715
+      ],
+      "mad_ms": 0.39773305485382593,
+      "median_ms": 16.453812101604278,
+      "queries": 33,
+      "samples": 20
+    },
+    "api/notifications_grouped": {
+      "bytes": 285101,
+      "ci_ms": [
+        31.66855875,
+        32.54250975
+      ],
+      "mad_ms": 0.6295521643482148,
+      "median_ms": 31.847671625,
+      "queries": 34,
+      "samples": 20
+    },
+    "api/public_federated": {
+      "bytes": 62779,
+      "ci_ms": [
+        12.354853191964285,
+        12.647408577777776
+      ],
+      "mad_ms": 0.24902849988386008,
+      "median_ms": 12.436460625874126,
+      "queries": 57,
+      "samples": 20
+    },
+    "api/public_federated_anon": {
+      "bytes": 58840,
+      "ci_ms": [
+        11.28283554090909,
+        11.583451760526314
+      ],
+      "mad_ms": 0.2392169868430487,
+      "median_ms": 11.430802729166668,
+      "queries": 45,
+      "samples": 20
+    },
+    "api/public_local": {
+      "bytes": 70972,
+      "ci_ms": [
+        8.571040055555557,
+        8.971646299595141
+      ],
+      "mad_ms": 0.31367608444486184,
+      "median_ms": 8.723257276960785,
+      "queries": 30,
+      "samples": 20
+    },
+    "api/relationships": {
+      "bytes": 6852,
+      "ci_ms": [
+        2.0378151269230766,
+        2.1699065875
+      ],
+      "mad_ms": 0.08563701295836637,
+      "median_ms": 2.0832928385714284,
+      "queries": 12,
+      "samples": 20
+    },
+    "api/search": {
+      "bytes": 67982,
+      "ci_ms": [
+        12.009602976190475,
+        12.6143622537594
+      ],
+      "mad_ms": 0.4423182411175614,
+      "median_ms": 12.261392030769231,
+      "queries": 42,
+      "samples": 20
+    },
+    "api/search_accounts": {
+      "bytes": 22605,
+      "ci_ms": [
+        7.244005536111111,
+        7.4446315164835175
+      ],
+      "mad_ms": 0.19944963605572766,
+      "median_ms": 7.373939691176471,
+      "queries": 13,
+      "samples": 20
+    },
+    "api/search_common": {
+      "bytes": 50751,
+      "ci_ms": [
+        94.4562145,
+        95.708389
+      ],
+      "mad_ms": 2.046626964265108,
+      "median_ms": 95.3614625,
+      "queries": 30,
+      "samples": 20
+    },
+    "api/search_tags": {
+      "bytes": 9466,
+      "ci_ms": [
+        3.58812625,
+        3.671306203703703
+      ],
+      "mad_ms": 0.08701984640508878,
+      "median_ms": 3.640440532407408,
+      "queries": 7,
+      "samples": 20
+    },
+    "api/status_show": {
+      "bytes": 3721,
+      "ci_ms": [
+        3.2131776944444446,
+        3.353965372180451
+      ],
+      "mad_ms": 0.1268240559117073,
+      "median_ms": 3.254892529166667,
+      "queries": 33,
+      "samples": 20
+    },
+    "api/subsonic_playlists": {
+      "bytes": 4472,
+      "ci_ms": [
+        2.128922441958042,
+        2.190832961111111
+      ],
+      "mad_ms": 0.06205249951630966,
+      "median_ms": 2.16078757,
+      "queries": 13,
+      "samples": 20
+    },
+    "api/tag_timeline": {
+      "bytes": 58650,
+      "ci_ms": [
+        7.5534619863636365,
+        7.782619540625
+      ],
+      "mad_ms": 0.2212795382987756,
+      "median_ms": 7.688848422619047,
+      "queries": 33,
+      "samples": 20
+    },
+    "api/trends_tags": {
+      "bytes": 4721,
+      "ci_ms": [
+        0.7480926643356643,
+        0.805087598582996
+      ],
+      "mad_ms": 0.04606527346635729,
+      "median_ms": 0.7756524807692308,
+      "queries": 4,
+      "samples": 20
+    },
+    "api/verify_credentials": {
+      "bytes": 1296,
+      "ci_ms": [
+        1.5849634333333333,
+        1.6839413803418806
+      ],
+      "mad_ms": 0.08886526539610114,
+      "median_ms": 1.611504535539216,
+      "queries": 11,
+      "samples": 20
+    },
+    "db/by_account_published": {
+      "bytes": null,
+      "ci_ms": [
+        1.0299204210526316,
+        1.0432815789473684
+      ],
+      "mad_ms": 0.026329492932558058,
+      "median_ms": 1.0371469736842105,
+      "queries": null,
+      "samples": 100
+    },
+    "db/by_account_received": {
+      "bytes": null,
+      "ci_ms": [
+        1.0386824210526315,
+        1.0629773157894737
+      ],
+      "mad_ms": 0.0397579471152079,
+      "median_ms": 1.043339447368421,
+      "queries": null,
+      "samples": 100
+    },
+    "db/lemmy_aliases_20_warm": {
+      "bytes": null,
+      "ci_ms": [
+        0.09906829795621556,
+        0.10061166279069768
+      ],
+      "mad_ms": 0.004735412668269165,
+      "median_ms": 0.09973928189655172,
+      "queries": null,
+      "samples": 100
+    },
+    "db/lemmy_inbox_read_states_20": {
+      "bytes": null,
+      "ci_ms": [
+        0.13852004106280197,
+        0.14282437234042553
+      ],
+      "mad_ms": 0.008500538642504066,
+      "median_ms": 0.14029012055555556,
+      "queries": null,
+      "samples": 100
+    },
+    "db/lemmy_media_list_20": {
+      "bytes": null,
+      "ci_ms": [
+        0.10437263709677419,
+        0.10673170211988303
+      ],
+      "mad_ms": 0.0052810787280165,
+      "median_ms": 0.10525624819549792,
+      "queries": null,
+      "samples": 100
+    },
+    "db/lemmy_unread_counts": {
+      "bytes": null,
+      "ci_ms": [
+        0.2457440714285714,
+        0.2519660328125
+      ],
+      "mad_ms": 0.01494609271061536,
+      "median_ms": 0.24853286087164753,
+      "queries": null,
+      "samples": 100
+    },
+    "db/post_reads_20_warm": {
+      "bytes": null,
+      "ci_ms": [
+        0.0906343275,
+        0.0927281034065934
+      ],
+      "mad_ms": 0.003607273136227165,
+      "median_ms": 0.09167776942934783,
+      "queries": null,
+      "samples": 100
+    },
+    "db/seen_bell_custom": {
+      "bytes": null,
+      "ci_ms": [
+        0.7919592,
+        0.80440072
+      ],
+      "mad_ms": 0.03408577399885652,
+      "median_ms": 0.7973028200000001,
+      "queries": null,
+      "samples": 100
+    },
+    "db/seen_bell_generic": {
+      "bytes": null,
+      "ci_ms": [
+        0.079824526984127,
+        0.08152193243589743
+      ],
+      "mad_ms": 0.004091419952362776,
+      "median_ms": 0.08041189579710145,
+      "queries": null,
+      "samples": 100
+    },
+    "db_jobs/delivery_drain": {
+      "bytes": null,
+      "ci_ms": [
+        4.1881313935185185,
+        4.568024687037037
+      ],
+      "mad_ms": 0.2585249357202653,
+      "median_ms": 4.368344041666666,
+      "queries": null,
+      "samples": 10
+    },
+    "db_jobs/link_crawl_drain": {
+      "bytes": null,
+      "ci_ms": [
+        3.3177715208333334,
+        3.5330532999999997
+      ],
+      "mad_ms": 0.16151797342698285,
+      "median_ms": 3.480057560416667,
+      "queries": null,
+      "samples": 10
+    },
+    "db_jobs/purge_account": {
+      "bytes": null,
+      "ci_ms": [
+        4.25900784375,
+        4.3785650714285715
+      ],
+      "mad_ms": 0.06864217032510764,
+      "median_ms": 4.340292462500001,
+      "queries": null,
+      "samples": 10
+    },
+    "db_jobs/statuses_cleanup_sweep": {
+      "bytes": null,
+      "ci_ms": [
+        139.58090025,
+        144.651497
+      ],
+      "mad_ms": 2.106497316402197,
+      "median_ms": 142.940682,
+      "queries": null,
+      "samples": 10
+    },
+    "db_jobs/trends_refresh_tags": {
+      "bytes": null,
+      "ci_ms": [
+        34.7421375,
+        35.9282247
+      ],
+      "mad_ms": 0.5081956249593955,
+      "median_ms": 35.29419769642857,
+      "queries": null,
+      "samples": 10
+    },
+    "micro/proof_roundtrip": {
+      "bytes": null,
+      "ci_ms": [
+        0.07920758965517241,
+        0.08082013260204082
+      ],
+      "mad_ms": 0.003179840176710939,
+      "median_ms": 0.08012037732974911,
+      "queries": null,
+      "samples": 100
+    },
+    "micro/render_statuses_20": {
+      "bytes": null,
+      "ci_ms": [
+        5.19516975,
+        5.2803395
+      ],
+      "mad_ms": 0.12734477421417834,
+      "median_ms": 5.241299875,
+      "queries": null,
+      "samples": 100
+    },
+    "micro/sign_post": {
+      "bytes": null,
+      "ci_ms": [
+        1.5773394615384615,
+        1.5940237692307693
+      ],
+      "mad_ms": 0.03731835286823604,
+      "median_ms": 1.581986423076923,
+      "queries": null,
+      "samples": 100
+    },
+    "stream/route_status_1": {
+      "bytes": null,
+      "ci_ms": [
+        4.737182733333333,
+        4.944690387301587
+      ],
+      "mad_ms": 0.14193107460021998,
+      "median_ms": 4.8367279355555555,
+      "queries": null,
+      "samples": 10
+    },
+    "stream/route_status_50": {
+      "bytes": null,
+      "ci_ms": [
+        11.030704814285714,
+        12.133268160714286
+      ],
+      "mad_ms": 0.6206156228104412,
+      "median_ms": 11.229484214285714,
+      "queries": null,
+      "samples": 10
+    },
+    "web/discovery_people": {
+      "bytes": 61209,
+      "ci_ms": [
+        7.7135212981283425,
+        8.00564517982456
+      ],
+      "mad_ms": 0.35038012550340525,
+      "median_ms": 7.915083479166666,
+      "queries": 33,
+      "samples": 20
+    },
+    "web/discovery_posts": {
+      "bytes": 66067,
+      "ci_ms": [
+        6.396896897727274,
+        6.720775836111112
+      ],
+      "mad_ms": 0.2785245498414778,
+      "median_ms": 6.573292427884616,
+      "queries": 35,
+      "samples": 20
+    },
+    "web/discovery_servers": {
+      "bytes": 35334,
+      "ci_ms": [
+        3.387168206043956,
+        3.5807322280701754
+      ],
+      "mad_ms": 0.1952868499398075,
+      "median_ms": 3.459952902777778,
+      "queries": 16,
+      "samples": 20
+    },
+    "web/discovery_videos": {
+      "bytes": 66341,
+      "ci_ms": [
+        7.493318093137255,
+        7.653220839285715
+      ],
+      "mad_ms": 0.1482159507098694,
+      "median_ms": 7.52724815,
+      "queries": 39,
+      "samples": 20
+    },
+    "web/web_explore": {
+      "bytes": 211502,
+      "ci_ms": [
+        10.165883574999999,
+        10.364098642857142
+      ],
+      "mad_ms": 0.1801534550216369,
+      "median_ms": 10.228456646634616,
+      "queries": 42,
+      "samples": 20
+    },
+    "web/web_home": {
+      "bytes": 209007,
+      "ci_ms": [
+        14.520179166666669,
+        15.409519256410256
+      ],
+      "mad_ms": 0.7702886788878,
+      "median_ms": 14.746100452614378,
+      "queries": 45,
+      "samples": 20
+    },
+    "web/web_list": {
+      "bytes": 215995,
+      "ci_ms": [
+        22.791479199999998,
+        23.535624300000002
+      ],
+      "mad_ms": 0.38998858269632025,
+      "median_ms": 22.916613100000003,
+      "queries": 44,
+      "samples": 20
+    },
+    "web/web_notifications": {
+      "bytes": 323030,
+      "ci_ms": [
+        16.505790460227274,
+        16.65089347916667
+      ],
+      "mad_ms": 0.14519283497685773,
+      "median_ms": 16.589503866666668,
+      "queries": 44,
+      "samples": 20
+    },
+    "web/web_profile": {
+      "bytes": 241400,
+      "ci_ms": [
+        17.07279563235294,
+        17.46694832051282
+      ],
+      "mad_ms": 0.34652611504793074,
+      "median_ms": 17.242106475,
+      "queries": 82,
+      "samples": 20
+    },
+    "web/web_thread": {
+      "bytes": 457650,
+      "ci_ms": [
+        17.4787422,
+        17.9106508
+      ],
+      "mad_ms": 0.40913384093642235,
+      "median_ms": 17.6617365,
+      "queries": 54,
+      "samples": 20
+    },
+    "web/web_thread_anon": {
+      "bytes": 192728,
+      "ci_ms": [
+        10.001710533333334,
+        10.231732659649122
+      ],
+      "mad_ms": 0.2281019630803809,
+      "median_ms": 10.119134318181818,
+      "queries": 33,
+      "samples": 20
+    },
+    "write/inbox_announce": {
+      "bytes": null,
+      "ci_ms": [
+        3.507181833333333,
+        3.8040206214285717
+      ],
+      "mad_ms": 0.09206788310296833,
+      "median_ms": 3.6250534047619047,
+      "queries": null,
+      "samples": 10
+    },
+    "write/inbox_create_gallery": {
+      "bytes": null,
+      "ci_ms": [
+        4.194906861111111,
+        4.331422416666667
+      ],
+      "mad_ms": 0.06014393816348269,
+      "median_ms": 4.2315739895833335,
+      "queries": null,
+      "samples": 10
+    },
+    "write/inbox_create_note": {
+      "bytes": null,
+      "ci_ms": [
+        2.392066296296296,
+        2.539044027777778
+      ],
+      "mad_ms": 0.11011021165663441,
+      "median_ms": 2.472349997530864,
+      "queries": null,
+      "samples": 10
+    },
+    "write/inbox_create_reply": {
+      "bytes": null,
+      "ci_ms": [
+        2.909962263265306,
+        3.0064227142857143
+      ],
+      "mad_ms": 0.052553986647337285,
+      "median_ms": 2.941930297619048,
+      "queries": null,
+      "samples": 10
+    },
+    "write/inbox_create_rich": {
+      "bytes": null,
+      "ci_ms": [
+        6.448679533333333,
+        6.895986504285713
+      ],
+      "mad_ms": 0.31199547827847224,
+      "median_ms": 6.705434887499999,
+      "queries": null,
+      "samples": 10
+    },
+    "write/inbox_delete_note": {
+      "bytes": null,
+      "ci_ms": [
+        2.376809825,
+        2.596991611111111
+      ],
+      "mad_ms": 0.13892460211422003,
+      "median_ms": 2.460799603125,
+      "queries": null,
+      "samples": 10
+    },
+    "write/inbox_like": {
+      "bytes": null,
+      "ci_ms": [
+        3.451363557823129,
+        3.7333044642857143
+      ],
+      "mad_ms": 0.22143721318037052,
+      "median_ms": 3.558703768253968,
+      "queries": null,
+      "samples": 10
+    },
+    "write/inbox_update_note": {
+      "bytes": null,
+      "ci_ms": [
+        4.055763214285714,
+        4.4747958190476185
+      ],
+      "mad_ms": 0.18549822641389133,
+      "median_ms": 4.188856616071429,
+      "queries": null,
+      "samples": 10
+    },
+    "write/post_boost": {
+      "bytes": null,
+      "ci_ms": [
+        41.0063655,
+        42.9948302
+      ],
+      "mad_ms": 1.1177538031809031,
+      "median_ms": 42.2784321,
+      "queries": null,
+      "samples": 10
+    },
+    "write/post_delete": {
+      "bytes": null,
+      "ci_ms": [
+        42.72264966666666,
+        46.466028375
+      ],
+      "mad_ms": 1.4133769114175554,
+      "median_ms": 43.67236516666667,
+      "queries": null,
+      "samples": 10
+    },
+    "write/post_edit": {
+      "bytes": null,
+      "ci_ms": [
+        76.57115733333333,
+        83.29454466666667
+      ],
+      "mad_ms": 3.8253234032869488,
+      "median_ms": 81.32351666666666,
+      "queries": null,
+      "samples": 10
+    },
+    "write/post_favourite": {
+      "bytes": null,
+      "ci_ms": [
+        3.9576278157894738,
+        4.246716447368421
+      ],
+      "mad_ms": 0.2306256828424173,
+      "median_ms": 3.989079539473684,
+      "queries": null,
+      "samples": 24
+    },
+    "write/post_reply": {
+      "bytes": null,
+      "ci_ms": [
+        83.70169366666667,
+        90.78128
+      ],
+      "mad_ms": 3.6278806227922438,
+      "median_ms": 88.60439166666667,
+      "queries": null,
+      "samples": 10
+    },
+    "write/post_status": {
+      "bytes": null,
+      "ci_ms": [
+        86.61722683333333,
+        89.22944166666666
+      ],
+      "mad_ms": 1.307972924178824,
+      "median_ms": 87.92481566666666,
+      "queries": null,
+      "samples": 10
+    }
+  },
+  "criterion_arguments": [
+    "--noplot",
+    "--bench"
+  ],
+  "finished_at": "2026-11-10T05:18:06.157810921Z",
+  "focused_read_case": null,
+  "git_describe": "v0.7.0-78-ge5b0b65d",
+  "git_dirty": false,
+  "git_sha": "e5b0b65d2aa602a182a88e1f73d4f4822bc9f8a2",
+  "machine": {
+    "cores": 16,
+    "cpu": "11th Gen Intel(R) Core(TM) i7-11700F @ 2.50GHz",
+    "memory_kb": 32714360,
+    "platform": "linux"
+  },
+  "measurement_secs": 2.0,
+  "recorded_at": "2026-11-10T05:18:06.351350+00:00",
+  "run_id": "run-AKrc8P",
+  "run_schema": 1,
+  "run_status": "complete",
+  "seed_version": "10",
+  "started_at": "2026-11-10T05:07:14.784142483Z",
+  "warm_up_secs": 1.0
+}

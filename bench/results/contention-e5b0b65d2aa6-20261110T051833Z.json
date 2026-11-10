@@ -1,0 +1,53 @@
+{
+  "fanout_width": 1850,
+  "git_dirty": false,
+  "git_sha": "e5b0b65d2aa602a182a88e1f73d4f4822bc9f8a2",
+  "kind": "contention",
+  "machine": {
+    "cores": 16,
+    "cpu": "11th Gen Intel(R) Core(TM) i7-11700F @ 2.50GHz",
+    "platform": "linux"
+  },
+  "ratio_budget": 2.96,
+  "recorded_at": "2026-11-10T05:18:33.2485022Z",
+  "scenarios": {
+    "credential burst": {
+      "concurrent_max_ms": 60.019939,
+      "concurrent_p50_ms": 49.552533000000004,
+      "concurrent_p99_ms": 60.019939,
+      "failures": 0,
+      "invariant_ok": null,
+      "ratio": 2.384164653782379,
+      "ratio_budget": 2.96,
+      "requests": 32,
+      "serial_p50_ms": 20.784022999999998,
+      "wall_secs": 0.201074267
+    },
+    "fan-out contention": {
+      "concurrent_max_ms": 190.92897,
+      "concurrent_p50_ms": 128.27131699999998,
+      "concurrent_p99_ms": 184.916877,
+      "failures": 0,
+      "invariant_ok": true,
+      "ratio": 1.314402170799946,
+      "ratio_budget": 2.96,
+      "requests": 128,
+      "serial_p50_ms": 97.589094,
+      "wall_secs": 2.140844646
+    },
+    "mixed read/write": {
+      "concurrent_max_ms": 212.011061,
+      "concurrent_p50_ms": 153.294586,
+      "concurrent_p99_ms": 207.775169,
+      "failures": 0,
+      "invariant_ok": null,
+      "ratio": 1.2930714909142325,
+      "ratio_budget": 2.96,
+      "requests": 64,
+      "serial_p50_ms": 118.550743,
+      "wall_secs": 2.366942937
+    }
+  },
+  "seed_version": "10",
+  "workers": 8
+}
