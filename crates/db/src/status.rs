@@ -1113,7 +1113,7 @@ pub async fn purge_authored(pool: &PgPool, account_id: i64) -> Result<u64, DbErr
 pub async fn delete_by_uri(pool: &PgPool, uri: &str, account_id: i64) -> Result<bool, DbError> {
     let mut tx = pool.begin().await?;
     let target = sqlx::query_scalar!(
-        "SELECT id FROM statuses WHERE uri = $1 AND account_id = $2 -- STUBKEEP: identity probe; a redelivered Delete must find the stub",
+        "SELECT id FROM statuses WHERE uri = $1 AND account_id = $2 FOR UPDATE -- STUBKEEP: identity probe; a redelivered Delete must find the stub",
         uri,
         account_id,
     )
@@ -1140,7 +1140,7 @@ pub async fn delete_by_uri(pool: &PgPool, uri: &str, account_id: i64) -> Result<
 /// fake. Captures cached media for cleanup, like the gated variant.
 pub async fn delete_by_uri_any(pool: &PgPool, uri: &str) -> Result<bool, DbError> {
     let mut tx = pool.begin().await?;
-    let target = sqlx::query_scalar!("SELECT id FROM statuses WHERE uri = $1 -- STUBKEEP: identity probe; a redelivered Delete must find the stub", uri)
+    let target = sqlx::query_scalar!("SELECT id FROM statuses WHERE uri = $1 FOR UPDATE -- STUBKEEP: identity probe; a redelivered Delete must find the stub", uri)
         .fetch_optional(&mut *tx)
         .await?;
     let Some(status_id) = target else {
@@ -1380,7 +1380,7 @@ pub async fn stub_local_conn(
 pub async fn stub_by_uri(pool: &PgPool, uri: &str, account_id: i64) -> Result<bool, DbError> {
     let mut tx = pool.begin().await?;
     let target = sqlx::query_scalar!(
-        "SELECT id FROM statuses WHERE uri = $1 AND account_id = $2 -- STUBKEEP: identity probe; a redelivered Delete must find the stub",
+        "SELECT id FROM statuses WHERE uri = $1 AND account_id = $2 FOR UPDATE -- STUBKEEP: identity probe; a redelivered Delete must find the stub",
         uri,
         account_id,
     )
@@ -1394,7 +1394,7 @@ pub async fn stub_by_uri(pool: &PgPool, uri: &str, account_id: i64) -> Result<bo
 /// of band, exactly as for the hard-delete variant.
 pub async fn stub_by_uri_any(pool: &PgPool, uri: &str) -> Result<bool, DbError> {
     let mut tx = pool.begin().await?;
-    let target = sqlx::query_scalar!("SELECT id FROM statuses WHERE uri = $1 -- STUBKEEP: identity probe; a redelivered Delete must find the stub", uri)
+    let target = sqlx::query_scalar!("SELECT id FROM statuses WHERE uri = $1 FOR UPDATE -- STUBKEEP: identity probe; a redelivered Delete must find the stub", uri)
         .fetch_optional(&mut *tx)
         .await?;
     stub_resolved(tx, target).await
@@ -1421,7 +1421,21 @@ pub async fn stub_resolved_conn(
     conn: &mut sqlx::PgConnection,
     status_id: i64,
 ) -> Result<(), DbError> {
-    if has_live_reply(&mut *conn, status_id).await? {
+    // The caller has locked the parent. Check for children in this fresh
+    // snapshot, including a child that committed while we waited for the lock.
+    let removed = sqlx::query_scalar!(
+        r#"
+        DELETE FROM statuses s -- STUBKEEP: a former stub can become a leaf
+        WHERE s.id=$1 AND NOT EXISTS (SELECT 1 FROM statuses child WHERE child.in_reply_to_id=s.id)
+        RETURNING status_cleanup_keys(s.id) AS "keys!"
+        "#,
+        status_id,
+    )
+    .fetch_optional(&mut *conn)
+    .await?;
+    let keys = if let Some(keys) = removed {
+        keys
+    } else {
         sqlx::query!(
             r#"UPDATE statuses SET content = '', spoiler_text = '', text = '', title = NULL,
                                    sensitive = false, language = NULL,
@@ -1431,15 +1445,9 @@ pub async fn stub_resolved_conn(
         )
         .execute(&mut *conn)
         .await?;
-        let keys = strip_stub_children(&mut *conn, status_id).await?;
-        crate::media_cleanup::enqueue_many(&mut *conn, &keys).await?;
-    } else {
-        let keys = crate::media_cleanup::collect_status_keys(&mut *conn, status_id).await?;
-        sqlx::query!("DELETE FROM statuses WHERE id = $1", status_id)
-            .execute(&mut *conn)
-            .await?;
-        crate::media_cleanup::enqueue_many(&mut *conn, &keys).await?;
-    }
+        strip_stub_children(&mut *conn, status_id).await?
+    };
+    crate::media_cleanup::enqueue_many(&mut *conn, &keys).await?;
     Ok(())
 }
 

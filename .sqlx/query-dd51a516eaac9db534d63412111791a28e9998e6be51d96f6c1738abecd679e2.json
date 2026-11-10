@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        DELETE FROM statuses s -- STUBKEEP: a former stub can become a leaf\n        WHERE s.id=$1 AND NOT EXISTS (SELECT 1 FROM statuses child WHERE child.in_reply_to_id=s.id)\n        RETURNING status_cleanup_keys(s.id) AS \"keys!\"\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "keys!",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "dd51a516eaac9db534d63412111791a28e9998e6be51d96f6c1738abecd679e2"
+}

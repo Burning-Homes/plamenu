@@ -275,6 +275,51 @@ async fn signed_controller_updates_and_deletes_preserve_removable_unavailable_bo
 }
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn signed_delete_sees_the_first_music_import_after_waiting_for_its_uri_lock(pool: PgPool) {
+    let (state, viewer, publisher, _, _) = fixture(pool.clone()).await;
+    let root = music_remote::import(&state, viewer, ROOT).await.unwrap();
+    let sender = plamenu_db::account::find_by_uri(&pool, &publisher.actor.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let uri = "https://songhive.test/library/new";
+    let mut importing = pool.begin().await.unwrap();
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended('music-remote:' || $1,0))")
+        .bind(uri)
+        .execute(&mut *importing)
+        .await
+        .unwrap();
+    sqlx::query("INSERT INTO music_remote_resources(id,uri,proof_uri,proof_kind,controller_id,kind,name,summary,details,fetched_at)
+        SELECT $1,$2,$2,proof_kind,controller_id,kind,name,summary,details,now() FROM music_remote_resources WHERE id=$3")
+        .bind(plamenu_db::id::next()).bind(uri).bind(root.id).execute(&mut *importing).await.unwrap();
+    let incoming = tokio::spawn(async move {
+        music_remote::incoming(&state, &sender, &json!({"type":"Delete","object":uri})).await
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        loop {
+            let blocked: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM pg_locks
+                WHERE NOT granted AND locktype='advisory' AND pg_backend_pid()=ANY(pg_blocking_pids(pid)))",
+            )
+            .fetch_one(&mut *importing)
+            .await
+            .unwrap();
+            if blocked {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("incoming Delete must wait for the outstanding import");
+    importing.commit().await.unwrap();
+    incoming.await.unwrap().unwrap();
+    let retired: bool = sqlx::query_scalar("SELECT tombstoned_at IS NOT NULL AND unavailable_at IS NOT NULL AND name='' FROM music_remote_resources WHERE uri=$1")
+        .bind(uri).fetch_one(&pool).await.unwrap();
+    assert!(retired);
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn fetched_snapshot_cannot_overwrite_controller_delete_or_newer_update(pool: PgPool) {
     let (state, viewer, publisher, stub, mut root) = fixture(pool).await;
     let row = music_remote::import(&state, viewer, ROOT).await.unwrap();

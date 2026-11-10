@@ -699,14 +699,25 @@ async fn status_media_keys_share_one_snapshot_without_losing_cleanup_or_ownershi
         "rollback restores cached-only segments as well as original and preview keys"
     );
     drop(conn);
-    let mut tx = pool.begin().await.unwrap();
-    assert!(
-        status::delete_local_conn(&mut tx, original.id, alice.id)
-            .await
-            .unwrap()
-            .is_some()
-    );
-    tx.commit().await.unwrap();
+    // The inbox leaf delete returns this same pre-cascade key set while
+    // deleting the parent. Protected music keys share the attachment table.
+    attachment(
+        &pool,
+        alice.id,
+        Some(original.id),
+        Some("music-original.flac"),
+        None,
+    )
+    .await;
+    let uri = "https://peer.example/remote-leaf";
+    sqlx::query("UPDATE statuses SET uri=$1 WHERE id=$2")
+        .bind(uri)
+        .bind(original.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(!status::stub_by_uri(&pool, uri, bob.id).await.unwrap());
+    assert!(status::stub_by_uri(&pool, uri, alice.id).await.unwrap());
     let mut queued: Vec<String> = sqlx::query_scalar("SELECT file_name FROM media_cleanup_jobs")
         .fetch_all(&pool)
         .await

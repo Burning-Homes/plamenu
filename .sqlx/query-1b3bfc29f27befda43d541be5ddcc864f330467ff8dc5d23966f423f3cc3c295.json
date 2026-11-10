@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "SELECT id FROM statuses WHERE uri = $1 -- STUBKEEP: identity probe; a redelivered Delete must find the stub",
+  "query": "SELECT id FROM statuses WHERE uri = $1 FOR UPDATE -- STUBKEEP: identity probe; a redelivered Delete must find the stub",
   "describe": {
     "columns": [
       {
@@ -24,5 +24,5 @@
       false
     ]
   },
-  "hash": "64e2ac375a9b4cdb2d43c7c8f4636f2ea006201dc7c0ae3b8a872d678239eff7"
+  "hash": "1b3bfc29f27befda43d541be5ddcc864f330467ff8dc5d23966f423f3cc3c295"
 }

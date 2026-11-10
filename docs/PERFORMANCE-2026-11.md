@@ -361,3 +361,12 @@ three preview-card usages. Since the October calibration, 14 new foreign-key
 checks fire on this exact delete, including one check on each deleted status.
 The [calibration](../bench/README.md#account-erasure-calibration-10-november-2026)
 adds their measured median of 0.193 ms to the previous ceiling.
+
+On the next full attempt, rich Create met its budget at 6.8 ms, and signed
+Delete was the only headroom miss. A 16-request trace of Delete showed 14 SQL
+events per request, including an advisory lock and controller lookup for the
+Music cache and separate leaf, media and status-delete queries. The cache now
+acquires the same import lock and invalidates any matching non-catalogue resource
+in one database call. A leaf deletion now returns its pre-cascade storage keys
+from the delete statement itself. Replies still preserve their parent as a stub,
+and only the verified owner's deletion can enqueue the files.

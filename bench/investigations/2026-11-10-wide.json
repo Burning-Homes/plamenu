@@ -489,5 +489,17 @@
         ]
       }
     }
+  },
+  "third_seed_8_full_attempt": {
+    "revision": "56254d526e13",
+    "cases": 83,
+    "routed_reads": 50,
+    "strict_headroom_misses": {
+      "write/inbox_delete_note": 2.745
+    },
+    "signed_delete_trace": {
+      "requests": 16,
+      "sql_per_request": 14
+    }
   }
 }

@@ -84,29 +84,11 @@ pub async fn collect_status_keys(
     conn: &mut PgConnection,
     status_id: i64,
 ) -> Result<Vec<String>, DbError> {
-    let mut keys = sqlx::query_scalar!(
-        r#"
-        WITH attachments AS MATERIALIZED (
-            SELECT id, file_name, small_file_name
-            FROM media_attachments WHERE status_id = $1
-        )
-        SELECT file_keys.key AS "key!"
-        FROM (
-            SELECT unnest(ARRAY[file_name, small_file_name]) AS key
-            FROM attachments
-            UNION ALL
-            SELECT s.cache_file AS key
-            FROM media_hls_segments s
-            JOIN attachments m ON m.id = s.media_id
-        ) file_keys
-        WHERE file_keys.key IS NOT NULL
-        "#,
-        status_id,
+    Ok(
+        sqlx::query_scalar!(r#"SELECT status_cleanup_keys($1) AS "keys!""#, status_id)
+            .fetch_one(conn)
+            .await?,
     )
-    .fetch_all(&mut *conn)
-    .await?;
-    keys.retain(|key| !key.starts_with("music"));
-    Ok(keys)
 }
 
 /// [`collect_status_keys`] over a whole status set in two statements — for the

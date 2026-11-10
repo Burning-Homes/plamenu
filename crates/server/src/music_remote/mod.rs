@@ -576,14 +576,22 @@ pub async fn incoming(
         docs.first()
             .is_some_and(|root| root.controller == controller)
     });
+    let Some(docs) = docs else {
+        sqlx::query("SELECT music_invalidate_remote_resource($1,$2,$3)")
+            .bind(uri)
+            .bind(sender.id)
+            .bind(action == "Delete")
+            .execute(&state.pool)
+            .await
+            .map_err(DbError::from)?;
+        return Ok(());
+    };
     let mut uris = vec![uri.to_owned()];
-    if let Some(docs) = &docs {
-        uris.extend(
-            docs.iter()
-                .filter(|doc| doc.controller == controller)
-                .map(|doc| doc.uri.clone()),
-        );
-    }
+    uris.extend(
+        docs.iter()
+            .filter(|doc| doc.controller == controller)
+            .map(|doc| doc.uri.clone()),
+    );
     uris.sort();
     uris.dedup();
     let mut tx = state.pool.begin().await.map_err(DbError::from)?;
@@ -605,12 +613,8 @@ pub async fn incoming(
     if known.is_none() {
         return Ok(());
     }
-    if let Some(docs) = docs {
-        for document in docs.iter().filter(|doc| doc.controller == controller) {
-            update_known(&mut tx, document, sender.id).await?;
-        }
-    } else {
-        sqlx::query("UPDATE music_remote_resources SET unavailable_at=clock_timestamp(),tombstoned_at=CASE WHEN $3 THEN clock_timestamp() ELSE tombstoned_at END,changed_at=clock_timestamp(),name='',summary='',details=ROW('',NULL,'','',NULL,NULL,NULL,NULL,'{}'::TEXT[],NULL,NULL,NULL)::music_remote_details,audio_url=NULL,next_page_uri=NULL WHERE uri=$1 AND controller_id=$2 AND catalogue_kind IS NULL").bind(uri).bind(sender.id).bind(action=="Delete").execute(&mut *tx).await.map_err(DbError::from)?;
+    for document in docs.iter().filter(|doc| doc.controller == controller) {
+        update_known(&mut tx, document, sender.id).await?;
     }
     tx.commit().await.map_err(DbError::from)?;
     Ok(())
