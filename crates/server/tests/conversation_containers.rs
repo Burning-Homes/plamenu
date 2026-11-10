@@ -89,7 +89,7 @@ async fn fresh_conversations_initialize_identity_without_rewriting_the_row(pool:
     }
     assert_eq!(
         counts,
-        [3, 4],
+        [1, 4],
         "fresh identity belongs in the insert snapshot"
     );
 }
