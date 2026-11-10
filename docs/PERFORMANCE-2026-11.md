@@ -461,3 +461,18 @@ case with its own citations and optional staff accounts.
 Current Move replay already batches follower and blocker relationships.
 Notifications for a local Move destination still run once per eligible follower
 and remain in the [inventory](NPLUS1_INVENTORY.md).
+
+A fresh seed 9 run exposed variation in the report fixtures. Query traces for
+the staff index and report notifications each gained one custom-emoji lookup.
+Concurrent account and status creation changed which snowflake IDs came first,
+which changed the cited posts. Seed 10 selects by stable account and status
+ordinals. It requires a citation with a rendered custom emoji, a citation with
+media and a reply. The two report benchmarks check for the emoji in the actual
+response.
+
+The same traces showed all-local author batches loading the instance domain
+silence list. Local accounts have no remote domain to test. The two shared
+account renderers now skip that read when the whole batch is local and check
+migration targets alongside their authors. The strict seed 10 run consequently
+required lower SQL ceilings for both staff indexes, followers, the three group
+feeds, report notifications, the local public timeline and the web profile.

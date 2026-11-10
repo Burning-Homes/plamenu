@@ -13,8 +13,8 @@
 [budgets]
 
 # Discovery content and staff pages. Paired measurements in the November audit.
-"api/admin_accounts" = { ms = 7.0, queries = 12, bytes = 26967, calibrated = "2026-11-10" }
-"api/admin_reports" = { ms = 16.2, queries = 35, bytes = 118004, calibrated = "2026-11-10" }
+"api/admin_accounts" = { ms = 7.0, queries = 11, bytes = 26967, calibrated = "2026-11-10" }
+"api/admin_reports" = { ms = 16.2, queries = 34, bytes = 118004, calibrated = "2026-11-10" }
 "web/discovery_posts" = { ms = 12.4, queries = 35, bytes = 66087, calibrated = "2026-11-10" }
 "web/discovery_videos" = { ms = 14.4, queries = 39, bytes = 66341, calibrated = "2026-11-10" }
 
@@ -23,7 +23,7 @@
 "api/lemmy_comments" = { ms = 10.0, queries = 13, bytes = 36454, calibrated = "2026-11-10" }
 "api/lemmy_communities" = { ms = 12.4, queries = 7, bytes = 14187, calibrated = "2026-11-10" }
 "api/lemmy_private_messages" = { ms = 4.1, queries = 7, bytes = 21643, calibrated = "2026-11-10" }
-"api/notification_reports" = { ms = 33.1, queries = 46, bytes = 109037, calibrated = "2026-11-10" }
+"api/notification_reports" = { ms = 33.1, queries = 44, bytes = 109037, calibrated = "2026-11-10" }
 "api/subsonic_playlists" = { ms = 4.1, queries = 13, bytes = 4472, calibrated = "2026-11-10" }
 "web/discovery_people" = { ms = 14.7, queries = 33, bytes = 61209, calibrated = "2026-11-10" }
 "write/inbox_create_gallery" = { ms = 8.9, calibrated = "2026-11-10" }
@@ -51,10 +51,10 @@
 "api/context_deep" = { ms = 33.5, queries = 38, bytes = 106503, calibrated = "2026-08-22" }
 "api/conversations" = { ms = 24.5, queries = 38, bytes = 71326, calibrated = "2026-07-28" }
 "api/favourites_page" = { ms = 12.0, queries = 33, bytes = 78709, calibrated = "2026-08-22" }
-"api/followers_page" = { ms = 39.8, queries = 13, bytes = 40421, calibrated = "2026-07-28" }
-"api/group_hot" = { ms = 37.0, queries = 40, bytes = 120984, calibrated = "2026-08-31" }
-"api/group_new" = { ms = 17.8, queries = 40, bytes = 121069, calibrated = "2026-08-22" }
-"api/group_top" = { ms = 32.6, queries = 38, bytes = 119313, calibrated = "2026-07-28" }
+"api/followers_page" = { ms = 39.8, queries = 12, bytes = 40421, calibrated = "2026-07-28" }
+"api/group_hot" = { ms = 37.0, queries = 39, bytes = 120984, calibrated = "2026-08-31" }
+"api/group_new" = { ms = 17.8, queries = 39, bytes = 121069, calibrated = "2026-08-22" }
+"api/group_top" = { ms = 32.6, queries = 37, bytes = 119313, calibrated = "2026-07-28" }
 
 # The dense persona exercises the candidate pool across about 1,500 follows.
 "api/home_dense" = { ms = 192, queries = 33, bytes = 89895, calibrated = "2026-07-30" }
@@ -67,7 +67,7 @@
 "api/notifications_grouped" = { ms = 58.6, queries = 34, bytes = 277944, calibrated = "2026-07-30" }
 "api/public_federated" = { ms = 40.5, queries = 57, bytes = 59500, calibrated = "2026-07-30" }
 "api/public_federated_anon" = { ms = 35.4, queries = 45, bytes = 55909, calibrated = "2026-07-30" }
-"api/public_local" = { ms = 19.7, queries = 31, bytes = 68770, calibrated = "2026-07-28" }
+"api/public_local" = { ms = 19.7, queries = 30, bytes = 68770, calibrated = "2026-07-28" }
 "api/relationships" = { ms = 3.09, queries = 12, bytes = 6852, calibrated = "2026-07-28" }
 
 # The search term matches accounts, statuses, and tags.
@@ -133,7 +133,7 @@
 "web/web_notifications" = { ms = 36.9, queries = 44, bytes = 322478, calibrated = "2026-10-27" }
 
 # Includes the profile’s identity-proof lookup.
-"web/web_profile" = { ms = 39.8, queries = 84, bytes = 228934, calibrated = "2026-08-22" }
+"web/web_profile" = { ms = 39.8, queries = 82, bytes = 228934, calibrated = "2026-08-22" }
 "web/web_thread" = { ms = 33.2, queries = 54, bytes = 407594, calibrated = "2026-11-10" }
 
 # The thread page without an authenticated session.
