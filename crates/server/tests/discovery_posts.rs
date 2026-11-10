@@ -1040,7 +1040,7 @@ async fn saved_post_journey_scans_in_batches_and_only_invalidates_visited_entrie
     let f = fixture(pool.clone()).await;
     let viewer = common::create_local_account(&pool, "viewer", "Viewer").await;
     let actor = format!("{ORIGIN}/users/author");
-    sqlx::query("UPDATE discovery_sources SET enabled=true,verified_at=now(),valid_until=now()+interval '1 day' WHERE id=$1")
+    sqlx::query("UPDATE discovery_sources SET enabled=true, canonical_uri=origin||'/actor', verified_at=now(), valid_until=now()+interval '1 day' WHERE id=$1")
         .bind(f.source).execute(&pool).await.unwrap();
     sqlx::query("INSERT INTO discovery_entries(id,canonical_uri,source_id,kind,actor_uri,policy_revision,discoverable,indexable,visibility,verified_at,valid_until)
         VALUES(100,$1,$2,'profile',$1,1,'allow','allow','public',now(),now()+interval '1 day')")
