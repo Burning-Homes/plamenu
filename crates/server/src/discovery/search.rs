@@ -31,6 +31,9 @@ pub async fn search(
            OR EXISTS(SELECT 1 FROM discovery_topics t WHERE t.entry_id=e.id AND t.topic=lower(ltrim($2,'#'))))
          ORDER BY (e.canonical_uri=$2) DESC,e.id DESC LIMIT 200")
         .bind(kinds).bind(term).fetch_all(&state.pool).await.map_err(plamenu_db::DbError::from)?;
+    if candidates.is_empty() {
+        return Ok(Vec::new());
+    }
     let filters = crate::filters::compiled_filters(&state.pool, viewer).await?;
     let mut results = Vec::new();
     let mut skipped = 0;

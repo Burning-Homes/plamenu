@@ -270,9 +270,16 @@ pub async fn recovery_page(
     .await?;
     position.journey = Some(journey);
     position.watermark = ids.iter().copied().max().unwrap_or(0);
+    let start = usize::try_from(position.ordinal).unwrap_or(0);
+    let remaining = ids.get(start..).unwrap_or_default();
+    if remaining.is_empty() {
+        return Ok(Page {
+            entries: Vec::new(),
+            next: None,
+        });
+    }
     let filters = crate::filters::compiled_filters(&state.pool, viewer).await?;
     let mut entries = Vec::new();
-    let start = usize::try_from(position.ordinal).unwrap_or(0);
     let policy = ViewerPolicy::load(state, viewer).await?;
     let usage = if options.term.is_empty() {
         super::policy::Use::Recommend
@@ -281,7 +288,7 @@ pub async fn recovery_page(
     } else {
         super::policy::Use::IndexVideo
     };
-    'scan: for chunk in ids.get(start..).unwrap_or_default().chunks(64) {
+    'scan: for chunk in remaining.chunks(64) {
         let mut batch =
             PageCandidates::load(state, viewer, chunk, &[options.kind], &policy, &filters).await?;
         for id in chunk {
