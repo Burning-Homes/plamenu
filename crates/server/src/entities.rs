@@ -1388,12 +1388,18 @@ pub async fn render_admin_reports(
         .collect();
     cited.sort_unstable();
     cited.dedup();
-    let items = status::find_by_ids(pool, &cited).await?;
-    let statuses: HashMap<_, _> = render_statuses(pool, domain, &items, None)
-        .await?
-        .into_iter()
-        .filter_map(|v| Some((v["id"].as_str()?.parse::<i64>().ok()?, v)))
-        .collect();
+    // A full 200-report staff page can cite 10,000 statuses. Bound the
+    // renderer's temporary author, media and quote data for large cases.
+    let mut statuses = HashMap::new();
+    for chunk in cited.chunks(256) {
+        let items = status::find_by_ids(pool, chunk).await?;
+        let rendered = render_statuses(pool, domain, &items, None).await?;
+        statuses.extend(
+            rendered
+                .into_iter()
+                .filter_map(|v| Some((v["id"].as_str()?.parse::<i64>().ok()?, v))),
+        );
+    }
     let mut rule_ids: Vec<_> = reports
         .iter()
         .filter_map(|r| r.rule_ids.as_ref())

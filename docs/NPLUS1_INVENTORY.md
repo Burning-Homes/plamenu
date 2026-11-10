@@ -11,14 +11,9 @@ dataset changes can lower counts without improving code.
 
 | Entry | Severity | Bound | Why it remains |
 | --- | --- | --- | --- |
-| `migration-process-move-per-local-blocker` | high | unbounded local blockers | Each carried relationship has distinct federation and moderation effects. |
-| `migration-process-move-per-local-follower` | high | unbounded local followers | Each relationship produces distinct follow/unfollow work. |
+| `migration-process-move-per-local-follower` | high | unbounded eligible followers of a local destination | The worker files follow notifications individually after committing the batched relationship and delivery changes. |
 | `inbox-flag-report-per-target` | low | 50 targets | Each local target receives a distinct report; instance reports may also enqueue webhooks. |
 | `ingest-thread-ancestor-backfill` | low | 5 ancestors | Each missing ancestor requires guarded network fetch and full ingest. |
-| `discovery-journey-eligibility` | high | up to 2,000 journey IDs to fill 20 slots | Post and video journeys still check each object's current author, channel, stored status and access. Profile and community journeys evaluate these checks in batches of 64. |
-| `discovery-card-policy` | medium | per rendered post/video | Card display can require stricter consent than indexing or search; post cards recheck the author and video cards recheck channel eligibility. |
-| `admin-reports-index` | medium | up to 200 reports | Each full staff report reads up to four privileged account views, cited statuses and rules. The staff notification embed has a separate serializer. |
-| `admin-accounts-index` | medium | up to 200 accounts | The index fetches the admin views together and then enriches each through the single-account serializer. |
 | `music-download-selections` | medium | up to 51 downloads × 500 selected items | Rechecks container and playable access for the owner; do not reuse a stale authorization result. |
 
 See the [November pass](PERFORMANCE-2026-11.md) for workload sizes, measured
@@ -28,11 +23,10 @@ fixes, and additional read and worker paths to investigate.
 
 ### Move replay
 
-`process_move` in `crates/server/src/migration.rs` loops over local followers and
-local accounts blocking the source. Both loops are unbounded and run from the
-inbound `Move` request path. Each item performs relationship checks, mutations,
-notifications, and/or distinct ActivityPub delivery. No benchmark currently
-exercises this path with a SQL query budget.
+The Move worker batches follower and blocker eligibility, relationship
+mutations, notification cleanup and delivery jobs. When the destination is a
+local account, `notify_local_move_followers` still files a distinct notification
+for each eligible sender. A locked local group skips these notifications.
 
 ### Flag targets
 
