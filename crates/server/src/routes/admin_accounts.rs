@@ -37,8 +37,6 @@ pub struct Pagination {
 /// the deprecated boolean-flag flavour.
 #[derive(Debug, Default, Deserialize)]
 pub struct V1Query {
-    #[serde(flatten)]
-    page: Pagination,
     local: Option<String>,
     remote: Option<String>,
     by_domain: Option<String>,
@@ -58,8 +56,6 @@ pub struct V1Query {
 /// the current named-value flavour.
 #[derive(Debug, Default, Deserialize)]
 pub struct V2Query {
-    #[serde(flatten)]
-    page: Pagination,
     origin: Option<String>,
     status: Option<String>,
     permissions: Option<String>,
@@ -75,6 +71,7 @@ pub struct V2Query {
 pub async fn index_v1(
     State(state): State<AppState>,
     admin: AdminUser,
+    Query(page): Query<Pagination>,
     Query(query): Query<V1Query>,
 ) -> Result<(HeaderMap, Json<Value>), ApiError> {
     admin.require_resource(permission::MANAGE_USERS, false, "accounts")?;
@@ -114,15 +111,16 @@ pub async fn index_v1(
         display_name: prefix(query.display_name),
         email: prefix(query.email),
         role_ids,
-        ..cursor(&query.page)
+        ..cursor(&page)
     };
-    respond(&state, "/api/v1/admin/accounts", &query.page, filter).await
+    respond(&state, "/api/v1/admin/accounts", &page, filter).await
 }
 
 /// `GET /api/v2/admin/accounts`.
 pub async fn index_v2(
     State(state): State<AppState>,
     admin: AdminUser,
+    Query(page): Query<Pagination>,
     Query(query): Query<V2Query>,
 ) -> Result<(HeaderMap, Json<Value>), ApiError> {
     admin.require_resource(permission::MANAGE_USERS, false, "accounts")?;
@@ -145,9 +143,9 @@ pub async fn index_v2(
         display_name: prefix(query.display_name),
         email: prefix(query.email),
         role_ids,
-        ..cursor(&query.page)
+        ..cursor(&page)
     };
-    respond(&state, "/api/v2/admin/accounts", &query.page, filter).await
+    respond(&state, "/api/v2/admin/accounts", &page, filter).await
 }
 
 /// `GET /api/v1/admin/accounts/{id}`.
