@@ -1,0 +1,32 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT requested.uri AS \"uri!\", COALESCE(exact.id, legacy.id) AS \"id!\"\n        FROM unnest($1::text[], $2::text[], $3::boolean[]) requested(uri, name, portable)\n        LEFT JOIN accounts exact ON exact.uri=requested.uri AND (exact.domain IS NULL OR requested.portable)\n        LEFT JOIN accounts legacy ON exact.id IS NULL AND legacy.domain IS NULL AND NOT legacy.is_internal\n          AND legacy.uri IS NULL AND lower(legacy.username)=requested.name\n        LEFT JOIN users u ON u.account_id=COALESCE(exact.id, legacy.id)\n        WHERE COALESCE(exact.id, legacy.id) IS NOT NULL\n          AND (u.id IS NULL OR (u.approved AND u.confirmed_at IS NOT NULL))\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "uri!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 1,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "TextArray",
+        "TextArray",
+        "BoolArray"
+      ]
+    },
+    "nullable": [
+      true,
+      null
+    ]
+  },
+  "hash": "7601ec89717c705e1d04e04a84cbe02948b2e06473fb77aa40afc68dc85b7be6"
+}

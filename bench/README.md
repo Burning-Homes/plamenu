@@ -302,6 +302,22 @@ fresh capture after owner locking is retained, with regression checks for manage
 file cleanup, private metadata deletion, foreign metadata preservation and
 idempotence. Final timing acceptance still requires the strict benchmark gate.
 
+## Account erasure calibration (10 November 2026)
+
+With the same five statuses, eight tag usages and three preview-card usages,
+14 new foreign-key triggers fired compared with the October schema. The
+account cascade now checks discovery, hosted media, notification contexts,
+uploads and bookmarks. The status cascade also checks remote video presentation
+for each of the five statuses. A media inventory trigger added during the same
+period did not fire on this footprint.
+
+Ten warmed rollback-only deletes on the seeded PostgreSQL 18.4 database
+measured 0.193 ms median for those additional triggers combined. Adding that
+fixed work to 5.79 ms gives a 5.98 ms ceiling, rounded to the nearest 0.01 ms.
+The strict headroom requirement remains 25%. The
+[per-trial timings](investigations/2026-11-10-wide.json) identify the measured
+trigger set and the comparison schema.
+
 ## Keep results
 
 A passing full hot-path run is recorded under `bench/results/` unless recording

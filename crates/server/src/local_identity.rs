@@ -2,7 +2,7 @@
 
 use plamenu_db::account::{self, Account};
 use plamenu_db::{DbError, PgPool};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 async fn if_public<'e, E: plamenu_db::PgExecutor<'e>>(
     pool: E,
@@ -64,84 +64,63 @@ pub async fn find_actor_conn(
     Box::pin(if_public(&mut *conn, actor)).await
 }
 
-/// Set-based form of [`find_actor`], keyed by the exact input URI. This keeps
-/// remote-controlled addressing arrays to a bounded four database queries
-/// (the fourth applies the publication boundary as one set) while supporting
-/// both immutable numeric actors and legacy actor IDs.
+/// Resolve exact local and gateway identities first. Only a local legacy row
+/// without a persisted URI can match by handle. Check activation after choosing
+/// the identity so an unpublished canonical actor still shadows a reused name.
+pub async fn find_actor_ids(
+    pool: &PgPool,
+    domain: &str,
+    uris: &[&str],
+) -> Result<HashMap<String, i64>, DbError> {
+    if uris.is_empty() {
+        return Ok(HashMap::new());
+    }
+    let names: Vec<_> = uris
+        .iter()
+        .map(|uri| plamenu_ap::urls::parse_local_user_url(domain, uri).map(str::to_lowercase))
+        .collect();
+    let portable: Vec<_> = uris
+        .iter()
+        .map(|uri| Account::portable_uri_on(uri, domain))
+        .collect();
+    let uris: Vec<_> = uris.iter().map(|uri| (*uri).to_owned()).collect();
+    let rows = sqlx::query!(
+        r#"
+        SELECT requested.uri AS "uri!", COALESCE(exact.id, legacy.id) AS "id!"
+        FROM unnest($1::text[], $2::text[], $3::boolean[]) requested(uri, name, portable)
+        LEFT JOIN accounts exact ON exact.uri=requested.uri AND (exact.domain IS NULL OR requested.portable)
+        LEFT JOIN accounts legacy ON exact.id IS NULL AND legacy.domain IS NULL AND NOT legacy.is_internal
+          AND legacy.uri IS NULL AND lower(legacy.username)=requested.name
+        LEFT JOIN users u ON u.account_id=COALESCE(exact.id, legacy.id)
+        WHERE COALESCE(exact.id, legacy.id) IS NOT NULL
+          AND (u.id IS NULL OR (u.approved AND u.confirmed_at IS NOT NULL))
+        "#,
+        &uris,
+        &names as &[Option<String>],
+        &portable,
+    )
+    .fetch_all(pool)
+    .await?;
+    Ok(rows.into_iter().map(|row| (row.uri, row.id)).collect())
+}
+
+/// Hydrate profiles only for callers that need more than the local account ID.
 pub async fn find_actors(
     pool: &PgPool,
     domain: &str,
     uris: &[&str],
 ) -> Result<HashMap<String, Account>, DbError> {
-    let mut resolved = HashMap::new();
-
-    for actor in account::find_by_uris(pool, uris).await? {
-        if actor.has_local_account_on(domain)
-            && let Some(uri) = actor.uri.clone()
-            && uris.contains(&uri.as_str())
-        {
-            resolved.insert(uri, actor);
-        }
-    }
-
-    let numeric: Vec<(String, i64)> = uris
-        .iter()
-        .filter(|uri| !resolved.contains_key(**uri))
-        .filter_map(|uri| {
-            plamenu_ap::urls::parse_local_numeric_actor_url(domain, uri)
-                .map(|id| ((*uri).to_owned(), id))
-        })
-        .collect();
-    if !numeric.is_empty() {
-        let ids: Vec<i64> = numeric.iter().map(|(_, id)| *id).collect();
-        let by_id: HashMap<i64, Account> = account::find_by_ids(pool, &ids)
-            .await?
-            .into_iter()
-            .filter(Account::is_local)
-            .map(|actor| (actor.id, actor))
-            .collect();
-        for (uri, id) in numeric {
-            if let Some(actor) = by_id.get(&id)
-                && actor.uri.as_deref() == Some(uri.as_str())
-            {
-                resolved.insert(uri, actor.clone());
-            }
-        }
-    }
-
-    let legacy: Vec<(&str, &str)> = uris
-        .iter()
-        .filter(|uri| !resolved.contains_key(**uri))
-        .filter_map(|uri| {
-            plamenu_ap::urls::parse_local_user_url(domain, uri).map(|name| (*uri, name))
-        })
-        .collect();
-    if !legacy.is_empty() {
-        let names: Vec<&str> = legacy.iter().map(|(_, name)| *name).collect();
-        let by_name: HashMap<String, Account> = account::find_local_by_usernames(pool, &names)
-            .await?
-            .into_iter()
-            .filter(|actor| actor.uri.is_none())
-            .map(|actor| (actor.username.to_lowercase(), actor))
-            .collect();
-        for (uri, name) in legacy {
-            if let Some(actor) = by_name.get(&name.to_lowercase()) {
-                resolved.insert(uri.to_owned(), actor.clone());
-            }
-        }
-    }
-
-    let ids: Vec<i64> = resolved.values().map(|actor| actor.id).collect();
-    // Keep this fourth SQL future behind a pointer: `find_actors` sits inside
-    // recursive federation ingestion paths whose debug futures are already
-    // close to the test runner's deliberately small stack.
-    let public: HashSet<i64> = Box::pin(account::publicly_available_ids(pool, &ids))
+    let identities = find_actor_ids(pool, domain, uris).await?;
+    let ids: Vec<_> = identities.values().copied().collect();
+    let accounts: HashMap<_, _> = account::find_publicly_available_by_ids(pool, &ids)
         .await?
         .into_iter()
+        .map(|actor| (actor.id, actor))
         .collect();
-    resolved.retain(|_, actor| public.contains(&actor.id));
-
-    Ok(resolved)
+    Ok(identities
+        .into_iter()
+        .filter_map(|(uri, id)| accounts.get(&id).cloned().map(|actor| (uri, actor)))
+        .collect())
 }
 
 #[must_use]

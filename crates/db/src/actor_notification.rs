@@ -132,12 +132,9 @@ pub struct StoredContext {
 /// A managed actor may legitimately have no eligible local inbox recipients.
 /// `Some([])` must not fall back to storing an unreachable group notification.
 pub async fn actor_recipients(pool: &PgPool, actor: i64) -> Result<Option<Vec<i64>>, DbError> {
-    if managed_actor::kind(pool, actor).await?.is_none() {
-        return Ok(None);
-    }
-    Ok(Some(
-        managed_actor::notification_recipients(pool, actor).await?,
-    ))
+    Ok(managed_actor::notification_recipient_map(pool, &[actor])
+        .await?
+        .remove(&actor))
 }
 
 /// Only an actual hosted Video publication establishes channel context.

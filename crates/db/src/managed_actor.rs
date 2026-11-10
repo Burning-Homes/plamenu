@@ -27,16 +27,12 @@ pub async fn roles(pool: &PgPool, actor: i64) -> Result<Vec<Role>, DbError> {
 /// Routine channel activity reaches the owner and accepted editors. A
 /// publisher's ordinary personal notifications remain independent of this role.
 pub async fn notification_recipients(pool: &PgPool, actor: i64) -> Result<Vec<i64>, DbError> {
-    Ok(sqlx::query_scalar(
-        "SELECT DISTINCT r.account_id FROM managed_actor_roles($1) r
-         JOIN users u ON u.account_id=r.account_id
-         WHERE r.role IN ('owner','editor','moderator')
-           AND u.approved AND u.confirmed_at IS NOT NULL AND NOT u.disabled
-         ORDER BY r.account_id",
+    Ok(
+        sqlx::query_scalar("SELECT managed_notification_recipients($1)")
+            .bind(actor)
+            .fetch_one(pool)
+            .await?,
     )
-    .bind(actor)
-    .fetch_all(pool)
-    .await?)
 }
 
 /// Resolve a whole mention audience without adding a query per recipient.
@@ -47,28 +43,15 @@ pub async fn notification_recipient_map(
     if actors.is_empty() {
         return Ok(std::collections::HashMap::new());
     }
-    let rows: Vec<(i64, Option<i64>)> = sqlx::query_as(
-        "SELECT a.id,recipients.account_id FROM accounts a
-         LEFT JOIN LATERAL (
-            SELECT DISTINCT r.account_id FROM managed_actor_roles(a.id) r
-            JOIN users u ON u.account_id=r.account_id
-            WHERE r.role IN ('owner','editor','moderator') AND u.approved
-              AND u.confirmed_at IS NOT NULL AND NOT u.disabled
-         ) recipients ON true
-         WHERE a.id=ANY($1) AND (EXISTS(SELECT 1 FROM video_channels c WHERE c.account_id=a.id)
-             OR EXISTS(SELECT 1 FROM groups g WHERE g.account_id=a.id))",
+    let rows: Vec<(i64, Vec<i64>)> = sqlx::query_as(
+        "SELECT actor_id, managed_notification_recipients(actor_id)
+         FROM (SELECT account_id AS actor_id FROM video_channels WHERE account_id=ANY($1)
+               UNION SELECT account_id FROM groups WHERE account_id=ANY($1)) managed",
     )
     .bind(actors)
     .fetch_all(pool)
     .await?;
-    let mut result: std::collections::HashMap<i64, Vec<i64>> = std::collections::HashMap::new();
-    for (actor, recipient) in rows {
-        let ids = result.entry(actor).or_default();
-        if let Some(recipient) = recipient {
-            ids.push(recipient);
-        }
-    }
-    Ok(result)
+    Ok(rows.into_iter().collect())
 }
 
 /// Public reverse links expose ownership/moderation, never following lists or

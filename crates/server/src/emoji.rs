@@ -26,15 +26,15 @@ pub async fn ingest_remote_emoji_tags(
 ) -> Result<(), DbError> {
     // A `reject_media` domain block skips emoji registration entirely, like
     // Mastodon's `process_emoji` — their images would otherwise be hotlinked.
-    if !entries.is_empty()
-        && plamenu_db::instance_policy::domain_rejects_media(pool, domain).await?
-    {
+    let emoji: Vec<_> = entries
+        .iter()
+        .take(20)
+        .filter(|entry| entry.get("type").and_then(Value::as_str) == Some("Emoji"))
+        .collect();
+    if emoji.is_empty() || plamenu_db::instance_policy::domain_rejects_media(pool, domain).await? {
         return Ok(());
     }
-    for entry in entries.iter().take(20) {
-        if entry.get("type").and_then(Value::as_str) != Some("Emoji") {
-            continue;
-        }
+    for entry in emoji {
         let Some(shortcode) = entry
             .get("name")
             .and_then(Value::as_str)

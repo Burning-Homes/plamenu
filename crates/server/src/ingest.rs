@@ -1865,15 +1865,9 @@ pub(crate) async fn signed_fetch_recipient(
 ) -> Result<Option<i64>, ApiError> {
     let audience = audience_recipients(object, &state.config.domain);
     let audience_refs: Vec<&str> = audience.iter().map(|(uri, _)| uri.as_str()).collect();
-    let local = if audience_refs.is_empty() {
-        HashMap::new()
-    } else {
-        crate::local_identity::find_actors(&state.pool, &state.config.domain, &audience_refs)
-            .await?
-            .into_iter()
-            .map(|(uri, account)| (uri, account.id))
-            .collect::<HashMap<_, _>>()
-    };
+    let local =
+        crate::local_identity::find_actor_ids(&state.pool, &state.config.domain, &audience_refs)
+            .await?;
     if let Some(account_id) = audience.iter().find_map(|(uri, _)| local.get(uri).copied()) {
         return Ok(Some(account_id));
     }
@@ -3692,12 +3686,8 @@ async fn resolve_note_mentions(
         .collect();
     uris.sort_unstable();
     uris.dedup();
-    let local_ids: HashMap<_, _> =
-        crate::local_identity::find_actors(&state.pool, &state.config.domain, &uris)
-            .await?
-            .into_iter()
-            .map(|(uri, account)| (uri, account.id))
-            .collect();
+    let local_ids =
+        crate::local_identity::find_actor_ids(&state.pool, &state.config.domain, &uris).await?;
     let remote_mention_ids = resolve_remote_mentions(state, remote_mention_hrefs).await?;
 
     // Build the mention set — first-seen order, deduplicated, a non-silent

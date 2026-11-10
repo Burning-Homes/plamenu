@@ -386,5 +386,108 @@
       "write/inbox_create_rich": 8.5567,
       "write/inbox_like": 4.0445
     }
+  },
+  "second_seed_8_full_attempt": {
+    "revision": "79718f606fa1a18802df7d96d21323bfcfeb6959",
+    "cases": 83,
+    "routed_reads": 50,
+    "strict_headroom_misses": {
+      "write/inbox_create_rich": 8.4572,
+      "db_jobs/purge_account": 4.3688
+    }
+  },
+  "account_erasure_calibration": {
+    "comparison_schema": "68f83c1889649e02c319d2abb7b5b0af0099c024",
+    "candidate_schema": "79718f606fa1a18802df7d96d21323bfcfeb6959",
+    "method": "One warmup and ten EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) deletes, each rolled back to the same savepoint. Sum times for delete triggers added since the comparison schema on the four fixture relations.",
+    "rows": {
+      "statuses": 5,
+      "tag_usages": 8,
+      "preview_card_usages": 3
+    },
+    "new_trigger_calls_per_trial": {
+      "accounts:bookmark_folders_account_id_fkey": 1,
+      "accounts:discovery_dismissals_account_id_fkey": 1,
+      "accounts:discovery_entries_account_id_fkey": 1,
+      "accounts:discovery_journeys_account_id_fkey": 1,
+      "accounts:discovery_lenses_account_id_fkey": 1,
+      "accounts:discovery_page_receipts_account_id_fkey": 1,
+      "accounts:discovery_search_runs_account_id_fkey": 1,
+      "accounts:discovery_seen_account_id_fkey": 1,
+      "accounts:live_clips_creator_id_fkey": 1,
+      "accounts:notification_actor_contexts_actor_account_id_fkey": 1,
+      "accounts:notification_actor_contexts_source_account_id_fkey": 1,
+      "accounts:storage_inventory_delete": 0,
+      "accounts:upload_library_marks_account_id_fkey": 1,
+      "accounts:webxdc_packages_uploader_id_fkey": 1,
+      "statuses:remote_video_presentation_status_id_fkey": 5
+    },
+    "additional_trigger_ms": [
+      0.29,
+      0.284,
+      0.252,
+      0.293,
+      0.279,
+      0.128,
+      0.12,
+      0.13,
+      0.134,
+      0.133
+    ],
+    "median_ms": 0.193,
+    "budget_ms": [
+      5.79,
+      5.98
+    ]
+  },
+  "managed_notification_lookup": {
+    "method": "Six alternating pgbench prepared-statement trials per variant on seed 8, 160 requests per connection, first 20 discarded. Same resolved recipient rows checked in both implementations.",
+    "traced_rich_create": {
+      "requests": 16,
+      "sql_per_request": 28,
+      "role_lookup_median_ms": 1.201
+    },
+    "personal": {
+      "returned_rows": 0,
+      "trial_median_ms": {
+        "old": [
+          1.1325,
+          1.0855,
+          1.0715,
+          1.075,
+          1.103,
+          1.114
+        ],
+        "new": [
+          0.048,
+          0.047,
+          0.046,
+          0.047,
+          0.048,
+          0.043
+        ]
+      }
+    },
+    "managed": {
+      "returned_rows": 1,
+      "trial_median_ms": {
+        "old": [
+          1.1345,
+          1.119,
+          1.1455,
+          1.119,
+          1.1055,
+          1.1245
+        ],
+        "new": [
+          0.118,
+          0.128,
+          0.122,
+          0.115,
+          0.113,
+          0.114
+        ]
+      }
+    }
   }
 }

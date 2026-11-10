@@ -203,6 +203,66 @@ async fn local_parent_resolution_preserves_canonical_uri_precedence_and_activati
     }
 }
 
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn batch_inbox_identities_match_individual_published_actors(pool: PgPool) {
+    use plamenu::local_identity::{find_actor, find_actor_ids, find_actors};
+    let exact = common::create_local_account(&pool, "renamed", "Canonical").await;
+    let canonical = format!("https://{TEST_DOMAIN}/users/original");
+    sqlx::query("UPDATE accounts SET uri=$1 WHERE id=$2")
+        .bind(&canonical)
+        .bind(exact.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    common::create_local_account(&pool, "original", "Shadow").await;
+    common::create_local_account(&pool, "legacy", "Legacy").await;
+    let numeric = create_immutable_local_account(&pool, "numeric", "Numeric").await;
+    let gateway = common::create_local_account(&pool, "portable", "Portable").await;
+    let portable =
+        format!("https://{TEST_DOMAIN}/.well-known/apgateway/did:key:example/actors/one");
+    sqlx::query("UPDATE accounts SET domain='remote.example',uri=$1 WHERE id=$2")
+        .bind(&portable)
+        .bind(gateway.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let legacy = format!("https://{TEST_DOMAIN}/users/LEGACY");
+    let alias = format!("https://{TEST_DOMAIN}/users/numeric");
+    let uris = [
+        canonical.as_str(),
+        &legacy,
+        numeric.uri.as_deref().unwrap(),
+        &alias,
+        &portable,
+        &legacy,
+    ];
+    for pending in [false, true] {
+        if pending {
+            plamenu_db::user::create(&pool, exact.id, None, "unused-test-hash")
+                .await
+                .unwrap();
+            sqlx::query("UPDATE users SET approved=false WHERE account_id=$1")
+                .bind(exact.id)
+                .execute(&pool)
+                .await
+                .unwrap();
+        }
+        let batch = find_actor_ids(&pool, TEST_DOMAIN, &uris).await.unwrap();
+        let hydrated = find_actors(&pool, TEST_DOMAIN, &uris).await.unwrap();
+        for uri in uris {
+            let individual = find_actor(&pool, TEST_DOMAIN, uri)
+                .await
+                .unwrap()
+                .map(|actor| actor.id);
+            assert_eq!(batch.get(uri).copied(), individual, "{uri}");
+            assert_eq!(hydrated.get(uri).map(|actor| actor.id), individual, "{uri}");
+        }
+        assert_eq!(batch.get(&canonical), (!pending).then_some(&exact.id));
+        assert_eq!(batch.get(&portable), Some(&gateway.id));
+        assert!(!batch.contains_key(&alias));
+    }
+}
+
 async fn get(
     pool: &PgPool,
     path: &str,

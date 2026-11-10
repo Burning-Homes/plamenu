@@ -345,3 +345,19 @@ their names. A three-tag attachment probe cut PostgreSQL WAL records from 30
 to 19, WAL bytes from 2,057 to 1,276 and shared buffer hits from 97 to 65.
 The isolated statement took 0.26 ms before and 0.29 ms after. The resource
 reduction came from avoiding row versions and index maintenance on known tags.
+
+A trace of 16 signed rich Creates identified 28 SQL events per request. The
+managed-actor routing lookup alone took a median 1.20 ms for two ordinary
+mentions. Restricting role expansion to identified channels and groups in the
+same statement snapshot took the two-person lookup from 1.09 to 0.047 ms in
+six alternating prepared-statement trials. A seeded group lookup fell from
+1.12 to 0.117 ms. A managed actor with no eligible controllers still resolves
+to an empty recipient set. Inbound mentions now resolve published local,
+legacy and gateway account IDs together and avoid loading profile fields.
+Hashtag-only and mention-only payloads also avoid the emoji media-policy lookup.
+
+The account purge fixture retained its five statuses, eight tag usages and
+three preview-card usages. Since the October calibration, 14 new foreign-key
+checks fire on this exact delete, including one check on each deleted status.
+The [calibration](../bench/README.md#account-erasure-calibration-10-november-2026)
+adds their measured median of 0.193 ms to the previous ceiling.
