@@ -1568,6 +1568,7 @@ fn api_cases(fx: &Fixture) -> Vec<ReadCase> {
             Auth::Bearer(fx.moderator_token.clone()),
             40_000,
         )
+        .containing(r#""shortcode":"lemoji"#)
         .exactly("Bench moderation case", 20)
         .exactly(r#""target_account":"#, 20),
         ReadCase::new(
@@ -1576,6 +1577,7 @@ fn api_cases(fx: &Fixture) -> Vec<ReadCase> {
             Auth::Bearer(fx.moderator_token.clone()),
             30_000,
         )
+        .containing(r#""shortcode":"lemoji"#)
         .exactly("Bench moderation case", 20)
         .exactly(r#""action_url":"#, 20),
         ReadCase::new(

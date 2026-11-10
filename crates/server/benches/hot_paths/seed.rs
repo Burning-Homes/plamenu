@@ -78,7 +78,7 @@ use time::{Duration, OffsetDateTime};
 
 /// Bump to invalidate existing `plamenu_bench` databases after changing the
 /// dataset shape below.
-pub const SEED_VERSION: &str = "9";
+pub const SEED_VERSION: &str = "10";
 
 const BENCH_DB: &str = "plamenu_bench";
 const RNG_SEED: u64 = 0x0050_6c61_6d65_6e75; // "Plamenu"
@@ -1100,7 +1100,6 @@ async fn seed(pool: &PgPool) {
     seed_markers(pool, &personas, &own_statuses).await;
     done();
     seed_fetch_failures(pool).await;
-    drop_status_ordinals(pool).await;
     let group_account = group.account;
     let list_id = graph.list_id;
 
@@ -1140,6 +1139,7 @@ async fn seed(pool: &PgPool) {
 
     set_marker(pool, "moderator", &personas.moderator.to_string()).await;
     seed_reports_and_playlists(pool, &personas, &locals).await;
+    drop_status_ordinals(pool).await;
     seed_discovery_directory(pool).await;
     seed_community_directory(pool, &locals, group_account).await;
 
@@ -1172,11 +1172,26 @@ async fn seed_reports_and_playlists(pool: &PgPool, personas: &Personas, locals: 
             .await
             .unwrap()
     );
-    let targets: Vec<(i64,i64)>=sqlx::query_as(
-        "SELECT DISTINCT ON (account_id) account_id,id FROM statuses
-         WHERE account_id=ANY($1) AND visibility='public' AND reblog_of_id IS NULL AND deleted_at IS NULL
-         ORDER BY account_id,id LIMIT 20"
-    ).bind(locals).fetch_all(pool).await.unwrap();
+    // Workers mint snowflakes concurrently. Select by the stable account and
+    // status ordinals so a reseed retains the same 20 authors and citations.
+    // Exercise the emoji, media and reply render paths on every generation.
+    let targets: Vec<(i64, i64)> = sqlx::query_as(
+        "SELECT a.id, cited.id
+         FROM unnest($1::bigint[]) WITH ORDINALITY AS a(id, ord)
+         CROSS JOIN LATERAL (
+             SELECT s.id FROM statuses s JOIN bench_status_ord o ON o.status_id=s.id
+             WHERE s.account_id=a.id AND s.visibility='public'
+               AND s.reblog_of_id IS NULL AND s.deleted_at IS NULL
+               AND (a.ord<>1 OR s.content LIKE '%:lemoji%')
+               AND (a.ord<>2 OR EXISTS (SELECT 1 FROM media_attachments m WHERE m.status_id=s.id))
+               AND (a.ord<>3 OR s.in_reply_to_id IS NOT NULL)
+             ORDER BY o.ord LIMIT 1
+         ) cited ORDER BY a.ord",
+    )
+    .bind(&locals[..20])
+    .fetch_all(pool)
+    .await
+    .unwrap();
     assert_eq!(targets.len(), 20);
     for (target, status) in targets {
         let report = plamenu_db::report::create(

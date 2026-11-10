@@ -119,9 +119,9 @@ PLAMENU_BENCH_RESEED=1 ./dev bench
 
 | Group | Main cases |
 | --- | --- |
-| `api` | Timelines, threads, notifications and request previews, filters, Lemmy posts, comments, community and private-message lists, staff reports, Subsonic playlists, profiles, relationships, search, and trends |
+| `api` | Timelines, threads, notifications and request previews, filters, Lemmy posts, comments, community and private-message lists, staff accounts and reports, Subsonic playlists, profiles, relationships, search, and trends |
 | `write` | Posting, replies, edits, deletions, interactions, and signed inbox ingestion |
-| `web` | Home, profile, thread, notifications, lists, explore, and the discovery server and people directories |
+| `web` | Home, profile, thread, notifications, lists, explore, and the discovery server, people, post and video pages |
 | `ap` | Actor, followers, outbox, Note, and replies documents |
 | `stream` | Routing a status to one or fifty subscribers |
 | `db`, `db_jobs` | Account posts, account purge, trends refresh, delivery, link crawling, and post cleanup |
