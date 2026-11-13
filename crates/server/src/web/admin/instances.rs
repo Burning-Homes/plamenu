@@ -311,6 +311,7 @@ fn delivery_section(
                             th scope="col" { (clock.locale().text("ui-webxdc-host")) }
                             th.is-tight scope="col" { (clock.locale().text("staff-since")) }
                             th.is-tight scope="col" { (clock.locale().text("staff-failures")) }
+                            th scope="col" { (clock.locale().text("staff-next-network-slot")) }
                             th scope="col" { (clock.locale().text("staff-last-error")) }
                         }
                     }
@@ -324,11 +325,12 @@ fn delivery_section(
                                     }
                                 }
                                 td.is-tight {
-                                    @if let Some(since) = host.unreachable_since {
+                                    @if let Some(since) = host.unreachable_since.or(host.last_failure_at) {
                                         (clock.element_date(since))
                                     }
                                 }
                                 td.is-tight.admin-dimension__value { (host.consecutive_failures) }
+                                td { @if let Some(slot) = host.next_probe_at.filter(|_| host.abandoned_at.is_none()) { (clock.element_absolute(slot)) } @else { "—" } }
                                 td {
                                     span.admin-table__sub {
                                         (host.last_error.as_deref().unwrap_or("—"))
@@ -385,6 +387,12 @@ fn delivery_health(row: Option<&reachability::HostReachability>, clock: &ViewerC
             span.admin-badge.is-pending { (clock.locale().text("staff-unreachable")) }
             @if let Some(since) = r.unreachable_since {
                 span.admin-table__sub { (clock.locale().text("staff-since")) " " (clock.element_date(since)) "." }
+            }
+        },
+        Some(r) if r.next_probe_at.is_some() => html! {
+            span.admin-badge.is-pending { (clock.locale().text("staff-paced-delivery")) }
+            @if let Some(slot) = r.next_probe_at {
+                span.admin-table__sub { (clock.locale().text("staff-next-network-slot")) " " (clock.element_absolute(slot)) }
             }
         },
         Some(r) if r.consecutive_failures > 0 => html! {

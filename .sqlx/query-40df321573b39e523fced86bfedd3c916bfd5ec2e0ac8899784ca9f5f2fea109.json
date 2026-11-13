@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE media_attachments SET live_poster_announced_at=now()\n             WHERE id=$1 AND (live_poster_announced_at IS NULL OR live_poster_announced_at <= now()-interval '1 hour')",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "40df321573b39e523fced86bfedd3c916bfd5ec2e0ac8899784ca9f5f2fea109"
+}

@@ -401,6 +401,7 @@ fn deliver(
             let Ok(private) = key.private.expose_str() else {
                 return;
             };
+            let _overlay = crate::hidden_gate::delivery_permit(&inbox).await;
             let _ = state
                 .federation
                 .deliver(Delivery {

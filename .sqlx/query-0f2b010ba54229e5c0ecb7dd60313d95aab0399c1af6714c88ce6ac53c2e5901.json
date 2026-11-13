@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE delivery_jobs j SET destination_host=v.host\n            FROM unnest($1::bigint[],$2::text[]) v(id,host) WHERE j.id=v.id",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "0f2b010ba54229e5c0ecb7dd60313d95aab0399c1af6714c88ce6ac53c2e5901"
+}

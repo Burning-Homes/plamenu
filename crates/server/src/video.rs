@@ -546,8 +546,16 @@ pub fn enrich_object(
     }
     note["url"] = json!(urls);
     if let Some(poster) = poster {
+        let poster_url = if live && poster.ends_with(".liveposter.jpg") {
+            format!(
+                "https://{domain}/media/live/{}/posters/{}.jpg",
+                media.id, publication.uuid
+            )
+        } else {
+            format!("https://{domain}/media/{poster}")
+        };
         let mut icon = json!({"type":"Image", "mediaType":crate::media_processing::content_type_for(poster),
-            "url":format!("https://{domain}/media/{poster}"),
+            "url":poster_url,
             "width":publication.poster_width.or(media.small_width).unwrap_or(0),
             "height":publication.poster_height.or(media.small_height).unwrap_or(0)});
         if let Some(alt) = publication.poster_alt.as_deref() {

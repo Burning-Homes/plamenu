@@ -1,0 +1,28 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH inserted AS (\n            INSERT INTO delivery_jobs\n                (id, account_id, inbox_url, activity, synchronize_followers, run_at, destination_host)\n            SELECT j.id, j.signer, j.inbox_url, j.activity, false, now(), j.host\n            FROM unnest($1::bigint[], $2::bigint[], $3::text[], $4::jsonb[], $6::text[])\n                AS j(id, signer, inbox_url, activity, host)\n            RETURNING id\n        ),\n        notified AS (\n            SELECT pg_notify($5, min(id)::text) FROM inserted\n        )\n        SELECT count(*) AS \"count!\" FROM inserted, notified\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "count!",
+        "type_info": "Int8",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8Array",
+        "Int8Array",
+        "TextArray",
+        "JsonbArray",
+        "Text",
+        "TextArray"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "40a5e2bea1698faad18596a9eb909664c712b6121f000767cf7c4170ed034d1d"
+}

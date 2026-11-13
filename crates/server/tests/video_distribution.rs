@@ -400,13 +400,6 @@ async fn download_embed_flags_preserve_playback_and_use_current_private_authorit
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn video_oembed_follows_watch_link_and_current_embed_policy(pool: PgPool) {
-    let f = fixture(pool, false).await;
-    let posted = publish(&f).await;
-    let path = format!("/@alice/{}", posted.id);
-    let endpoint = format!(
-        "/api/oembed?url=https://{}{path}&maxwidth=480&maxheight=180",
-        f.state.config.domain
-    );
     async fn text(response: axum::response::Response) -> String {
         String::from_utf8(
             response
@@ -419,6 +412,13 @@ async fn video_oembed_follows_watch_link_and_current_embed_policy(pool: PgPool) 
         )
         .unwrap()
     }
+    let f = fixture(pool, false).await;
+    let posted = publish(&f).await;
+    let path = format!("/@alice/{}", posted.id);
+    let endpoint = format!(
+        "/api/oembed?url=https://{}{path}&maxwidth=480&maxheight=180",
+        f.state.config.domain
+    );
     assert!(
         text(get(&f, path.clone()).await)
             .await
@@ -432,7 +432,10 @@ async fn video_oembed_follows_watch_link_and_current_embed_policy(pool: PgPool) 
         (card["width"].as_i64(), card["height"].as_i64()),
         (Some(240), Some(180))
     );
-    assert!(card["thumbnail_url"].as_str().unwrap().ends_with(".jpg"));
+    assert_eq!(
+        std::path::Path::new(card["thumbnail_url"].as_str().unwrap()).extension(),
+        Some(std::ffi::OsStr::new("jpg"))
+    );
     let frame = format!(
         "/web/statuses/{}/embed?player=1&p2p=0&autoplay=1",
         posted.id

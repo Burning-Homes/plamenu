@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "DELETE FROM delivery_jobs WHERE poster_status_id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "e0d799957914ce4f3e30465e2cd6ac4a35f6e9767a14a499a8b2692b963a144b"
+}

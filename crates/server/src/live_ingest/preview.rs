@@ -156,19 +156,13 @@ async fn publish(
     )
     .execute(&mut *tx)
     .await?;
+    let first_poster = current.small_file_name.is_none();
     if let Some(old) = current.small_file_name {
         media_cleanup::enqueue_many(&mut *tx, &[old]).await?;
     }
     let status_id = current.status_id;
-    if announce {
+    if announce && first_poster {
         let edited_at = time::OffsetDateTime::now_utc();
-        sqlx::query!(
-            "UPDATE statuses SET edited_at=$2,updated_at=$2 WHERE id=$1",
-            status_id,
-            edited_at
-        )
-        .execute(&mut *tx)
-        .await?;
         let updated = status::find_by_id(&mut *tx, status_id)
             .await?
             .ok_or(ApiError::NotFound)?;
@@ -185,9 +179,65 @@ async fn publish(
         )
         .await?;
     }
-    tx.commit().await?;
+    // PeerTube caches remote images locally. An hourly Update lets it
+    // invalidate its cached UUID.jpg, while ordinary captures only rotate
+    // our JPEG. The first frame is also delivered to ordinary followers.
     if announce {
+        let due = sqlx::query!(
+            "UPDATE media_attachments SET live_poster_announced_at=now()
+             WHERE id=$1 AND (live_poster_announced_at IS NULL OR live_poster_announced_at <= now()-interval '1 hour')",
+            media
+        ).execute(&mut *tx).await?.rows_affected() == 1;
+        if due && !first_poster {
+            announce_poster(state, &mut tx, status_id, session).await?;
+        }
+    }
+    tx.commit().await?;
+    if announce && first_poster {
         crate::streaming::status_edited(state, status_id).await;
+    }
+    Ok(())
+}
+
+async fn announce_poster(
+    state: &AppState,
+    conn: &mut plamenu_db::PgConnection,
+    status_id: i64,
+    session: &str,
+) -> Result<(), ApiError> {
+    let status = status::find_by_id(&mut *conn, status_id)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    if !matches!(status.visibility.as_str(), "public" | "unlisted") {
+        return Ok(());
+    }
+    let author = account::find_by_id(&mut *conn, status.account_id)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let subscribers = crate::video::follower_inboxes(conn, status_id).await?;
+    let inboxes = crate::actions::fan_out_inboxes(&mut *conn, &author, &subscribers).await?;
+    if inboxes.is_empty() {
+        return Ok(());
+    }
+    let batch = crate::note::NoteBatch::load_conn(state, conn, &[&status]).await?;
+    let note = crate::note::note_in_batch(state, &status, &author, &batch)?;
+    let now = time::OffsetDateTime::now_utc();
+    let stamp = now
+        .format(&time::format_description::well_known::Rfc3339)
+        .expect("current UTC time");
+    let update =
+        plamenu_ap::activity::update_note(&state.config.domain, &author.username, note, &stamp);
+    let expires = now + time::Duration::seconds(45);
+    let snapshot = plamenu_db::job::PosterSnapshot {
+        signer: author.id,
+        status: status_id,
+        revision: status.updated_at,
+        session,
+    };
+    for inbox in inboxes {
+        let key = crate::auth::hash_secret(&format!("poster:{}:{status_id}\0{inbox}", author.id));
+        plamenu_db::job::enqueue_expiring(conn, &inbox, &update, &key, expires, Some(&snapshot))
+            .await?;
     }
     Ok(())
 }

@@ -50,6 +50,46 @@ pub struct DeliveryJob {
     pub synchronize_followers: bool,
     /// Attempts so far, including the one being made now.
     pub attempts: i32,
+    pub expires_at: Option<time::OffsetDateTime>,
+}
+
+/// The lowercase HTTP host a delivery targets — the reachability key.
+#[must_use]
+pub fn inbox_host(inbox_url: &str) -> Option<String> {
+    let url: url::Url = inbox_url.parse().ok()?;
+    url.host_str()
+        .map(|host| host.trim_end_matches('.').to_lowercase())
+}
+
+/// Use the transport URL parser on pre-upgrade inboxes as well. Only rows
+/// predating this column use the partial index; malformed URLs cannot send.
+pub async fn backfill_destination_hosts(pool: &PgPool) -> Result<(), DbError> {
+    loop {
+        let mut tx = pool.begin().await?;
+        let rows = sqlx::query!(
+            "SELECT id,inbox_url FROM delivery_jobs
+            WHERE destination_host IS NULL ORDER BY id LIMIT 512 FOR UPDATE SKIP LOCKED"
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        if rows.is_empty() {
+            return Ok(());
+        }
+        let ids: Vec<_> = rows.iter().map(|r| r.id).collect();
+        let hosts: Vec<_> = rows
+            .iter()
+            .map(|r| inbox_host(&r.inbox_url).unwrap_or_default())
+            .collect();
+        sqlx::query!(
+            "UPDATE delivery_jobs j SET destination_host=v.host
+            FROM unnest($1::bigint[],$2::text[]) v(id,host) WHERE j.id=v.id",
+            &ids,
+            &hosts
+        )
+        .execute(&mut *tx)
+        .await?;
+        tx.commit().await?;
+    }
 }
 
 /// Enqueues an activity for delivery, signed by `account_id`.
@@ -225,6 +265,88 @@ pub async fn enqueue_from_instance_tx<'e, E: sqlx::PgExecutor<'e>>(
     enqueue_inner(executor, None, inbox_url, activity, false, 0.0).await
 }
 
+pub struct PosterSnapshot<'a> {
+    pub signer: i64,
+    pub status: i64,
+    pub revision: time::OffsetDateTime,
+    pub session: &'a str,
+}
+
+/// Replace a short-lived viewer or poster report for this inbox. A new id fences
+/// the previous worker's completion; an existing in-flight lease remains
+/// in force until that worker finishes or its lease times out.
+pub async fn enqueue_expiring(
+    conn: &mut sqlx::PgConnection,
+    inbox: &str,
+    activity: &Value,
+    key: &str,
+    expires: time::OffsetDateTime,
+    poster: Option<&PosterSnapshot<'_>>,
+) -> Result<Option<bool>, DbError> {
+    let result = sqlx::query_scalar!(r#"
+        WITH queued AS (
+            INSERT INTO delivery_jobs(id, inbox_url, activity, replacement_key, expires_at, account_id, poster_status_id, poster_revision, poster_session, destination_host)
+            SELECT $1, $2, $3, $4, $5, $7, $8, $9, $10, $11
+            WHERE $5 > now() AND NOT EXISTS (SELECT FROM host_reachability
+                WHERE host = $11 AND (abandoned_at IS NOT NULL OR next_probe_at >= $5))
+            ON CONFLICT (replacement_key) WHERE replacement_key IS NOT NULL DO UPDATE SET
+                id=excluded.id, activity=excluded.activity, expires_at=excluded.expires_at,
+                run_at=CASE WHEN delivery_jobs.lease_owner IS NULL THEN now() ELSE delivery_jobs.run_at END,
+                poster_revision=excluded.poster_revision, poster_session=excluded.poster_session, attempts=0
+            WHERE delivery_jobs.expires_at < excluded.expires_at
+            RETURNING (xmax <> 0) AS replaced
+        ) SELECT replaced AS "replaced!" FROM queued, LATERAL
+            (SELECT pg_notify($6, replaced::text)) wake"#,
+        id::next(), inbox, activity, key, expires, CHANNEL, poster.map(|p| p.signer), poster.map(|p| p.status), poster.map(|p| p.revision), poster.map(|p| p.session), inbox_host(inbox).unwrap_or_default())
+        .fetch_optional(conn).await?;
+    Ok(result)
+}
+
+/// Release a newer report inherited by a lease on an older revision.
+pub async fn release_replacement(pool: &PgPool, owner: i64) -> Result<(), DbError> {
+    sqlx::query!(
+        "UPDATE delivery_jobs SET lease_owner=NULL, run_at=now()
+        WHERE lease_owner=$1 AND id<>$1",
+        owner
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Read-only counterpart to the maintenance worker's bounded delete.
+pub async fn expired_count(pool: &PgPool) -> Result<i64, DbError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT count(*) AS "count!" FROM delivery_jobs WHERE expires_at <= now()"#
+    )
+    .fetch_one(pool)
+    .await?)
+}
+
+pub async fn prune_expired(pool: &PgPool) -> Result<u64, DbError> {
+    Ok(sqlx::query!(
+        "DELETE FROM delivery_jobs WHERE id IN (
+        SELECT id FROM delivery_jobs WHERE expires_at <= now()
+        ORDER BY expires_at LIMIT 512 FOR UPDATE SKIP LOCKED)"
+    )
+    .execute(pool)
+    .await?
+    .rows_affected())
+}
+
+/// Another job on the same host won the probe. Return this lease without
+/// spending its retry budget. The host schedule controls its next wakeup.
+pub async fn defer_to_host(pool: &PgPool, job_id: i64) -> Result<(), DbError> {
+    sqlx::query!(
+        "UPDATE delivery_jobs SET attempts=greatest(0,attempts-1),
+        run_at=created_at, lease_owner=NULL WHERE id=$1",
+        job_id
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// One row of [`enqueue_batch_tx`]: an activity, the inbox it goes to, and the
 /// local account that signs it.
 #[derive(Debug, Clone)]
@@ -251,15 +373,19 @@ pub async fn enqueue_batch_tx<'e, E: sqlx::PgExecutor<'e>>(
     let ids: Vec<i64> = entries.iter().map(|_| id::next()).collect();
     let signers: Vec<i64> = entries.iter().map(|e| e.signer_account_id).collect();
     let inbox_urls: Vec<String> = entries.iter().map(|e| e.inbox_url.clone()).collect();
+    let hosts: Vec<_> = inbox_urls
+        .iter()
+        .map(|u| inbox_host(u).unwrap_or_default())
+        .collect();
     let activities: Vec<Value> = entries.iter().map(|e| e.activity.clone()).collect();
     sqlx::query_scalar!(
         r#"
         WITH inserted AS (
             INSERT INTO delivery_jobs
-                (id, account_id, inbox_url, activity, synchronize_followers, run_at)
-            SELECT j.id, j.signer, j.inbox_url, j.activity, false, now()
-            FROM unnest($1::bigint[], $2::bigint[], $3::text[], $4::jsonb[])
-                AS j(id, signer, inbox_url, activity)
+                (id, account_id, inbox_url, activity, synchronize_followers, run_at, destination_host)
+            SELECT j.id, j.signer, j.inbox_url, j.activity, false, now(), j.host
+            FROM unnest($1::bigint[], $2::bigint[], $3::text[], $4::jsonb[], $6::text[])
+                AS j(id, signer, inbox_url, activity, host)
             RETURNING id
         ),
         notified AS (
@@ -272,6 +398,7 @@ pub async fn enqueue_batch_tx<'e, E: sqlx::PgExecutor<'e>>(
         &inbox_urls,
         &activities,
         CHANNEL,
+        &hosts,
     )
     .fetch_one(executor)
     .await?;
@@ -293,15 +420,19 @@ where
         return Ok(());
     }
     let ids: Vec<i64> = inbox_urls.iter().map(|_| id::next()).collect();
+    let hosts: Vec<_> = inbox_urls
+        .iter()
+        .map(|u| inbox_host(u).unwrap_or_default())
+        .collect();
     // One NOTIFY for the whole batch: workers treat it as a pure wake-up and
     // claim due jobs in batches, so per-row notifications add nothing.
     sqlx::query_scalar!(
         r#"
         WITH inserted AS (
             INSERT INTO delivery_jobs
-                (id, account_id, inbox_url, activity, synchronize_followers, run_at)
-            SELECT j.id, $3, j.inbox_url, $4, $5, now() + make_interval(secs => $6)
-            FROM unnest($1::bigint[], $2::text[]) AS j(id, inbox_url)
+                (id, account_id, inbox_url, activity, synchronize_followers, run_at, destination_host)
+            SELECT j.id, $3, j.inbox_url, $4, $5, now() + make_interval(secs => $6), j.host
+            FROM unnest($1::bigint[], $2::text[], $8::text[]) AS j(id, inbox_url, host)
             RETURNING id
         ),
         notified AS (
@@ -316,6 +447,7 @@ where
         synchronize_followers,
         delay_seconds,
         CHANNEL,
+        &hosts,
     )
     .fetch_one(executor)
     .await?;
@@ -337,8 +469,8 @@ where
         r#"
         WITH inserted AS (
             INSERT INTO delivery_jobs
-                (id, account_id, inbox_url, activity, synchronize_followers, run_at)
-            VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6))
+                (id, account_id, inbox_url, activity, synchronize_followers, run_at, destination_host)
+            VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6), $8)
             RETURNING id
         ),
         notified AS (
@@ -353,6 +485,7 @@ where
         synchronize_followers,
         delay_seconds,
         CHANNEL,
+        inbox_host(inbox_url).unwrap_or_default(),
     )
     .fetch_one(executor)
     .await?;
@@ -427,6 +560,24 @@ pub async fn still_queued(pool: &PgPool, job_id: i64) -> Result<bool, DbError> {
     Ok(exists)
 }
 
+/// Confirm authority for a queued poster immediately before transport:
+/// deletion, an edit, an ended session, or a restart makes its snapshot stale.
+pub async fn sendable(pool: &PgPool, job_id: i64) -> Result<bool, DbError> {
+    Ok(sqlx::query_scalar!(
+        r#"SELECT EXISTS(SELECT FROM delivery_jobs j WHERE j.id=$1
+        AND (j.expires_at IS NULL OR j.expires_at > clock_timestamp())
+        AND (j.poster_status_id IS NULL OR EXISTS (
+            SELECT FROM public_native_videos p JOIN statuses s ON s.id=p.status_id
+            JOIN native_live_sessions ls ON ls.media_id=p.media_id
+            WHERE p.status_id=j.poster_status_id AND ls.session_id=j.poster_session
+              AND ls.ended_at IS NULL AND s.updated_at=j.poster_revision
+              AND s.visibility IN ('public','unlisted')))) AS "sendable!""#,
+        job_id
+    )
+    .fetch_one(pool)
+    .await?)
+}
+
 /// A dedicated LISTEN connection for delivery wake-ups. It lives outside the
 /// pool because it holds its connection for the process lifetime.
 pub async fn listener(pool: &PgPool) -> Result<PgListener, DbError> {
@@ -442,13 +593,15 @@ pub async fn listener(pool: &PgPool) -> Result<PgListener, DbError> {
 /// Claims up to `limit` due jobs, bumping their attempt counter and leasing
 /// them for [`LEASE_SECONDS`].
 pub async fn claim_due(pool: &PgPool, limit: i64) -> Result<Vec<DeliveryJob>, DbError> {
-    let jobs = sqlx::query_as!(
+    let mut jobs = sqlx::query_as!(
         DeliveryJob,
         r#"
         WITH locked AS (
             SELECT id, run_at AS original_run_at
             FROM delivery_jobs
-            WHERE run_at <= now()
+            WHERE run_at <= now() AND NOT EXISTS (SELECT FROM host_reachability h
+                WHERE h.host=delivery_jobs.destination_host
+                  AND h.abandoned_at IS NULL AND h.next_probe_at > now())
             ORDER BY run_at, id
             LIMIT $1
             FOR UPDATE SKIP LOCKED
@@ -456,13 +609,14 @@ pub async fn claim_due(pool: &PgPool, limit: i64) -> Result<Vec<DeliveryJob>, Db
         updated AS (
         UPDATE delivery_jobs SET
             attempts = attempts + 1,
+            lease_owner = CASE WHEN replacement_key IS NOT NULL THEN delivery_jobs.id END,
             run_at = now() + make_interval(secs => $2)
         FROM locked
         WHERE delivery_jobs.id = locked.id
         RETURNING delivery_jobs.id, account_id, inbox_url, activity,
-                  synchronize_followers, attempts, locked.original_run_at
+                  synchronize_followers, attempts, expires_at, locked.original_run_at
         )
-        SELECT id, account_id, inbox_url, activity, synchronize_followers, attempts
+        SELECT id, account_id, inbox_url, activity, synchronize_followers, attempts, expires_at
         FROM updated
         ORDER BY original_run_at, id
         "#,
@@ -471,6 +625,21 @@ pub async fn claim_due(pool: &PgPool, limit: i64) -> Result<Vec<DeliveryJob>, Db
     )
     .fetch_all(pool)
     .await?;
+    // A temporarily rolled-back producer may have written a live lease
+    // without queue metadata after migration. Its wire expiry still applies.
+    for job in &mut jobs {
+        if job.expires_at.is_none()
+            && job.account_id.is_none()
+            && job.activity["type"] == "View"
+            && job.activity["result"]["type"] == "InteractionCounter"
+            && job.activity["result"]["interactionType"] == "WatchAction"
+        {
+            job.expires_at = job.activity["expires"].as_str().and_then(|value| {
+                time::OffsetDateTime::parse(value, &time::format_description::well_known::Rfc3339)
+                    .ok()
+            });
+        }
+    }
     Ok(jobs)
 }
 
@@ -478,7 +647,10 @@ pub async fn claim_due(pool: &PgPool, limit: i64) -> Result<Vec<DeliveryJob>, Db
 /// empty, so the worker can wait solely on NOTIFY.
 pub async fn next_due_delay(pool: &PgPool) -> Result<Option<Duration>, DbError> {
     let seconds = sqlx::query_scalar!(
-        r#"SELECT EXTRACT(EPOCH FROM min(run_at) - now())::float8 AS "seconds?" FROM delivery_jobs"#
+        r#"SELECT extract(epoch FROM (CASE WHEN EXISTS (SELECT FROM host_reachability
+               WHERE next_probe_at > now() AND abandoned_at IS NULL)
+               THEN (SELECT min(eligible_at) FROM delivery_schedule)
+               ELSE (SELECT min(run_at) FROM delivery_jobs) END - now()))::float8 AS "seconds?""#
     )
     .fetch_one(pool)
     .await?;
@@ -504,25 +676,8 @@ pub async fn complete_with_reachability_success(
     host: &str,
 ) -> Result<(), DbError> {
     sqlx::query!(
-        r#"WITH success AS (
-               UPDATE host_reachability SET
-                   consecutive_failures = 0,
-                   first_failure_at = NULL,
-                   unreachable_since = NULL,
-                   next_probe_at = NULL,
-                   abandoned_at = NULL,
-                   last_success_at = now(),
-                   updated_at = now()
-               WHERE host = $2
-                 AND (consecutive_failures > 0
-                      OR unreachable_since IS NOT NULL
-                      OR next_probe_at IS NOT NULL
-                      OR abandoned_at IS NOT NULL
-                      OR last_success_at IS NULL
-                      OR last_success_at < now() - interval '1 hour')
-               RETURNING host
-           )
-           DELETE FROM delivery_jobs WHERE id = $1"#,
+        r#"WITH completed AS (DELETE FROM delivery_jobs WHERE id = $1)
+           SELECT delivery_succeeded($2, $1)"#,
         job_id,
         host,
     )
@@ -578,7 +733,7 @@ fn backoff_seconds(attempts: i32) -> f64 {
 /// "under load" forever).
 pub async fn due_count(pool: &PgPool) -> Result<u64, DbError> {
     let count = sqlx::query_scalar!(
-        r#"SELECT count(*) AS "count!" FROM delivery_jobs WHERE run_at <= now()"#
+        r#"SELECT count(*) AS "count!" FROM delivery_schedule WHERE eligible_at <= now()"#
     )
     .fetch_one(pool)
     .await?;
@@ -610,11 +765,11 @@ pub async fn queue_by_host(pool: &PgPool, limit: i64) -> Result<Vec<QueueHost>, 
     let rows = sqlx::query_as!(
         QueueHost,
         r#"SELECT
-              split_part(split_part(inbox_url, '/', 3), ':', 1) AS "host!",
+              coalesce(destination_host, '') AS "host!",
               count(*) AS "jobs!",
               max(attempts) AS "max_attempts!",
-              EXTRACT(EPOCH FROM min(run_at) - now())::float8 AS "next_due_seconds"
-           FROM delivery_jobs
+              EXTRACT(EPOCH FROM min(s.eligible_at) - now())::float8 AS "next_due_seconds"
+           FROM delivery_jobs JOIN delivery_schedule s USING (id)
            GROUP BY 1
            ORDER BY 2 DESC, 1
            LIMIT $1"#,
@@ -653,6 +808,109 @@ mod tests {
         .await
         .unwrap()
         .id
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn old_and_new_jobs_share_the_canonical_destination(pool: PgPool) {
+        use crate::reachability::Admission::{Probe, Wait};
+        let raw = "https://BÜCHER.example.:8443/actor/inbox";
+        let host = "xn--bcher-kva.example";
+        sqlx::query("INSERT INTO delivery_jobs(id,inbox_url,activity) VALUES(1,$1,'{}')")
+            .bind(raw)
+            .execute(&pool)
+            .await
+            .unwrap();
+        backfill_destination_hosts(&pool).await.unwrap();
+        enqueue_from_instance(&pool, "https://xn--bcher-kva.example/inbox", &json!({}))
+            .await
+            .unwrap();
+        crate::reachability::record_failure(&pool, host, 9, "rate_limited", "429", Some(300))
+            .await
+            .unwrap();
+        assert_eq!(queue_by_host(&pool, 5).await.unwrap()[0].jobs, 2);
+        assert!(claim_due(&pool, 20).await.unwrap().is_empty());
+        sqlx::query("UPDATE host_reachability SET next_probe_at=now()")
+            .execute(&pool)
+            .await
+            .unwrap();
+        let (first, second) = tokio::join!(
+            crate::reachability::admit(&pool, host, 1),
+            crate::reachability::admit(&pool, host, 2)
+        );
+        assert!(matches!(
+            (first.unwrap(), second.unwrap()),
+            (Probe, Wait) | (Wait, Probe)
+        ));
+    }
+
+    #[sqlx::test(migrator = "crate::MIGRATOR")]
+    async fn replacement_waits_for_claimed_view_and_survives_its_completion(pool: PgPool) {
+        let inbox = "https://video.example/inbox";
+        let expires = time::OffsetDateTime::now_utc() + time::Duration::seconds(45);
+        let old = json!({"type":"View","id":"old"});
+        let latest = json!({"type":"View","id":"latest"});
+        let mut conn = pool.acquire().await.unwrap();
+        assert_eq!(
+            enqueue_expiring(&mut conn, inbox, &old, "summary", expires, None)
+                .await
+                .unwrap(),
+            Some(false)
+        );
+        let first = claim_due(&pool, 1).await.unwrap().pop().unwrap();
+        for sec in 1..=15 {
+            assert_eq!(
+                enqueue_expiring(
+                    &mut conn,
+                    inbox,
+                    &latest,
+                    "summary",
+                    expires + time::Duration::seconds(sec),
+                    None
+                )
+                .await
+                .unwrap(),
+                Some(true)
+            );
+        }
+        assert_eq!(pending_count(&pool).await.unwrap(), 1);
+        assert!(claim_due(&pool, 1).await.unwrap().is_empty());
+        assert!(
+            enqueue_expiring(&mut conn, inbox, &old, "summary", expires, None)
+                .await
+                .unwrap()
+                .is_none()
+        );
+        retry_later(&pool, first.id, 1).await.unwrap();
+        complete_with_reachability_success(&pool, first.id, "video.example")
+            .await
+            .unwrap();
+        release_replacement(&pool, first.id).await.unwrap();
+        let next = claim_due(&pool, 1).await.unwrap().pop().unwrap();
+        assert_ne!(next.id, first.id);
+        assert_eq!(next.attempts, 1);
+        assert_eq!(next.activity, latest);
+        complete(&pool, next.id).await.unwrap();
+        crate::reachability::record_failure(
+            &pool,
+            "video.example",
+            7,
+            "rate_limited",
+            "429",
+            Some(120),
+        )
+        .await
+        .unwrap();
+        assert_eq!(
+            enqueue_expiring(&mut conn, inbox, &latest, "summary", expires, None)
+                .await
+                .unwrap(),
+            None
+        );
+        enqueue_from_instance_tx(&mut *conn, inbox, &json!({"type":"View","id":"vod"}))
+            .await
+            .unwrap();
+        assert_eq!(pending_count(&pool).await.unwrap(), 1);
+        assert!(claim_due(&pool, 1).await.unwrap().is_empty());
     }
 
     #[test]

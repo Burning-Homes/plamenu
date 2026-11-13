@@ -1114,6 +1114,11 @@ pub fn spawn_reconnect_expiry(state: AppState) -> tokio::task::JoinHandle<()> {
             tokio::select! {
                 () = state.shutdown.cancelled() => break,
                 _=retention.tick()=>{
+                    match plamenu_db::job::prune_expired(&state.pool).await {
+                        Ok(count) if count > 0 => tracing::debug!(count, "pruned expired deliverys"),
+                        Err(error) => tracing::warn!(%error, "could not prune expired deliverys"),
+                        Ok(_) => {}
+                    }
                     if let Err(error)=plamenu_db::video_audience::expire(&state.pool).await{
                         tracing::warn!(%error,"cannot expire playback and chat sessions");
                     }

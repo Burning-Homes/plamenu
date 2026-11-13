@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE delivery_jobs SET attempts=greatest(0,attempts-1),\n        run_at=created_at, lease_owner=NULL WHERE id=$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "7bd6a7b536b439b1456159cdd3b4644a3a992a1ff70b7b715aa6f0f5d688654d"
+}

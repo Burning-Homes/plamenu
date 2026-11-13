@@ -1,0 +1,35 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH inserted AS (\n            INSERT INTO delivery_jobs\n                (id, account_id, inbox_url, activity, synchronize_followers, run_at, destination_host)\n            VALUES ($1, $2, $3, $4, $5, now() + make_interval(secs => $6), $8)\n            RETURNING id\n        ),\n        notified AS (\n            SELECT pg_notify($7, id::text) FROM inserted\n        )\n        SELECT inserted.id AS \"id!\" FROM inserted, notified\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "delivery_jobs",
+            "name": "id"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Jsonb",
+        "Bool",
+        "Float8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      false
+    ]
+  },
+  "hash": "bf1d49902529eb14e666dbf36a9c13f654372b4e9da090e11fb9b78d17e16ef7"
+}

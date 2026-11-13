@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        WITH locked AS (\n            SELECT id, run_at AS original_run_at\n            FROM delivery_jobs\n            WHERE run_at <= now()\n            ORDER BY run_at, id\n            LIMIT $1\n            FOR UPDATE SKIP LOCKED\n        ),\n        updated AS (\n        UPDATE delivery_jobs SET\n            attempts = attempts + 1,\n            run_at = now() + make_interval(secs => $2)\n        FROM locked\n        WHERE delivery_jobs.id = locked.id\n        RETURNING delivery_jobs.id, account_id, inbox_url, activity,\n                  synchronize_followers, attempts, locked.original_run_at\n        )\n        SELECT id, account_id, inbox_url, activity, synchronize_followers, attempts\n        FROM updated\n        ORDER BY original_run_at, id\n        ",
+  "query": "\n        WITH locked AS (\n            SELECT id, run_at AS original_run_at\n            FROM delivery_jobs\n            WHERE run_at <= now() AND NOT EXISTS (SELECT FROM host_reachability h\n                WHERE h.host=delivery_jobs.destination_host\n                  AND h.abandoned_at IS NULL AND h.next_probe_at > now())\n            ORDER BY run_at, id\n            LIMIT $1\n            FOR UPDATE SKIP LOCKED\n        ),\n        updated AS (\n        UPDATE delivery_jobs SET\n            attempts = attempts + 1,\n            lease_owner = CASE WHEN replacement_key IS NOT NULL THEN delivery_jobs.id END,\n            run_at = now() + make_interval(secs => $2)\n        FROM locked\n        WHERE delivery_jobs.id = locked.id\n        RETURNING delivery_jobs.id, account_id, inbox_url, activity,\n                  synchronize_followers, attempts, expires_at, locked.original_run_at\n        )\n        SELECT id, account_id, inbox_url, activity, synchronize_followers, attempts, expires_at\n        FROM updated\n        ORDER BY original_run_at, id\n        ",
   "describe": {
     "columns": [
       {
@@ -68,6 +68,17 @@
             "name": "attempts"
           }
         }
+      },
+      {
+        "ordinal": 6,
+        "name": "expires_at",
+        "type_info": "Timestamptz",
+        "origin": {
+          "Table": {
+            "table": "delivery_jobs",
+            "name": "expires_at"
+          }
+        }
       }
     ],
     "parameters": {
@@ -82,8 +93,9 @@
       false,
       false,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "d62375e2f65db0315e525a6e5955b9afbf45f5aedcd3d9a1c8876d832d631578"
+  "hash": "60aa0a3a0e380541f4685edc459101cabff0ae70765dd08348b426676624aef8"
 }

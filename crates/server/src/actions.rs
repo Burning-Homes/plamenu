@@ -2412,7 +2412,7 @@ pub(crate) async fn deliver_create_tx(
 /// The deduplicated inbox set for a public/followers fan-out: the signer's
 /// follower inboxes (committed data, read on the pool) plus any extras. Shared
 /// by [`fan_out_inner_conn`] and the post-creation delivery path.
-async fn fan_out_inboxes<'e, E: plamenu_db::PgExecutor<'e>>(
+pub(crate) async fn fan_out_inboxes<'e, E: plamenu_db::PgExecutor<'e>>(
     executor: E,
     signer: &Account,
     extras: &[String],
@@ -3288,6 +3288,13 @@ pub(crate) async fn federate_note_update_conn(
         return Ok(());
     }
     if updated.object_type.as_deref() == Some("Video") {
+        // A durable edit or lifecycle transition supersedes a queued poster.
+        sqlx::query!(
+            "DELETE FROM delivery_jobs WHERE poster_status_id=$1",
+            updated.id
+        )
+        .execute(&mut *conn)
+        .await?;
         if sqlx::query_scalar!(
             "SELECT 1 FROM live_watch_links w JOIN video_publications p USING(media_id)
             WHERE p.status_id=$1 AND NOT w.announced",

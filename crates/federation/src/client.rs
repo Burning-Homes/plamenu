@@ -1969,11 +1969,7 @@ impl FederationClient {
                         .get(reqwest::header::LOCATION)
                         .and_then(|v| v.to_str().ok())
                         .map(str::to_owned),
-                    retry_after_secs: response
-                        .headers()
-                        .get(reqwest::header::RETRY_AFTER)
-                        .and_then(|v| v.to_str().ok())
-                        .and_then(|v| v.trim().parse().ok()),
+                    retry_after_secs: retry_after_secs(response.headers()),
                 })
             },
         )
@@ -2135,10 +2131,10 @@ fn parse_content_range(raw: &str) -> Option<(u64, u64, u64)> {
 }
 
 /// The double-knock policy, separated from the transport so it is testable:
-/// RFC 9421 first when allowed; after any HTTP-status answer (401/403 is how
+/// RFC 9421 first when allowed; after an application rejection (401/403 is how
 /// draft-cavage-only servers answer what looks unsigned to them, but header
 /// parsers in the wild also 400 or 500 on the unfamiliar `sig1=:…:` shape)
-/// the same delivery is retried draft-cavage-signed. Rate limiting and
+/// the same delivery is retried draft-cavage-signed. Gateway outages, rate limiting and
 /// transport errors propagate: they say nothing about signature support and
 /// affect both dialects alike.
 async fn double_knock<Fut>(
@@ -2151,6 +2147,9 @@ where
     if try_rfc9421 {
         match attempt(SignatureStyle::Rfc9421).await {
             Ok(()) => return Ok(SignatureStyle::Rfc9421),
+            Err(FederationError::Status(status @ 502..=504)) => {
+                return Err(FederationError::Status(status));
+            }
             Err(FederationError::Status(status)) => {
                 tracing::debug!(
                     status,
@@ -3453,7 +3452,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn double_knock_falls_back_on_any_status_answer() {
+    async fn double_knock_falls_back_on_signature_parser_error() {
         // Some header parsers 500 on the unfamiliar `sig1=:…:` shape — a
         // host must never lose deliveries to the knock itself.
         let mut styles = Vec::new();
@@ -3465,6 +3464,20 @@ mod tests {
         // Both attempts failed — the cavage error is what propagates.
         assert!(matches!(result, Err(FederationError::Status(500))));
         assert_eq!(styles, [SignatureStyle::Rfc9421, SignatureStyle::Cavage]);
+    }
+
+    #[tokio::test]
+    async fn gateway_outages_do_not_get_a_second_signature_attempt() {
+        for code in [502, 503, 504] {
+            let mut calls = 0;
+            let result = double_knock(true, |_| {
+                calls += 1;
+                std::future::ready(Err(FederationError::Status(code)))
+            })
+            .await;
+            assert!(matches!(result, Err(FederationError::Status(c)) if c==code));
+            assert_eq!(calls, 1);
+        }
     }
 
     #[tokio::test]

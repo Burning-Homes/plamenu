@@ -560,7 +560,7 @@ impl HttpFederation {
                 .await;
                 if let Some(host) = &host {
                     let _ = plamenu_db::remote_fetch_failure::clear(&self.pool, "host", host).await;
-                    let _ = plamenu_db::reachability::record_success(&self.pool, host).await;
+                    let _ = plamenu_db::reachability::record_fetch_success(&self.pool, host).await;
                 }
                 Ok(value)
             }
@@ -1024,7 +1024,7 @@ impl FederationApi for HttpFederation {
             let _ = plamenu_db::remote_fetch_failure::clear(&self.pool, "resource", url).await;
             if let Some(host) = &host {
                 let _ = plamenu_db::remote_fetch_failure::clear(&self.pool, "host", host).await;
-                let _ = plamenu_db::reachability::record_success(&self.pool, host).await;
+                let _ = plamenu_db::reachability::record_fetch_success(&self.pool, host).await;
             }
             let FetchedMediaRange {
                 final_url,
@@ -1069,10 +1069,6 @@ impl FederationApi for HttpFederation {
         Box::pin(async move {
             let signer =
                 RequestSigner::from_pkcs8_pem(&delivery.private_key_pem, delivery.key_id.clone())?;
-            // At most one hidden-service delivery in flight at a time,
-            // however the delivery worker fans out (Mitra: simultaneous
-            // onion requests frequently fail).
-            let _hidden_permit = crate::hidden_gate::delivery_permit(&delivery.inbox_url).await;
             self.client
                 .deliver(
                     &delivery.activity,

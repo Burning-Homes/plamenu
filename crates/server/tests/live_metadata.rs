@@ -652,8 +652,57 @@ async fn a_live_frame_replaces_the_announced_icon_and_survives_the_stream(pool: 
         .bind(wire["id"].as_str().unwrap()).fetch_one(&pool).await.unwrap();
     assert_eq!(delivery["object"]["icon"], wire["icon"]);
     let url = icon["url"].as_str().unwrap();
-    let key = url.rsplit('/').next().unwrap();
-    let bytes = state.media.get(key).await.unwrap();
+    let poster_path = url.strip_prefix("https://plamenu.test").unwrap();
+    let router = plamenu::build_router(state.clone());
+    let fetch = |etag: Option<String>| {
+        let mut request = Request::get(poster_path);
+        if let Some(etag) = etag {
+            request = request.header("If-None-Match", etag);
+        }
+        router.clone().oneshot(request.body(Body::empty()).unwrap())
+    };
+    let response = fetch(None).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let etag = response.headers()["etag"].to_str().unwrap().to_owned();
+    assert!(
+        response.headers()["cache-control"]
+            .to_str()
+            .unwrap()
+            .contains("max-age=30")
+    );
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    assert_eq!(
+        fetch(Some(etag.clone())).await.unwrap().status(),
+        StatusCode::NOT_MODIFIED
+    );
+    let queue_before = plamenu_db::job::pending_count(&pool).await.unwrap();
+    plamenu::live_ingest::refresh_preview(&state, mid)
+        .await
+        .unwrap();
+    assert_eq!(
+        plamenu_db::job::pending_count(&pool).await.unwrap(),
+        queue_before
+    );
+    let refreshed = fetch(Some(etag.clone())).await.unwrap();
+    assert_eq!(refreshed.status(), StatusCode::OK);
+    assert_ne!(refreshed.headers()["etag"], etag);
+
+    // A PeerTube cache refresh uses the canonical UUID filename, expires, and
+    // is cancelled by the following durable broadcast transition.
+    assert!(url.ends_with(&format!("/{}.jpg", wire["uuid"].as_str().unwrap())));
+    sqlx::query("UPDATE media_attachments SET live_poster_announced_at=now()-interval '2 hours' WHERE id=$1")
+        .bind(mid).execute(&pool).await.unwrap();
+    plamenu::live_ingest::refresh_preview(&state, mid)
+        .await
+        .unwrap();
+    let poster: i64 = sqlx::query_scalar(
+        "SELECT id FROM delivery_jobs WHERE poster_status_id=$1 AND expires_at>now()",
+    )
+    .bind(live.status.id)
+    .fetch_one(&pool)
+    .await
+    .unwrap();
+    assert!(plamenu_db::job::sendable(&pool, poster).await.unwrap());
     let image = image::load_from_memory_with_format(&bytes, image::ImageFormat::Jpeg)
         .unwrap()
         .to_rgb8();
@@ -673,12 +722,13 @@ async fn a_live_frame_replaces_the_announced_icon_and_survives_the_stream(pool: 
             .await
             .unwrap()
     );
+    assert!(!plamenu_db::job::sendable(&pool, poster).await.unwrap());
+    plamenu::native_live::federate_state(&state, live.status.id)
+        .await
+        .unwrap();
+    assert!(!plamenu_db::job::still_queued(&pool, poster).await.unwrap());
     std::fs::remove_dir_all(&directory).unwrap();
-    assert!(
-        plamenu_db::media::public_file_allowed(&pool, key)
-            .await
-            .unwrap()
-    );
+    assert_eq!(fetch(None).await.unwrap().status(), StatusCode::OK);
     let media = plamenu_db::media::find_by_ids(&pool, &[mid])
         .await
         .unwrap()
@@ -686,13 +736,27 @@ async fn a_live_frame_replaces_the_announced_icon_and_survives_the_stream(pool: 
         .unwrap();
     let attachment = plamenu::entities::media_json_hls("plamenu.test", &media, false, None);
     assert_eq!(attachment["live"]["state"], "ended");
-    assert_eq!(attachment["preview_url"], url);
+    assert!(
+        attachment["preview_url"]
+            .as_str()
+            .unwrap()
+            .ends_with(".liveposter.jpg")
+    );
     assert!(attachment["url"].is_null());
     assert_eq!(
         plamenu::note::note_for_status(&state, &live.status, &owner)
             .await
             .unwrap()["icon"][0],
         *icon
+    );
+    sqlx::query("UPDATE statuses SET deleted_at=now() WHERE id=$1")
+        .bind(live.status.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert_eq!(
+        fetch(Some(etag)).await.unwrap().status(),
+        StatusCode::NOT_FOUND
     );
 }
 

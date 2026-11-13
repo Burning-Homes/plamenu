@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE host_reachability SET abandoned_at=NULL, failed_probes=0,\n        probe_job_id=NULL, next_probe_at=now(), updated_at=now()\n        WHERE host=$1 AND abandoned_at IS NOT NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "d55e7c581df8132ed3258db0796c168587fdf634f3fc919ed11de3d58e243572"
+}

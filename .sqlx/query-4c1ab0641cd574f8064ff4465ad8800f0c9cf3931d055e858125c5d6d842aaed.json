@@ -1,0 +1,33 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        WITH queued AS (\n            INSERT INTO delivery_jobs(id, inbox_url, activity, replacement_key, expires_at, account_id, poster_status_id, poster_revision, poster_session, destination_host)\n            SELECT $1, $2, $3, $4, $5, $7, $8, $9, $10, $11\n            WHERE $5 > now() AND NOT EXISTS (SELECT FROM host_reachability\n                WHERE host = $11 AND (abandoned_at IS NOT NULL OR next_probe_at >= $5))\n            ON CONFLICT (replacement_key) WHERE replacement_key IS NOT NULL DO UPDATE SET\n                id=excluded.id, activity=excluded.activity, expires_at=excluded.expires_at,\n                run_at=CASE WHEN delivery_jobs.lease_owner IS NULL THEN now() ELSE delivery_jobs.run_at END,\n                poster_revision=excluded.poster_revision, poster_session=excluded.poster_session, attempts=0\n            WHERE delivery_jobs.expires_at < excluded.expires_at\n            RETURNING (xmax <> 0) AS replaced\n        ) SELECT replaced AS \"replaced!\" FROM queued, LATERAL\n            (SELECT pg_notify($6, replaced::text)) wake",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "replaced!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Jsonb",
+        "Text",
+        "Timestamptz",
+        "Text",
+        "Int8",
+        "Int8",
+        "Timestamptz",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "4c1ab0641cd574f8064ff4465ad8800f0c9cf3931d055e858125c5d6d842aaed"
+}

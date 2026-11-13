@@ -4,19 +4,15 @@ use crate::{AppState, error::ApiError};
 use serde_json::{Value, json};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
-fn activity(domain: &str, key: &str, object: &str, live: bool) -> Value {
+fn activity(domain: &str, key: &str, object: &str, expires: Option<OffsetDateTime>) -> Value {
     let actor = plamenu_ap::urls::InstanceActorUrls::new(domain).id;
     let mut activity = json!({"@context":["https://www.w3.org/ns/activitystreams",{
         "sc":"http://schema.org/","WatchAction":"sc:WatchAction","InteractionCounter":"sc:InteractionCounter",
         "interactionType":"sc:interactionType","userInteractionCount":"sc:userInteractionCount"}],
         "type":"View","actor":actor,"id":format!("{actor}/views/{key}"),"object":object,"to":["https://www.w3.org/ns/activitystreams#Public"]});
-    if live {
+    if let Some(expires) = expires {
         activity["result"] = json!({"type":"InteractionCounter","interactionType":"WatchAction","userInteractionCount":1});
-        activity["expires"] = json!(
-            (OffsetDateTime::now_utc() + time::Duration::seconds(45))
-                .format(&Rfc3339)
-                .expect("current time")
-        );
+        activity["expires"] = json!(expires.format(&Rfc3339).expect("current time"));
     }
     activity
 }
@@ -52,8 +48,8 @@ pub async fn local_playback(
             let uri =
                 crate::entities::status_uri_for_account(&state.config.domain, &status, &author);
             let key = crate::auth::hash_secret(&format!("{media_id}/{token}"));
-            let report = activity(&state.config.domain, &key, &uri, false);
-            send_to_followers(&mut tx, row.channel_id, row.account_id, &report).await?;
+            let report = activity(&state.config.domain, &key, &uri, None);
+            send_to_followers(&mut tx, row.channel_id, row.account_id, &report, None).await?;
         }
         plays
     };
@@ -69,15 +65,39 @@ async fn send_to_followers(
     channel: i64,
     account: i64,
     report: &Value,
+    lease: Option<(&str, OffsetDateTime)>,
 ) -> Result<(), ApiError> {
     let mut inboxes = plamenu_db::follow::follower_inboxes(&mut *conn, channel).await?;
     inboxes.extend(plamenu_db::follow::follower_inboxes(&mut *conn, account).await?);
     inboxes.sort_unstable();
     inboxes.dedup();
     for inbox in inboxes {
-        plamenu_db::job::enqueue_from_instance_tx(&mut *conn, &inbox, report).await?;
+        enqueue_report(conn, &inbox, report, lease).await?;
     }
     Ok(())
+}
+
+// All reports here use the instance signer. Aggregate keys identify a video;
+// individual leases identify both the video and an anonymous viewer.
+async fn enqueue_report(
+    conn: &mut plamenu_db::PgConnection,
+    inbox: &str,
+    report: &Value,
+    lease: Option<(&str, OffsetDateTime)>,
+) -> Result<(), ApiError> {
+    if let Some((identity, expires)) = lease {
+        let key = crate::auth::hash_secret(&format!("{identity}\0{inbox}"));
+        let replaced =
+            plamenu_db::job::enqueue_expiring(conn, inbox, report, &key, expires, None).await?;
+        tracing::debug!(inbox, ?replaced, "queued live view (None means suppressed)");
+    } else {
+        plamenu_db::job::enqueue_from_instance_tx(conn, inbox, report).await?;
+    }
+    Ok(())
+}
+
+fn viewer_expiry() -> OffsetDateTime {
+    OffsetDateTime::now_utc() + time::Duration::seconds(45)
 }
 
 pub async fn remote_playback(
@@ -100,8 +120,15 @@ pub async fn remote_playback(
     let live = row.live_state.is_some();
     if live || first {
         let key = crate::auth::hash_secret(&format!("{media}/{token}"));
-        let activity = activity(&state.config.domain, &key, &uri, live);
-        plamenu_db::job::enqueue_from_instance_tx(&mut *tx, &row.inbox_url, &activity).await?;
+        let expires = live.then(viewer_expiry);
+        let activity = activity(&state.config.domain, &key, &uri, expires);
+        enqueue_report(
+            &mut tx,
+            &row.inbox_url,
+            &activity,
+            expires.map(|until| (key.as_str(), until)),
+        )
+        .await?;
     }
     tx.commit().await?;
     Ok(if live { row.viewers } else { row.plays })
@@ -129,14 +156,22 @@ pub async fn emit_summary(state: &AppState, media: i64) -> Result<(), ApiError> 
         .fetch_one(&mut *tx)
         .await?
         .unwrap_or(0);
+    let expires = viewer_expiry();
     let mut report = activity(
         &state.config.domain,
         &format!("{media}-{}", plamenu_db::id::next()),
         &uri,
-        true,
+        Some(expires),
     );
     report["result"] = json!({"type":"InteractionCounter","interactionType":"WatchAction","userInteractionCount":count});
-    send_to_followers(&mut tx, row.channel_id, row.account_id, &report).await?;
+    send_to_followers(
+        &mut tx,
+        row.channel_id,
+        row.account_id,
+        &report,
+        Some((&format!("summary:{media}"), expires)),
+    )
+    .await?;
     tx.commit().await?;
     Ok(())
 }

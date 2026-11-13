@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use plamenu_db::account::Account;
-use plamenu_db::reachability::HostReachability;
+use plamenu_db::reachability::Admission;
 use plamenu_db::{DbError, PgListener, PgPool, account, job, reachability};
 use plamenu_federation::FederationError;
 use serde_json::Value;
@@ -21,15 +21,6 @@ use crate::sync::RecoverableMutex as _;
 const BATCH_SIZE: i64 = 20;
 const CONCURRENT_INBOXES: usize = 8;
 const LISTENER_RECONNECT_DELAY: Duration = Duration::from_secs(1);
-
-/// How long a host must have been marked unreachable before low-value
-/// deliveries to it start being skipped. Between the breaker opening and
-/// this point everything is still attempted — the window only instruments.
-const SKIP_UNREACHABLE_AFTER: time::Duration = time::Duration::days(3);
-/// While skipping, one low-value delivery per host and interval still goes
-/// out as a probe so recovery is noticed without waiting for a high-value
-/// delivery.
-const PROBE_INTERVAL_SECS: f64 = 6.0 * 3600.0;
 
 /// How a delivery attempt failed, and whether the remote host can be blamed
 /// for it (local errors — a vanished signing key, a DB hiccup — must never
@@ -109,51 +100,13 @@ impl DeliveryFailure {
 enum AttemptOutcome {
     Delivered,
     Skipped,
+    Deferred,
 }
 
-/// The lowercase HTTP host a delivery targets — the reachability key.
-fn inbox_host(inbox_url: &str) -> Option<String> {
-    let url: url::Url = inbox_url.parse().ok()?;
-    url.host_str().map(str::to_lowercase)
-}
-
-/// Deliveries that must survive an open breaker: relationship changes and
-/// retractions, plus posts addressed to specific actors (mentions and DMs)
-/// rather than Public/followers fan-out. Boosts and reactions stay
-/// low-value even though their `cc` names the original author.
-fn is_high_value(activity: &Value) -> bool {
-    const AS_PUBLIC: &str = "https://www.w3.org/ns/activitystreams#Public";
-    match activity["type"].as_str().unwrap_or_default() {
-        "Follow" | "Accept" | "Reject" | "Undo" | "Block" | "Move" | "Delete" | "Flag" => true,
-        "Create" | "Update" => ["to", "cc"].iter().any(|field| {
-            let addressed = &activity[*field];
-            let mut uris = match addressed {
-                Value::String(uri) => vec![uri.as_str()],
-                Value::Array(list) => list.iter().filter_map(Value::as_str).collect(),
-                _ => Vec::new(),
-            };
-            uris.retain(|uri| *uri != AS_PUBLIC && !uri.ends_with("/followers"));
-            !uris.is_empty()
-        }),
-        _ => false,
-    }
-}
-
-/// Facts memoized across one claimed batch. A public post
-/// fanning out re-read the same reachability row, signature preference and
-/// signer keys once per job; a batch reads each once. Everything cached is
-/// either immutable over the seconds a batch takes (key material, the
-/// 30-day-scoped signature preference) or **written through** on every
-/// change: the reachability row doubles as the circuit breaker, so
-/// `record_success`/`record_failure` update cache and database together and a
-/// host that fails job N is seen failed by job N+1, exactly as the uncached
-/// worker behaved. Deliberately per-job forever: `job::still_queued` (a
-/// cancellation must always be re-checked), `can_federate_url` (the domain
-/// policy gate), and `try_claim_probe` (an atomic DB claim).
+/// Immutable signing facts and signature preferences shared by one batch.
+/// Host admission always checks PostgreSQL immediately before transport.
 #[derive(Default)]
 struct BatchCache {
-    /// Per-host reachability rows; `None` = the host has no row (healthy).
-    reachability: Mutex<HashMap<String, Option<HostReachability>>>,
     /// Per-host RFC 9421 knock verdicts, downgraded write-through.
     rfc9421: Mutex<HashMap<String, bool>>,
     /// Per-account signer rows; `None` = the signing account vanished.
@@ -174,45 +127,6 @@ struct CachedSigningKeys {
 }
 
 impl BatchCache {
-    /// The host's reachability row, read once per batch. Errors are not
-    /// cached — the caller keeps its fail-open handling per job.
-    async fn reachability(
-        &self,
-        pool: &PgPool,
-        host: &str,
-    ) -> Result<Option<HostReachability>, DbError> {
-        if let Some(row) = self.reachability.lock_or_recover().get(host) {
-            return Ok(row.clone());
-        }
-        let row = reachability::find(pool, host).await?;
-        self.reachability
-            .lock()
-            .unwrap()
-            .insert(host.to_owned(), row.clone());
-        Ok(row)
-    }
-
-    /// Write-through for [`reachability::record_failure`]'s returned row.
-    fn store_reachability(&self, host: &str, row: HostReachability) {
-        self.reachability
-            .lock()
-            .unwrap()
-            .insert(host.to_owned(), Some(row));
-    }
-
-    /// Write-through for [`reachability::record_success`], which resets any
-    /// existing row to the clean state (and never inserts one).
-    fn note_success(&self, host: &str) {
-        if let Some(Some(row)) = self.reachability.lock_or_recover().get_mut(host) {
-            row.consecutive_failures = 0;
-            row.first_failure_at = None;
-            row.unreachable_since = None;
-            row.next_probe_at = None;
-            row.abandoned_at = None;
-            row.last_success_at = Some(time::OffsetDateTime::now_utc());
-        }
-    }
-
     async fn should_try_rfc9421(&self, pool: &PgPool, host: &str) -> Result<bool, DbError> {
         if let Some(verdict) = self.rfc9421.lock_or_recover().get(host) {
             return Ok(*verdict);
@@ -409,18 +323,36 @@ fn group_by_inbox(jobs: Vec<job::DeliveryJob>) -> Vec<Vec<job::DeliveryJob>> {
 }
 
 async fn process_job(state: &AppState, cache: &BatchCache, delivery_job: &job::DeliveryJob) {
+    finish_job(state, cache, delivery_job).await;
+    if delivery_job.expires_at.is_some()
+        && let Err(error) = job::release_replacement(&state.pool, delivery_job.id).await
+    {
+        tracing::warn!(%error, "could not release replacement delivery");
+    }
+}
+
+async fn finish_job(state: &AppState, cache: &BatchCache, delivery_job: &job::DeliveryJob) {
+    if expired(delivery_job) {
+        tracing::debug!(job = delivery_job.id, "discarded expired delivery");
+        if let Err(error) = job::complete(&state.pool, delivery_job.id).await {
+            tracing::warn!(%error, "could not remove expired delivery");
+        }
+        return;
+    }
     match attempt(state, cache, delivery_job).await {
+        Ok(AttemptOutcome::Deferred) => {
+            if let Err(error) = job::defer_to_host(&state.pool, delivery_job.id).await {
+                tracing::warn!(%error, "failed to return a delivery lease");
+            }
+        }
         Ok(outcome) => {
             if matches!(outcome, AttemptOutcome::Delivered)
-                && let Some(host) = inbox_host(&delivery_job.inbox_url)
+                && let Some(host) = job::inbox_host(&delivery_job.inbox_url)
             {
                 match job::complete_with_reachability_success(&state.pool, delivery_job.id, &host)
                     .await
                 {
-                    Ok(()) => {
-                        cache.note_success(&host);
-                        return;
-                    }
+                    Ok(()) => return,
                     Err(error) => {
                         // Keep the original independent-write error semantics:
                         // a reachability error must not retain a delivered job,
@@ -428,11 +360,10 @@ async fn process_job(state: &AppState, cache: &BatchCache, delivery_job: &job::D
                         tracing::warn!(%error, host, "combined delivery bookkeeping failed; retrying separately");
                     }
                 }
-                match reachability::record_success(&state.pool, &host).await {
-                    Ok(()) => cache.note_success(&host),
-                    Err(error) => {
-                        tracing::warn!(%error, host, "failed to record delivery success");
-                    }
+                if let Err(error) =
+                    reachability::record_success(&state.pool, &host, delivery_job.id).await
+                {
+                    tracing::warn!(%error, host, "failed to record delivery success");
                 }
             }
             if let Err(error) = job::complete(&state.pool, delivery_job.id).await {
@@ -442,48 +373,43 @@ async fn process_job(state: &AppState, cache: &BatchCache, delivery_job: &job::D
             }
         }
         Err(failure) => {
-            record_failure(state, cache, delivery_job, &failure).await;
+            record_failure(state, delivery_job, &failure).await;
             dispose_failed_job(state, delivery_job, &failure).await;
         }
     }
 }
 
-/// Feeds a remote-attributable failure into the host reachability record and
-/// logs the breaker opening.
+fn expired(job: &job::DeliveryJob) -> bool {
+    job.expires_at
+        .is_some_and(|expires| expires <= time::OffsetDateTime::now_utc())
+}
+
 async fn record_failure(
     state: &AppState,
-    cache: &BatchCache,
     delivery_job: &job::DeliveryJob,
     failure: &DeliveryFailure,
 ) {
     if !failure.remote {
         return;
     }
-    let Some(host) = inbox_host(&delivery_job.inbox_url) else {
+    let Some(host) = job::inbox_host(&delivery_job.inbox_url) else {
         return;
     };
-    match reachability::record_failure(
+    let retry_after = match failure.class {
+        FailureClass::RateLimited { retry_after_secs } => retry_after_secs,
+        _ => None,
+    };
+    if let Err(error) = reachability::record_failure(
         &state.pool,
         &host,
+        delivery_job.id,
         failure.reachability_class(),
         &failure.message,
+        retry_after,
     )
     .await
     {
-        Ok(row) => {
-            cache.store_reachability(&host, row.clone());
-            // Both stamps come from `now()` in the same statement exactly
-            // when this failure opened the breaker.
-            if row.unreachable_since.is_some() && row.unreachable_since == row.last_failure_at {
-                tracing::warn!(
-                    host,
-                    failures = row.consecutive_failures,
-                    "host marked unreachable; low-value deliveries will be \
-                     skipped after the grace window"
-                );
-            }
-        }
-        Err(error) => tracing::warn!(%error, host, "failed to record delivery failure"),
+        tracing::warn!(%error, host, "failed to record delivery failure");
     }
 }
 
@@ -493,6 +419,18 @@ async fn dispose_failed_job(
     failure: &DeliveryFailure,
 ) {
     let error = &failure.message;
+    // Native viewer leases last 45s; even the earliest retry (60s) is stale.
+    if delivery_job.expires_at.is_some() {
+        tracing::debug!(
+            job = delivery_job.id,
+            error,
+            "discarding failed expiring delivery"
+        );
+        if let Err(error) = job::complete(&state.pool, delivery_job.id).await {
+            tracing::warn!(%error, "could not remove failed expiring delivery");
+        }
+        return;
+    }
     match failure.class {
         FailureClass::Gone | FailureClass::Permanent => {
             tracing::info!(
@@ -542,62 +480,6 @@ async fn dispose_failed_job(
                 "delivery failed; will retry"
             );
             let _ = job::retry_later(&state.pool, delivery_job.id, delivery_job.attempts).await;
-        }
-    }
-}
-
-/// The circuit-breaker gate: while a host has been unreachable past the
-/// grace window, low-value fan-out is dropped, with one probe per interval
-/// let through so recovery is noticed. High-value deliveries always pass.
-/// Any gate error fails open — never lose a delivery to breaker bookkeeping.
-async fn breaker_says_skip(
-    state: &AppState,
-    cache: &BatchCache,
-    delivery_job: &job::DeliveryJob,
-) -> bool {
-    let Some(host) = inbox_host(&delivery_job.inbox_url) else {
-        return false;
-    };
-    let row = match cache.reachability(&state.pool, &host).await {
-        Ok(Some(row)) => row,
-        Ok(None) => return false,
-        Err(error) => {
-            tracing::warn!(%error, host, "reachability lookup failed; delivering anyway");
-            return false;
-        }
-    };
-    let Some(since) = row.unreachable_since else {
-        return false;
-    };
-    if row.abandoned_at.is_some() {
-        tracing::info!(
-            host,
-            inbox = %delivery_job.inbox_url,
-            "skipping delivery to permanently abandoned host"
-        );
-        return true;
-    }
-    if time::OffsetDateTime::now_utc() - since < SKIP_UNREACHABLE_AFTER
-        || is_high_value(&delivery_job.activity)
-    {
-        return false;
-    }
-    match reachability::try_claim_probe(&state.pool, &host, PROBE_INTERVAL_SECS).await {
-        Ok(true) => {
-            tracing::info!(host, "probing unreachable host with a queued delivery");
-            false
-        }
-        Ok(false) => {
-            tracing::info!(
-                host,
-                inbox = %delivery_job.inbox_url,
-                "skipping low-value delivery to unreachable host"
-            );
-            true
-        }
-        Err(error) => {
-            tracing::warn!(%error, host, "probe claim failed; delivering anyway");
-            false
         }
     }
 }
@@ -714,6 +596,50 @@ fn with_integrity_proof(activity: &Value, ed25519: Option<(Zeroizing<String>, St
     }
 }
 
+async fn check_admission(
+    state: &AppState,
+    delivery_job: &job::DeliveryJob,
+    host: Option<&str>,
+) -> Result<Option<AttemptOutcome>, DeliveryFailure> {
+    // A retraction may have cancelled this job after the claim (job::cancel
+    // deletes the row); a cancelled activity must not go out.
+    let queued = if delivery_job.expires_at.is_some() {
+        job::sendable(&state.pool, delivery_job.id).await
+    } else {
+        job::still_queued(&state.pool, delivery_job.id).await
+    };
+    if !queued.map_err(DeliveryFailure::local)? {
+        tracing::debug!(
+            inbox = %delivery_job.inbox_url,
+            "delivery cancelled after claim; skipping"
+        );
+        return Ok(Some(AttemptOutcome::Skipped));
+    }
+    if let Some(host) = host {
+        match reachability::admit(&state.pool, host, delivery_job.id)
+            .await
+            .map_err(DeliveryFailure::local)?
+        {
+            Admission::Send => {}
+            Admission::Probe => {
+                tracing::debug!(host, job = delivery_job.id, "admitted paced delivery");
+            }
+            Admission::Wait if delivery_job.expires_at.is_none() => {
+                return Ok(Some(AttemptOutcome::Deferred));
+            }
+            Admission::Wait | Admission::Abandoned => {
+                tracing::debug!(
+                    host,
+                    job = delivery_job.id,
+                    "skipped delivery by host policy"
+                );
+                return Ok(Some(AttemptOutcome::Skipped));
+            }
+        }
+    }
+    Ok(None)
+}
+
 async fn attempt(
     state: &AppState,
     cache: &BatchCache,
@@ -733,9 +659,6 @@ async fn attempt(
         );
         return Ok(AttemptOutcome::Skipped);
     }
-    if breaker_says_skip(state, cache, delivery_job).await {
-        return Ok(AttemptOutcome::Skipped);
-    }
     let material = signing_material(state, cache, delivery_job).await?;
     let canonical_activity = match &material.local_identity {
         Some((username, actor_id)) => plamenu_ap::activity::rebase_local_identity(
@@ -747,22 +670,10 @@ async fn attempt(
         None => delivery_job.activity.clone(),
     };
     let activity = with_integrity_proof(&canonical_activity, material.ed25519);
-    // A retraction may have cancelled this job after the claim (job::cancel
-    // deletes the row); a cancelled activity must not go out.
-    if !job::still_queued(&state.pool, delivery_job.id)
-        .await
-        .map_err(DeliveryFailure::local)?
-    {
-        tracing::debug!(
-            inbox = %delivery_job.inbox_url,
-            "delivery cancelled after claim; skipping"
-        );
-        return Ok(AttemptOutcome::Skipped);
-    }
     // RFC 9421 double-knocking: knock unless emission is off or the host
     // refused it recently. Preference bookkeeping failing open/closed must
     // never lose a delivery.
-    let host = inbox_host(&delivery_job.inbox_url);
+    let host = job::inbox_host(&delivery_job.inbox_url);
     let try_rfc9421 = if state.emit_rfc9421().await {
         match &host {
             Some(host) => cache
@@ -777,19 +688,37 @@ async fn attempt(
     } else {
         false
     };
-    let hidden_service = crate::hidden_gate::is_hidden_url(&delivery_job.inbox_url);
-    let style = state
-        .federation
-        .deliver(Delivery {
-            activity,
-            inbox_url: delivery_job.inbox_url.clone(),
-            headers: material.headers,
-            private_key_pem: material.private_key_pem,
-            key_id: material.key_id,
-            try_rfc9421,
-        })
-        .await
-        .map_err(|e| DeliveryFailure::from_federation(&e, hidden_service))?;
+    // Finish waiting for the overlay before checking freshness and host admission.
+    let overlay_permit = crate::hidden_gate::delivery_permit(&delivery_job.inbox_url).await;
+    let hidden_service = overlay_permit.is_some();
+    if let Some(outcome) = check_admission(state, delivery_job, host.as_deref()).await? {
+        return Ok(outcome);
+    }
+    if expired(delivery_job) {
+        return Ok(AttemptOutcome::Skipped);
+    }
+    tracing::debug!(job=delivery_job.id, inbox=%delivery_job.inbox_url, "attempting inbox delivery");
+    let send = state.federation.deliver(Delivery {
+        activity,
+        inbox_url: delivery_job.inbox_url.clone(),
+        headers: material.headers,
+        private_key_pem: material.private_key_pem,
+        key_id: material.key_id,
+        try_rfc9421,
+    });
+    let result = if let Some(expires) = delivery_job.expires_at {
+        let remaining = (expires - time::OffsetDateTime::now_utc())
+            .try_into()
+            .unwrap_or(Duration::ZERO);
+        let Ok(result) = tokio::time::timeout(remaining, send).await else {
+            tracing::debug!(job = delivery_job.id, "live delivery expired in flight");
+            return Ok(AttemptOutcome::Skipped);
+        };
+        result
+    } else {
+        send.await
+    };
+    let style = result.map_err(|e| DeliveryFailure::from_federation(&e, hidden_service))?;
     // The outbound path never records a *positive* verdict: a `200` is not
     // proof (a peer can 200 an inbox POST then asynchronously drop an activity
     // whose signature it couldn't parse — upstream Pleroma does this on RFC
@@ -910,6 +839,7 @@ mod tests {
             activity: json!({ "id": id }),
             synchronize_followers: false,
             attempts: 1,
+            expires_at: None,
         }
     }
 
@@ -931,6 +861,10 @@ mod tests {
     }
 
     async fn local_account(pool: &PgPool) -> i64 {
+        named_account(pool, "alice").await
+    }
+
+    async fn named_account(pool: &PgPool, username: &str) -> i64 {
         let rsa = plamenu_ap::keys::generate_keypair().unwrap();
         let ed = plamenu_ap::keys::generate_ed25519_keypair();
         let config = test_config();
@@ -939,7 +873,7 @@ mod tests {
         let account = account::create_local_normalized_legacy(
             &mut *tx,
             account::NewLocalAccount {
-                username: "alice",
+                username,
                 display_name: "",
                 note: "",
                 public_key_pem: &rsa.public_pem,
@@ -1396,8 +1330,12 @@ mod tests {
     async fn delivered_job_completes_when_reachability_success_write_fails(pool: PgPool) {
         let account_id = local_account(&pool).await;
         set_emissions(&pool, false, false).await;
-        let before = reachability::record_failure(&pool, "failed.example", "transient", "timeout")
+        reachability::record_failure(&pool, "failed.example", 0, "transient", "timeout", None)
             .await
+            .unwrap();
+        let before = reachability::find(&pool, "failed.example")
+            .await
+            .unwrap()
             .unwrap();
         sqlx::raw_sql(
             "CREATE FUNCTION reject_success() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -1429,20 +1367,13 @@ mod tests {
             .unwrap();
         assert_eq!(after.consecutive_failures, before.consecutive_failures);
         assert_eq!(after.last_success_at, before.last_success_at);
-        let cached = cache
-            .reachability(&pool, "failed.example")
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(cached.consecutive_failures, before.consecutive_failures);
-        assert_eq!(cached.last_success_at, before.last_success_at);
     }
 
     #[sqlx::test(migrations = "../db/migrations")]
     async fn delivered_job_retains_lease_and_closes_breaker_when_completion_fails(pool: PgPool) {
         let account_id = local_account(&pool).await;
         set_emissions(&pool, false, false).await;
-        reachability::record_failure(&pool, "failed.example", "transient", "timeout")
+        reachability::record_failure(&pool, "failed.example", 0, "transient", "timeout", None)
             .await
             .unwrap();
         sqlx::raw_sql(
@@ -1486,13 +1417,6 @@ mod tests {
             .unwrap();
         assert_eq!(after.consecutive_failures, 0);
         assert!(after.last_success_at.is_some());
-        let cached = cache
-            .reachability(&pool, "failed.example")
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(cached.consecutive_failures, 0);
-        assert!(cached.last_success_at.is_some());
     }
 
     #[test]
@@ -1563,39 +1487,6 @@ mod tests {
             )
             .remote
         );
-    }
-
-    #[test]
-    fn high_value_detection_keeps_mentions_and_relationship_changes() {
-        for kind in [
-            "Follow", "Accept", "Reject", "Undo", "Block", "Move", "Delete", "Flag",
-        ] {
-            assert!(is_high_value(&json!({"type": kind})), "{kind}");
-        }
-        // Public fan-out is low-value…
-        assert!(!is_high_value(&json!({
-            "type": "Create",
-            "to": ["https://www.w3.org/ns/activitystreams#Public"],
-            "cc": ["https://plamenu.test/users/alice/followers"],
-        })));
-        // …but a mention/DM addressed to a specific actor is not.
-        assert!(is_high_value(&json!({
-            "type": "Create",
-            "to": ["https://remote.example/users/bob"],
-        })));
-        assert!(is_high_value(&json!({
-            "type": "Create",
-            "to": ["https://www.w3.org/ns/activitystreams#Public"],
-            "cc": ["https://plamenu.test/users/alice/followers",
-                   "https://remote.example/users/bob"],
-        })));
-        // Boosts and reactions stay low-value even though they cc the author.
-        assert!(!is_high_value(&json!({
-            "type": "Announce",
-            "to": ["https://www.w3.org/ns/activitystreams#Public"],
-            "cc": ["https://remote.example/users/bob"],
-        })));
-        assert!(!is_high_value(&json!({"type": "Like"})));
     }
 
     fn state_with(pool: &PgPool, federation: &Arc<CountingFederation>) -> AppState {
@@ -1689,206 +1580,221 @@ mod tests {
     }
 
     #[sqlx::test(migrations = "../db/migrations")]
-    async fn open_breaker_skips_fanout_but_keeps_high_value_and_probes(pool: PgPool) {
-        let account_id = local_account(&pool).await;
-        // A host four days into an open breaker, with the probe slot taken.
-        sqlx::query!(
-            "INSERT INTO host_reachability
-                 (host, consecutive_failures, unreachable_since, next_probe_at)
-             VALUES ('down.example', 20, now() - interval '4 days',
-                     now() + interval '1 hour')"
+    async fn expired_view_never_reaches_transport_and_failed_fresh_view_is_not_retried(
+        pool: PgPool,
+    ) {
+        let signer = local_account(&pool).await;
+        let peer = Arc::new(CountingFederation::default());
+        let state = state_with(&pool, &peer);
+        let inbox = "https://peer.example/inbox";
+        let view = json!({"type":"View","id":"lease"});
+        job::enqueue_from_instance(
+            &pool,
+            inbox,
+            &json!({"type":"View",
+            "result":{"type":"InteractionCounter","interactionType":"WatchAction"},
+            "expires":"2020-01-01T00:00:00Z"}),
         )
-        .execute(&pool)
         .await
         .unwrap();
-
-        let fanout = json!({
-            "id": 1, "type": "Create",
-            "to": ["https://www.w3.org/ns/activitystreams#Public"],
-            "cc": ["https://plamenu.test/users/alice/followers"],
-        });
-        let follow = json!({"id": 2, "type": "Follow"});
-
-        // Low-value fan-out is dropped without touching the wire.
-        let federation = Arc::new(CountingFederation::default());
-        let state = state_with(&pool, &federation);
-        job::enqueue(&pool, account_id, "https://down.example/inbox", &fanout)
-            .await
-            .unwrap();
         assert_eq!(run_due(&state).await, 1);
-        assert_eq!(federation.deliveries.lock_or_recover().len(), 0);
+        assert!(peer.deliveries.lock_or_recover().is_empty());
         assert_eq!(job::pending_count(&pool).await.unwrap(), 0);
-
-        // A high-value delivery still goes out (and, succeeding, closes the
-        // breaker).
-        job::enqueue(&pool, account_id, "https://down.example/inbox", &follow)
+        for seconds in [-5_i32, 45] {
+            let id = job::enqueue(&pool, signer, inbox, &view).await.unwrap();
+            sqlx::query(
+                "UPDATE delivery_jobs SET expires_at=now()+make_interval(secs=>$2) WHERE id=$1",
+            )
+            .bind(id)
+            .bind(f64::from(seconds))
+            .execute(&pool)
+            .await
+            .unwrap();
+            *peer.fail_with.lock_or_recover() = Some(FailSpec::Status(502));
+            assert_eq!(run_due(&state).await, 1);
+            assert_eq!(job::pending_count(&pool).await.unwrap(), 0);
+            assert_eq!(
+                peer.deliveries.lock_or_recover().len(),
+                usize::from(seconds > 0)
+            );
+        }
+        job::enqueue(&pool, signer, inbox, &json!({"type":"View","id":"vod"}))
             .await
             .unwrap();
         assert_eq!(run_due(&state).await, 1);
-        assert_eq!(federation.deliveries.lock_or_recover().len(), 1);
-        let row = plamenu_db::reachability::find(&pool, "down.example")
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(
-            row.unreachable_since.is_none(),
-            "success closed the breaker"
-        );
+        assert_eq!(job::pending_count(&pool).await.unwrap(), 1);
     }
 
-    #[sqlx::test(migrations = "../db/migrations")]
-    async fn open_breaker_lets_one_probe_through_per_interval(pool: PgPool) {
-        let account_id = local_account(&pool).await;
-        // Probe slot free (`next_probe_at` NULL): the first low-value job is
-        // the probe, the second is skipped.
-        sqlx::query!(
-            "INSERT INTO host_reachability (host, consecutive_failures, unreachable_since)
-             VALUES ('down.example', 20, now() - interval '4 days')"
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-        let fanout = |id: i64| {
-            json!({
-                "id": id, "type": "Create",
-                "to": ["https://www.w3.org/ns/activitystreams#Public"],
-            })
+    #[derive(Default)]
+    struct RecoveryPeer {
+        up: std::sync::atomic::AtomicBool,
+        arrivals: Mutex<Vec<std::time::Instant>>,
+        healthy_arrivals: AtomicUsize,
+    }
+
+    async fn recovery_peer(pool: &PgPool) -> (AppState, Arc<RecoveryPeer>, JoinHandle<()>) {
+        use axum::http::{HeaderMap, StatusCode, Uri};
+        use plamenu_federation::{FederationClient, ProxyConfig};
+        use std::time::Instant;
+
+        let peer = Arc::new(RecoveryPeer::default());
+        let receive = {
+            let peer = peer.clone();
+            move |uri: Uri, headers: HeaderMap| {
+                let peer = peer.clone();
+                async move {
+                    assert!(headers.contains_key("signature"));
+                    if uri.host() == Some("healthy.onion") {
+                        peer.healthy_arrivals.fetch_add(1, Ordering::SeqCst);
+                        return StatusCode::ACCEPTED;
+                    }
+                    peer.arrivals.lock_or_recover().push(Instant::now());
+                    if peer.up.load(Ordering::SeqCst) {
+                        StatusCode::ACCEPTED
+                    } else {
+                        StatusCode::BAD_GATEWAY
+                    }
+                }
+            }
         };
-
-        let federation = Arc::new(CountingFederation::default());
-        // The probe fails (the host is still down) so the breaker stays open.
-        *federation.fail_with.lock_or_recover() = Some(FailSpec::Status(500));
-        let state = state_with(&pool, &federation);
-        job::enqueue(&pool, account_id, "https://down.example/inbox", &fanout(1))
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let proxy = format!("http://{}", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            axum::serve(
+                listener,
+                axum::Router::new().fallback(axum::routing::post(receive)),
+            )
             .await
             .unwrap();
-        job::enqueue(&pool, account_id, "https://down.example/inbox", &fanout(2))
+        });
+        let client = FederationClient::new("delivery-recovery-test", true)
+            .unwrap()
+            .with_proxies(&ProxyConfig {
+                onion_proxy_url: Some(proxy),
+                ..Default::default()
+            })
+            .unwrap();
+        let config = test_config();
+        let keyring = Arc::new(crate::crypto::FederationKeyring::from_config(&config).unwrap());
+        let http = Arc::new(crate::federation::HttpFederation::new(
+            client,
+            pool.clone(),
+            config.domain.clone(),
+            keyring,
+        ));
+        let state =
+            AppState::new(pool.clone(), config, http, Arc::new(MemoryStore::default())).unwrap();
+        (state, peer, server)
+    }
+
+    /// Count signed requests at the HTTP receiver across concurrent workers,
+    /// different signers and multiple inbox paths.
+    #[sqlx::test(migrations = "../db/migrations")]
+    async fn recovering_peer_drains_at_one_post_per_slot(pool: PgPool) {
+        let (state, peer, server) = recovery_peer(&pool).await;
+        set_emissions(&pool, false, false).await;
+        let signers = [
+            local_account(&pool).await,
+            named_account(&pool, "bob").await,
+        ];
+        for i in 0..3 {
+            job::enqueue(
+                &pool,
+                signers[i % 2],
+                "http://recovering.onion/inbox",
+                &json!({"type":"Follow","id":i}),
+            )
             .await
             .unwrap();
-
-        assert_eq!(run_due(&state).await, 2);
-        // Exactly one probe hit the wire; the probe failure re-queues it, the
-        // skipped job is gone.
-        assert_eq!(federation.deliveries.lock_or_recover().len(), 1);
-        assert_eq!(job::pending_count(&pool).await.unwrap(), 1);
-        let row = plamenu_db::reachability::find(&pool, "down.example")
+            assert_eq!(run_due(&state).await, 1);
+        }
+        assert_eq!(peer.arrivals.lock_or_recover().len(), 3);
+        let failure = reachability::find(&pool, "recovering.onion")
             .await
             .unwrap()
             .unwrap();
-        assert!(row.unreachable_since.is_some());
-        assert!(row.next_probe_at.is_some(), "probe slot is paced");
-    }
-
-    /// Write-through, success direction: the per-batch reachability cache
-    /// must see a mid-batch success immediately. A high-value delivery that
-    /// closes the breaker makes the *next* job in the same batch deliverable —
-    /// exactly what the uncached worker did by re-reading the row per job. A
-    /// stale cache would skip the second job here.
-    #[sqlx::test(migrations = "../db/migrations")]
-    async fn success_mid_batch_closes_the_breaker_for_the_rest_of_the_batch(pool: PgPool) {
-        let account_id = local_account(&pool).await;
-        // Four days unreachable, probe slot taken: low-value only passes if
-        // the breaker actually closes mid-batch.
-        sqlx::query!(
-            "INSERT INTO host_reachability
-                 (host, consecutive_failures, unreachable_since, next_probe_at)
-             VALUES ('down.example', 20, now() - interval '4 days',
-                     now() + interval '1 hour')"
+        assert!(failure.unreachable_since.is_some());
+        assert!(
+            failure.next_probe_at.unwrap()
+                >= failure.last_failure_at.unwrap() + time::Duration::seconds(59)
+        );
+        for i in 0..80 {
+            job::enqueue(
+                &pool,
+                signers[i % 2],
+                &format!("http://recovering.onion/users/{i}/inbox"),
+                &json!({"type":"Follow","id":i+3}),
+            )
+            .await
+            .unwrap();
+        }
+        job::enqueue(
+            &pool,
+            signers[0],
+            "http://healthy.onion/inbox",
+            &json!({"type":"Follow","id":"control"}),
+        )
+        .await
+        .unwrap();
+        tokio::join!(run_due(&state), run_due(&state));
+        assert_eq!(peer.arrivals.lock_or_recover().len(), 3);
+        assert_eq!(peer.healthy_arrivals.load(Ordering::SeqCst), 1);
+        // Advance the long outage timer. Exercise actual wall-clock spacing
+        // for recovery. Each round races two full batches of claimed work.
+        peer.up.store(true, Ordering::SeqCst);
+        sqlx::query(
+            "UPDATE host_reachability SET next_probe_at=now() WHERE host='recovering.onion'",
         )
         .execute(&pool)
         .await
         .unwrap();
-
-        let federation = Arc::new(CountingFederation::default());
-        let state = state_with(&pool, &federation);
-        job::enqueue(
-            &pool,
-            account_id,
-            "https://down.example/inbox",
-            &json!({"id": 1, "type": "Follow"}),
-        )
-        .await
-        .unwrap();
-        job::enqueue(
-            &pool,
-            account_id,
-            "https://down.example/inbox",
-            &json!({
-                "id": 2, "type": "Create",
-                "to": ["https://www.w3.org/ns/activitystreams#Public"],
-            }),
-        )
-        .await
-        .unwrap();
-
-        assert_eq!(run_due(&state).await, 2);
-        assert_eq!(
-            federation.deliveries.lock_or_recover().len(),
-            2,
-            "the follow's success must unblock the same batch's fan-out"
-        );
+        for expected in 4..=6 {
+            tokio::join!(run_due(&state), run_due(&state));
+            assert_eq!(peer.arrivals.lock_or_recover().len(), expected);
+            assert_eq!(run_due(&state).await, 0);
+            if expected < 6 {
+                tokio::time::sleep(
+                    job::next_due_delay(&pool).await.unwrap().unwrap() + Duration::from_millis(5),
+                )
+                .await;
+            }
+        }
+        {
+            let arrivals = peer.arrivals.lock_or_recover();
+            assert!(
+                arrivals[3..]
+                    .windows(2)
+                    .all(|w| w[1] - w[0] >= Duration::from_secs(2))
+            );
+        }
+        assert_eq!(job::pending_count(&pool).await.unwrap(), 80);
+        let attempts: i64 = sqlx::query_scalar("SELECT sum(attempts)::bigint FROM delivery_jobs")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(attempts, 3, "deferred jobs kept their attempt budget");
+        // Finish draining the entire backlog, advancing only the cooldown clock.
+        job::make_all_due(&pool).await.unwrap();
+        for total in 7..=86 {
+            sqlx::query(
+                "UPDATE host_reachability SET next_probe_at=now() WHERE host='recovering.onion'",
+            )
+            .execute(&pool)
+            .await
+            .unwrap();
+            tokio::join!(run_due(&state), run_due(&state));
+            assert_eq!(peer.arrivals.lock_or_recover().len(), total);
+        }
         assert_eq!(job::pending_count(&pool).await.unwrap(), 0);
-        let row = plamenu_db::reachability::find(&pool, "down.example")
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(row.unreachable_since.is_none());
-    }
-
-    /// Write-through, failure direction: a mid-batch failure that tips the
-    /// host into abandonment must stop the very next job of the same batch —
-    /// even a high-value one, since an abandoned host skips everything.
-    #[sqlx::test(migrations = "../db/migrations")]
-    async fn failure_mid_batch_marks_abandonment_for_the_rest_of_the_batch(pool: PgPool) {
-        let account_id = local_account(&pool).await;
-        // One transient failure away from abandonment, probe slot free.
-        sqlx::query!(
-            "INSERT INTO host_reachability (host, consecutive_failures, unreachable_since)
-             VALUES ('flaky.example', $1, now() - interval '4 days')",
-            reachability::ABANDON_AFTER_FAILURES - 1,
-        )
-        .execute(&pool)
-        .await
-        .unwrap();
-
-        let federation = Arc::new(CountingFederation::default());
-        *federation.fail_with.lock_or_recover() = Some(FailSpec::Status(500));
-        let state = state_with(&pool, &federation);
-        // The low-value probe fails and abandons the host; the follow behind
-        // it in the same batch must then be skipped, not delivered.
-        job::enqueue(
-            &pool,
-            account_id,
-            "https://flaky.example/inbox",
-            &json!({
-                "id": 1, "type": "Create",
-                "to": ["https://www.w3.org/ns/activitystreams#Public"],
-            }),
-        )
-        .await
-        .unwrap();
-        job::enqueue(
-            &pool,
-            account_id,
-            "https://flaky.example/inbox",
-            &json!({"id": 2, "type": "Follow"}),
-        )
-        .await
-        .unwrap();
-
-        assert_eq!(run_due(&state).await, 2);
-        assert_eq!(
-            federation.deliveries.lock_or_recover().len(),
-            1,
-            "only the probe may reach the wire; abandonment must stop the follow"
+        assert!(
+            reachability::find(&pool, "recovering.onion")
+                .await
+                .unwrap()
+                .unwrap()
+                .next_probe_at
+                .is_none()
         );
-        let row = plamenu_db::reachability::find(&pool, "flaky.example")
-            .await
-            .unwrap()
-            .unwrap();
-        assert!(row.abandoned_at.is_some(), "the probe failure abandons");
-        // The failed probe is requeued for retry; the skipped follow is gone.
-        assert_eq!(job::pending_count(&pool).await.unwrap(), 1);
+        server.abort();
     }
 
     #[sqlx::test(migrations = "../db/migrations")]
@@ -1898,7 +1804,7 @@ mod tests {
             "INSERT INTO host_reachability
                  (host, consecutive_failures, unreachable_since, abandoned_at)
              VALUES ('gone.example', $1, now() - interval '4 days', now())",
-            reachability::ABANDON_AFTER_FAILURES,
+            18_i32,
         )
         .execute(&pool)
         .await

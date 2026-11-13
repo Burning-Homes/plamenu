@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "WITH completed AS (DELETE FROM delivery_jobs WHERE id = $1)\n           SELECT delivery_succeeded($2, $1)",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "delivery_succeeded",
+        "type_info": "Void",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "c6daf47ea19c03ab8b2080a8336b79103c42b740f5e426e4d02142ed0a6c53b4"
+}

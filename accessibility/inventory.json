@@ -129,6 +129,7 @@
     "accessibility/verify-live-schedules.mjs": "b77cb25ee53755e37c5bcafff3fd47725dc6dfbc45a2a42da72c91e968e767ed",
     "accessibility/verify-local-caption-form.mjs": "3a93523242ad70d69d2bb2666fc6bf1388674c352e2a205b1001ffc59bb3935a",
     "accessibility/verify-local-chapter-editor.mjs": "38768c584710044cef1055cca189021d4a72e666fb1e765defffc3be82f5fe08",
+    "accessibility/verify-mastodon-chat.mjs": "36bb6ca6dc1ee82ea17b44356f7b8e67c05f1bdeb0483ee246f4ab72bbde4042",
     "accessibility/verify-mirror-playback.mjs": "d3f8b6c52fb241baa2ea8e03c53d8e22364b490bfda74bcb21b096a34f70bed6",
     "accessibility/verify-native-live-p2p.mjs": "865e9a2a767697dd143796e8b354f0bebb467de1b42c474c5d469a523129cbe2",
     "accessibility/verify-native-p2p.mjs": "7a137b55a75b8478ab9f1ecabd432e76b350d31029617f259b6e721816f999c7",

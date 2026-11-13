@@ -593,6 +593,62 @@ pub async fn serve(
     .await
 }
 
+/// Stable federation URL for rotating captures. Recheck publication and file
+/// permissions before answering even a conditional request.
+pub async fn live_poster(
+    State(state): State<AppState>,
+    Path((media_id, name)): Path<(i64, String)>,
+    headers: HeaderMap,
+) -> Result<Response, ApiError> {
+    const CACHE: &str = "public, max-age=30, must-revalidate";
+    let file = sqlx::query_scalar!(
+        r#"SELECT m.small_file_name AS "file!"
+        FROM public_native_videos p JOIN media_attachments m ON m.id=p.media_id
+        JOIN statuses s ON s.id=p.status_id
+        WHERE p.media_id=$1 AND p.uuid || '.jpg'=$2 AND s.visibility IN ('public','unlisted')
+          AND m.live_state IS NOT NULL AND m.small_file_name LIKE '%.liveposter.jpg'"#,
+        media_id,
+        name
+    )
+    .fetch_optional(&state.pool)
+    .await?
+    .ok_or(ApiError::NotFound)?;
+    if !media::public_file_allowed(&state.pool, &file).await? {
+        return Err(ApiError::NotFound);
+    }
+    let etag = format!("\"{file}\"");
+    if headers
+        .get(header::IF_NONE_MATCH)
+        .and_then(|v| v.to_str().ok())
+        .is_some_and(|v| {
+            v.split(',')
+                .map(str::trim)
+                .any(|s| s == "*" || s.trim_start_matches("W/") == etag)
+        })
+    {
+        return Ok((
+            StatusCode::NOT_MODIFIED,
+            [
+                (header::ETAG, etag),
+                (header::CACHE_CONTROL, CACHE.to_owned()),
+            ],
+        )
+            .into_response());
+    }
+    let mut headers = headers;
+    if headers
+        .get(header::IF_RANGE)
+        .is_some_and(|v| v.to_str().ok() != Some(&etag))
+    {
+        headers.remove(header::RANGE);
+    }
+    let mut response = stream_stored_file(&state, &file, "image/jpeg", CACHE, &headers).await?;
+    response
+        .headers_mut()
+        .insert(header::ETAG, etag.parse().map_err(|_| ApiError::NotFound)?);
+    Ok(response)
+}
+
 async fn serve_progressive(
     state: &AppState,
     file: &str,

@@ -1398,6 +1398,10 @@ pub fn router(state: AppState) -> Router {
             get(crate::video_mirrors::http::asset),
         )
         .route("/media/{file_name}", get(media::serve))
+        .route(
+            "/media/live/{media_id}/posters/{name}",
+            get(media::live_poster),
+        )
         .route("/media/{media_id}/download", get(media::download))
         .route("/media/{media_id}/captions.vtt", get(media::captions))
         .route(

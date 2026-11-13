@@ -790,10 +790,11 @@ Maintenance tasks for stored media
 Usage: plamenu media [OPTIONS] <COMMAND>
 
 Commands:
-  expire-caches   Run the configured cache-retention pass now; failed physical removals remain revoked and charged until the normal cleanup worker acknowledges
-  backfill-sizes  Fill in missing stored byte sizes for media, avatars, headers and emoji (backing the admin storage metrics). Stats each file on the media store; skips any whose file is missing
-  reconcile       Find stored files no database row references — orphans left by deletions that ran before the durable cleanup queue existed — and (with `--delete`) schedule them for removal. Reports counts only by default. Run during low upload activity: a brand-new upload whose row is not yet inserted would otherwise look orphaned
-  help            Print this message or the help of the given subcommand(s)
+  expire-caches         Run the configured cache-retention pass now; failed physical removals remain revoked and charged until the normal cleanup worker acknowledges
+  backfill-sizes        Fill in missing stored byte sizes for media, avatars, headers and emoji (backing the admin storage metrics). Stats each file on the media store; skips any whose file is missing
+  refresh-live-preview  Refresh the on-air poster. Subscribers receive the first frame and at most one routine refresh per hour
+  reconcile             Find stored files no database row references — orphans left by deletions that ran before the durable cleanup queue existed — and (with `--delete`) schedule them for removal. Reports counts only by default. Run during low upload activity: a brand-new upload whose row is not yet inserted would otherwise look orphaned
+  help                  Print this message or the help of the given subcommand(s)
 
 Options:
       --config <CONFIG>  TOML configuration file used by every command except `config generate` [default: plamenu.toml]
@@ -826,6 +827,22 @@ Options:
   -h, --help             Print help
 ```
 
+#### `plamenu media refresh-live-preview`
+
+```text
+$ plamenu media refresh-live-preview --help
+Refresh the on-air poster. Subscribers receive the first frame and at most one routine refresh per hour
+
+Usage: plamenu media refresh-live-preview [OPTIONS] <MEDIA_ID>
+
+Arguments:
+  <MEDIA_ID>
+
+Options:
+      --config <CONFIG>  TOML configuration file used by every command except `config generate` [default: plamenu.toml]
+  -h, --help             Print help
+```
+
 #### `plamenu media reconcile`
 
 ```text
@@ -852,7 +869,7 @@ Commands:
   fetch         Fetch a remote `ActivityPub` object and pretty-print it. Signed GET, following a permalink to the canonical `id` (paste a status URL or an actor URL). Nothing is stored
   webfinger     Resolve a `user@domain` handle via `WebFinger` and print every `ActivityPub` actor it advertises. Nothing is stored (unlike a real follow, no remote account row is created)
   queue         Inspect the outbound delivery queue
-  reachability  List the hosts the delivery breaker currently considers unreachable, with their failure streak and last error
+  reachability  Show hosts with delivery restrictions, their failure streaks and next delivery slots
   keys          Inspect, rotate, revoke, or rewrap normalized federation keys
   help          Print this message or the help of the given subcommand(s)
 
@@ -902,7 +919,7 @@ Inspect the outbound delivery queue
 Usage: plamenu federation queue [OPTIONS] <COMMAND>
 
 Commands:
-  inspect  Summarize the queue: total/due counts, when the next job fires, and the worst per-host backlogs
+  inspect  Show queued, due and expired deliveries, the next wake-up and per-host backlogs
   help     Print this message or the help of the given subcommand(s)
 
 Options:
@@ -914,7 +931,7 @@ Options:
 
 ```text
 $ plamenu federation queue inspect --help
-Summarize the queue: total/due counts, when the next job fires, and the worst per-host backlogs
+Show queued, due and expired deliveries, the next wake-up and per-host backlogs
 
 Usage: plamenu federation queue inspect [OPTIONS]
 
@@ -927,7 +944,7 @@ Options:
 
 ```text
 $ plamenu federation reachability --help
-List the hosts the delivery breaker currently considers unreachable, with their failure streak and last error
+Show hosts with delivery restrictions, their failure streaks and next delivery slots
 
 Usage: plamenu federation reachability [OPTIONS]
 

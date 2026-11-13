@@ -163,7 +163,7 @@ enum MediaCommand {
     /// emoji (backing the admin storage metrics). Stats each file on the
     /// media store; skips any whose file is missing.
     BackfillSizes,
-    /// Capture and federate a new preview from an on-air broadcast without interrupting it.
+    /// Refresh the on-air poster. Subscribers receive the first frame and at most one routine refresh per hour.
     RefreshLivePreview { media_id: i64 },
     /// Find stored files no database row references — orphans left by deletions
     /// that ran before the durable cleanup queue existed — and (with `--delete`)
@@ -198,8 +198,7 @@ enum FederationCommand {
     /// Inspect the outbound delivery queue.
     #[command(subcommand)]
     Queue(FederationQueueCommand),
-    /// List the hosts the delivery breaker currently considers unreachable,
-    /// with their failure streak and last error.
+    /// Show hosts with delivery restrictions, their failure streaks and next delivery slots.
     Reachability,
     /// Inspect, rotate, revoke, or rewrap normalized federation keys.
     #[command(subcommand)]
@@ -251,8 +250,7 @@ enum FederationKeysCommand {
 
 #[derive(Subcommand)]
 enum FederationQueueCommand {
-    /// Summarize the queue: total/due counts, when the next job fires, and the
-    /// worst per-host backlogs.
+    /// Show queued, due and expired deliveries, the next wake-up and per-host backlogs.
     Inspect,
 }
 
@@ -546,6 +544,7 @@ async fn run(cli: Cli) -> Result<(), AnyError> {
 /// Initializes shared services under the server or CLI writer-session monitor.
 async fn initialize_state(config: Config, seed_mirror: bool) -> Result<AppState, AnyError> {
     let pool = plamenu_db::connect_and_migrate(&config.database_url, config.db_pool_size).await?;
+    plamenu_db::job::backfill_destination_hosts(&pool).await?;
     let legacy_actor_uris =
         account::backfill_legacy_local_actor_uris(&pool, &config.domain).await?;
     if legacy_actor_uris > 0 {
@@ -1878,7 +1877,8 @@ async fn federation_webfinger(state: &AppState, acct: &str) -> Result<(), AnyErr
 async fn federation_queue_inspect(state: &AppState) -> Result<(), AnyError> {
     let pending = plamenu_db::job::pending_count(&state.pool).await?;
     let due = plamenu_db::job::due_count(&state.pool).await?;
-    println!("delivery queue: {pending} queued, {due} due now");
+    let expired = plamenu_db::job::expired_count(&state.pool).await?;
+    println!("delivery queue: {pending} queued, {due} due now, {expired} expired");
     match plamenu_db::job::next_due_delay(&state.pool).await? {
         None => println!("next job:       (queue empty)"),
         Some(delay) if delay.is_zero() => println!("next job:       due now"),
@@ -1900,16 +1900,14 @@ async fn federation_queue_inspect(state: &AppState) -> Result<(), AnyError> {
     Ok(())
 }
 
-/// `plamenu federation reachability` — the circuit breaker's open hosts:
-/// those with a failure streak long enough that low-value fan-out is being
-/// skipped, newest-broken last.
+/// Show cooldown, paced recovery and abandoned hosts.
 async fn federation_reachability(state: &AppState) -> Result<(), AnyError> {
     let hosts = plamenu_db::reachability::unreachable_hosts(&state.pool).await?;
     if hosts.is_empty() {
-        println!("no hosts are currently marked unreachable");
+        println!("no hosts currently have delivery restrictions");
         return Ok(());
     }
-    println!("{} host(s) marked unreachable:", hosts.len());
+    println!("{} host(s) with delivery restrictions:", hosts.len());
     for host in hosts {
         let state_note = if host.abandoned_at.is_some() {
             " (abandoned)"
@@ -1921,6 +1919,9 @@ async fn federation_reachability(state: &AppState) -> Result<(), AnyError> {
             "  {}{state_note}: {} consecutive failures, last {class}",
             host.host, host.consecutive_failures
         );
+        if let Some(slot) = host.next_probe_at.filter(|_| host.abandoned_at.is_none()) {
+            print!(", next delivery slot {slot}");
+        }
         if let Some(error) = &host.last_error {
             print!(" — {error}");
         }

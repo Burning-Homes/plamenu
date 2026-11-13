@@ -1,0 +1,14 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE delivery_jobs SET lease_owner=NULL, run_at=now()\n        WHERE lease_owner=$1 AND id<>$1",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "52bad11c87d185be5c0f5d7157dcf08350e21180da062e61a2fe0b343698ea77"
+}

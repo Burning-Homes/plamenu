@@ -7465,7 +7465,7 @@ async fn admin_overview_shows_stats(pool: PgPool) {
     // O1/O2: the delivery roll-up, linking into the instances detail tables.
     assert!(overview.body.contains("Federation delivery"));
     assert!(overview.body.contains("Queued deliveries"));
-    assert!(overview.body.contains("Unreachable hosts"));
+    assert!(overview.body.contains("Hosts with delivery restrictions"));
     assert!(overview.body.contains("/admin/instances#delivery-health"));
 }
 
@@ -9917,8 +9917,10 @@ async fn admin_instances_show_delivery_health(pool: PgPool) {
     reachability::record_failure(
         &pool,
         "down.example",
+        1,
         reachability::CLASS_TRANSIENT,
         "timeout",
+        None,
     )
     .await
     .unwrap();
