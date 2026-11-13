@@ -288,7 +288,9 @@ async fn rejects_foreign_folders_and_invisible_posts(pool: PgPool) {
             .body
             .contains("private folder name")
     );
+    assert_eq!(reader.get("/").await.cache_control, "private, no-cache");
     let timeline = reader.get("/public").await;
+    assert_eq!(timeline.cache_control, "private, no-cache");
     assert!(timeline.body.contains("data-bookmark-template") && timeline.body.contains("Mine"));
     assert!(!timeline.body.contains("private folder name"));
     assert!(

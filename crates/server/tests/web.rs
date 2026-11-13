@@ -2478,16 +2478,6 @@ async fn pwa_install_surface_is_complete(pool: PgPool) {
             .body
             .contains(r#"window.addEventListener("pageshow", resume)"#)
     );
-    assert!(
-        script
-            .body
-            .contains(r#"const pagerHistoryKey = "plamenuPager""#)
-    );
-    assert!(
-        script
-            .body
-            .contains("await restorePagerPosition(container, saved)")
-    );
 }
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]

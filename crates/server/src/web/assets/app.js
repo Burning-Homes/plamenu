@@ -3419,22 +3419,8 @@
   // On first render the sentinel is the top of the initial page, already on
   // screen, so page two is fetched straight away. The "Load older" pager link
   // stays in the DOM and clickable as the no-JS / fallback path.
-  //
-  // Browsers can restore the entire expanded DOM from the back/forward cache,
-  // but that cache is deliberately best-effort. For a normal history reload,
-  // remember which cursor pages were appended and the first visible post.
-  // Replaying those cursors before restoring the post keeps Back reliable even
-  // when the browser has discarded the old document.
   let sentinel = null; // first item of the last loaded page, or null when exhausted
   let checkScheduled = false;
-  let loadedPageUrls = [];
-
-  const pagerHistoryKey = "plamenuPager";
-
-  function pagerLocation() {
-    return `${window.location.pathname}${window.location.search}`;
-  }
-
   function localPagerUrl(value) {
     try {
       const url = new URL(value, window.location.href);
@@ -3445,112 +3431,14 @@
     }
   }
 
-  function savedPagerHistory() {
-    const saved = history.state?.[pagerHistoryKey];
-    if (
-      !saved ||
-      saved.location !== pagerLocation() ||
-      !Array.isArray(saved.pages)
-    ) return null;
-    return saved;
-  }
-
-  function visiblePagedAnchor(container) {
-    // Feed cards have stable post ids, including cards nested inside a thread
-    // group. Other paged surfaces may put an id on their direct children.
-    const candidates = container.querySelectorAll(
-      "article.status[id], :scope > [id]",
-    );
-    for (const candidate of candidates) {
-      const rect = candidate.getBoundingClientRect();
-      if (rect.bottom > 0 && rect.top < window.innerHeight) {
-        return { id: candidate.id, offset: rect.top };
-      }
-    }
-    return null;
-  }
-
-  function savePagerHistory() {
-    const container = document.querySelector("[data-paged]");
-    if (!container) return;
-    const current = history.state;
-    const state = current && typeof current === "object" ? current : {};
-    history.replaceState(
-      {
-        ...state,
-        [pagerHistoryKey]: {
-          location: pagerLocation(),
-          pages: loadedPageUrls,
-          scrollY: window.scrollY,
-          anchor: visiblePagedAnchor(container),
-        },
-      },
-      "",
-      window.location.href,
-    );
-  }
-
-  function restorePagerPosition(container, saved) {
-    const apply = () => {
-      const anchor = saved.anchor;
-      const target = anchor?.id ? document.getElementById(anchor.id) : null;
-      if (target && container.contains(target) && Number.isFinite(anchor.offset)) {
-        const top = window.scrollY + target.getBoundingClientRect().top;
-        window.scrollTo(0, top - anchor.offset);
-      } else if (Number.isFinite(saved.scrollY)) {
-        window.scrollTo(0, saved.scrollY);
-      }
-    };
-    // Native history restoration runs around `pageshow`. Apply our position
-    // one frame later so a scroll offset clamped against the short first page
-    // cannot overwrite the restored card after its older pages are replayed.
-    return new Promise((resolve) => requestAnimationFrame(() => {
-      apply();
-      requestAnimationFrame(() => {
-        apply();
-        resolve();
-      });
-    }));
-  }
-
-  async function watchPager(root) {
+  function watchPager(root) {
     const container = root.querySelector("[data-paged]");
     if (!container || !root.querySelector(".pager, .admin-pager")) return;
     if (container.dataset.pagerBound) return;
     container.dataset.pagerBound = "1";
     sentinel = container.firstElementChild || null;
-    const saved = savedPagerHistory();
-    // TODO FIXME: restorePagerPosition disabled due to implementation
-    // being naive (can trigger rapid load of any amount of pages that
-    // user scrolled through) and unreliable (can trigger on any
-    // page load, not just `back` action). Does more harm than good
-    // in the current state. Preferably repair the bfcache issue.
-    // This comment being there means bfcache issue is still not fixed.
-    // If not possible, rework whatever this is into loading
-    // the page that contains last seen post, either automatically with
-    // notice for the user and only on an actual `back` navigation,
-    // or as non-obtrusive button to jump to last seen page.
-    if (false && saved) {
-      // `pageshow` follows the browser's own scroll restoration. Start
-      // listening before replaying pages so even a fast load cannot beat us.
-      const shown = document.readyState === "complete"
-        ? Promise.resolve()
-        : new Promise((resolve) => {
-          window.addEventListener("pageshow", resolve, { once: true });
-        });
-      loadedPageUrls = [];
-      for (const value of saved.pages) {
-        const url = localPagerUrl(value);
-        if (!url || !(await loadMore(url, true))) break;
-        loadedPageUrls.push(url);
-      }
-      await shown;
-      await restorePagerPosition(container, saved);
-    }
     window.addEventListener("scroll", scheduleCheck, { passive: true });
     window.addEventListener("resize", scheduleCheck, { passive: true });
-    window.addEventListener("pagehide", savePagerHistory);
-    savePagerHistory();
     scheduleCheck();
   }
 
@@ -3574,12 +3462,12 @@
     }
   }
 
-  async function loadMore(savedUrl = null, restoring = false) {
+  async function loadMore() {
     const pager = document.querySelector(".pager, .admin-pager");
     const link = pager?.querySelector("a");
-    if (!link || pager.dataset.loading) return false;
-    const requestUrl = localPagerUrl(savedUrl || link.href);
-    if (!requestUrl) return false;
+    if (!link || pager.dataset.loading) return;
+    const requestUrl = localPagerUrl(link.href);
+    if (!requestUrl) return;
     pager.dataset.loading = "1";
     try {
       const res = await fetch(requestUrl, {
@@ -3611,17 +3499,11 @@
       // next fetch fires when the reader reaches it. No next pager means the
       // feed is exhausted — stop watching.
       sentinel = nextPager ? firstNew : null;
-      if (!restoring) {
-        loadedPageUrls.push(requestUrl);
-        savePagerHistory();
-      }
       // A large jump can leave the new sentinel still at or above the fold;
       // re-check so we keep pulling pages until the feed extends below it again.
-      if (!restoring) maybeLoadMore();
-      return true;
+      maybeLoadMore();
     } catch (_err) {
       delete pager.dataset.loading; // let a manual click retry
-      return false;
     }
   }
 
@@ -6807,10 +6689,15 @@
     document.addEventListener('plamenu:inbox-refresh', refresh);
     document.addEventListener('visibilitychange', refresh);
     if ('BroadcastChannel' in window) {
-      const channel = new BroadcastChannel('plamenu-inbox-state');
-      channel.addEventListener('message', refresh);
-      channel.postMessage('refresh');
-      window.addEventListener('pagehide', () => channel.close(), {once: true});
+      let channel;
+      const open = () => {
+        channel = new BroadcastChannel('plamenu-inbox-state');
+        channel.addEventListener('message', refresh);
+        channel.postMessage('refresh');
+      };
+      open();
+      window.addEventListener('pagehide', () => channel.close());
+      window.addEventListener('pageshow', event => { if (event.persisted) open(); });
     }
   }
 

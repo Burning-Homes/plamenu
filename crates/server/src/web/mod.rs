@@ -138,6 +138,45 @@ pub(crate) fn badge_color(color: &str) -> Option<&str> {
         .then_some(color)
 }
 
+// A personalized timeline may be resumed from the native back/forward cache.
+// Shared caches cannot store it, and HTTP cache reuse requires revalidation.
+async fn timeline_cache(
+    request: axum::extract::Request,
+    next: axum::middleware::Next,
+) -> axum::response::Response {
+    use axum::http::{HeaderValue, header};
+
+    let signed_in = session::raw_session_token(request.headers()).is_some();
+    let mut response = next.run(request).await;
+    if response.status().is_success()
+        && response
+            .headers()
+            .get(header::CONTENT_TYPE)
+            .is_some_and(|value| value.as_bytes().starts_with(b"text/html"))
+    {
+        let headers = response.headers_mut();
+        headers.append(header::VARY, HeaderValue::from_static("Cookie"));
+        if signed_in {
+            headers
+                .entry(header::CACHE_CONTROL)
+                .or_insert(HeaderValue::from_static("private, no-cache"));
+        }
+    }
+    response
+}
+
+fn timelines() -> Router<AppState> {
+    Router::new()
+        .route("/", get(pages::home))
+        .route("/public", get(pages::public))
+        .route("/explore", get(explore::posts))
+        .route("/favourites", get(pages::favourites))
+        .route("/lists/{id}", get(lists::timeline))
+        .route("/tags/{tag}", get(pages::tag))
+        .route("/{handle}", get(pages::profile))
+        .route_layer(axum::middleware::from_fn(timeline_cache))
+}
+
 /// The web UI routes, mounted at the site root alongside the API and AP
 /// surfaces.
 ///
@@ -151,6 +190,7 @@ pub(crate) fn badge_color(color: &str) -> Option<&str> {
 #[allow(clippy::too_many_lines)]
 pub fn router() -> Router<AppState> {
     Router::new()
+        .merge(timelines())
         .merge(chat::router())
         .route("/settings/storage", get(upload_storage::personal))
         .route("/uploads/library", get(compose_media::results))
@@ -160,7 +200,6 @@ pub fn router() -> Router<AppState> {
             "/videos/{media_id}/transcript/{language}",
             get(caption_transcripts::show),
         )
-        .route("/", get(pages::home))
         .route("/music", get(music::index))
         .route("/music/tools", get(music::tools))
         .route("/music/open", get(music_discovery::open))
@@ -440,7 +479,6 @@ pub fn router() -> Router<AppState> {
         .route("/web/video-playlists", post(video_playlists::create))
         .route("/web/video-playlists/import", post(video_playlists::import))
         .route("/web/video-playlists/{id}", post(video_playlists::change))
-        .route("/public", get(pages::public))
         .route(
             "/web/discover/servers/{id}/icon",
             get(discovery::server_icon),
@@ -466,7 +504,6 @@ pub fn router() -> Router<AppState> {
         .route("/discover/communities", get(discovery::community_index))
         .route("/web/discover/{id}/open", post(discovery::open))
         .route("/web/discover/{id}/dismiss", post(discovery::dismiss))
-        .route("/explore", get(explore::posts))
         .route("/explore/hashtags", get(explore::hashtags))
         .route("/explore/links", get(explore::links))
         .route("/people", get(people::people))
@@ -540,7 +577,6 @@ pub fn router() -> Router<AppState> {
             post(actions::conversation_remove),
         )
         .merge(bookmark_folders::router())
-        .route("/favourites", get(pages::favourites))
         .route("/webxdc", get(webxdc::index))
         .route("/webxdc/library", get(webxdc::library))
         .route(
@@ -965,7 +1001,6 @@ pub fn router() -> Router<AppState> {
             "/web/groups/{id}/posts/{status}/pin",
             post(groups::post_pin_action),
         )
-        .route("/lists/{id}", get(lists::timeline))
         .route("/lists/{id}/edit", get(lists::edit_form))
         .route("/lists/{id}/members", get(lists::members_page))
         .route("/web/lists/{id}/edit", post(lists::update_action))
@@ -1056,7 +1091,6 @@ pub fn router() -> Router<AppState> {
             "/web/settings/account/delete",
             post(settings::delete_account_action),
         )
-        .route("/tags/{tag}", get(pages::tag))
         .route("/web/tags/{tag}/follow", post(actions::tag_follow))
         .route("/web/tags/{tag}/unfollow", post(actions::tag_unfollow))
         .route("/interact", get(interact::page).post(interact::submit))
@@ -1204,7 +1238,6 @@ pub fn router() -> Router<AppState> {
         .merge(admin::router())
         .merge(import_upload_route())
         .merge(compose_route())
-        .route("/{handle}", get(pages::profile))
         // A static second segment, so matchit prefers it over the profile
         // thread/engagement param routes below.
         .route("/{handle}/collections/{id}", get(collections::public_page))
