@@ -90,7 +90,7 @@ async function journey(page,noScript,info) {
   await live.locator('[name="latency"]').selectOption('low');
   await open(page,'Schedule and reuse');
   await live.locator('[name="scheduled_at"]').fill('2020-01-01T12:00');
-  await live.getByRole('button',{name:'Continue to camera setup',exact:true}).press('Enter');
+  await live.getByRole('button',{name:'Continue to broadcast setup',exact:true}).press('Enter');
   // Validation happens before creation, so this journey leaves no broadcast.
   await expect(page.getByRole('alert')).toBeVisible();
   live=page.locator('form[action="/web/videos/live"]');
@@ -111,8 +111,8 @@ async function journey(page,noScript,info) {
   if(await broadcastLink.count()) {
     await broadcastLink.press('Enter');
     if(!noScript) {
-      await expect(page.getByRole('button',{name:'Use camera and microphone',exact:true})).toBeVisible();
-      expect(await page.locator('[data-live-camera]').evaluate(e=>e.getBoundingClientRect().top))
+      await expect(page.getByRole('button',{name:'Start preview',exact:true})).toBeVisible();
+      expect(await page.locator('[data-live-prepare]').evaluate(e=>e.getBoundingClientRect().top))
         .toBeLessThan(await page.locator('summary').filter({hasText:'Schedule and reuse'}).evaluate(e=>e.getBoundingClientRect().top));
     }
     await open(page,'External encoder and stream key');

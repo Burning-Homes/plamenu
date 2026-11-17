@@ -46,8 +46,8 @@ remote videos use the same playback controls. Thumbnail previews appear when
 available, and native controls remain available without scripts.
 
 Choose **Go live**, create a channel if this is your first broadcast, and give
-the broadcast a title and audience. **Continue to camera setup** opens camera
-and screen controls immediately. Granting capture permission only opens a
+the broadcast a title and audience. **Continue to broadcast setup** lets you choose a microphone, camera, screen,
+or a combination of sources. Granting capture permission only opens a
 private preview. Check it, then press **Go live** to start transmitting.
 **Cancel preview** releases the camera and microphone without going live.
 Keep the page open while broadcasting and use **Stop broadcasting** to finish.

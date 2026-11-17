@@ -25,7 +25,7 @@ use rtmp_rs::{AuthResult, RtmpHandler, ServerConfig};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 use tokio::net::{TcpListener, TcpStream};
-use tokio::sync::{Mutex, Semaphore, mpsc};
+use tokio::sync::{Mutex, Semaphore, mpsc, oneshot};
 use tokio_rustls::TlsAcceptor;
 use tokio_rustls::rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 
@@ -131,6 +131,7 @@ impl PublisherInput {
 }
 
 struct PumpControl {
+    finished: Option<oneshot::Sender<()>>,
     stopped: Arc<AtomicBool>,
     revoked: Arc<AtomicBool>,
     disconnect: Option<Arc<std::net::TcpStream>>,
@@ -236,6 +237,7 @@ impl RtmpHandler for IngestHandler {
                 rx,
                 InputFormat::Flv,
                 PumpControl {
+                    finished: None,
                     stopped,
                     revoked,
                     disconnect,
@@ -345,6 +347,7 @@ pub async fn start_piped(
     state: &AppState,
     session: plamenu_db::native_live::ActiveSession,
     format: InputFormat,
+    finished: Option<oneshot::Sender<()>>,
 ) -> io::Result<PublisherInput> {
     let output = session_dir(state, &session);
     tokio::fs::create_dir_all(&output).await?;
@@ -358,6 +361,7 @@ pub async fn start_piped(
         receiver,
         format,
         PumpControl {
+            finished,
             stopped: stopped.clone(),
             revoked: revoked.clone(),
             disconnect: None,
@@ -678,6 +682,13 @@ async fn pump(
             false
         }
     };
+    // A reusable broadcast may be claimed as soon as the creator sees the
+    // stop acknowledgement. Its replay can continue finalizing independently.
+    if let Some(finished) = control.finished
+        && closed
+    {
+        let _ = finished.send(());
+    }
     let saveable = studio.save_replay
         && closed
         && tokio::fs::metadata(&replay)

@@ -118,10 +118,10 @@ database_url = ""
 # retention behavior is configured live in the admin dashboard.
 # media_dir = "./media"
 # ffmpeg_path = "ffmpeg"
-# Native RTMP ingest uses this listener; loopback only by default. To allow
-# an external encoder, bind a reachable address and protect the plaintext
-# RTMP hop (for example with a private network or TLS terminator).
-# live_ingest_bind = "127.0.0.1:1935"
+# Native RTMP listens on TCP 1935. Bind to loopback for host-only encoders.
+# live_ingest_bind = "0.0.0.0:1935"
+# Optional advertised address when encoder DNS or the forwarded port differs.
+# live_ingest_public_addr = "ingest.example.com:1935"
 # ffprobe_path = "ffprobe"
 
 # Native Video uploads use the built-in background worker and local media store.
@@ -347,8 +347,9 @@ pub struct Config {
     pub video_analytics: bool,
     pub ffmpeg_path: String,
     pub ffprobe_path: String,
-    /// RTMP publisher listener (loopback by default because RTMP is plaintext).
+    /// Native RTMP publisher listener.
     pub live_ingest_bind: SocketAddr,
+    pub live_ingest_public_addr: Option<String>,
     pub live_rtmps: Option<LiveRtmpsConfig>,
     pub native_video: NativeVideoConfig,
     pub music: MusicConfig,
@@ -706,6 +707,7 @@ impl std::fmt::Debug for Config {
             .field("ffmpeg_path", &self.ffmpeg_path)
             .field("ffprobe_path", &self.ffprobe_path)
             .field("live_ingest_bind", &self.live_ingest_bind)
+            .field("live_ingest_public_addr", &self.live_ingest_public_addr)
             .field("live_rtmps", &self.live_rtmps)
             .field("smtp", &self.smtp)
             .field("trusted_proxies", &self.trusted_proxies)
@@ -820,6 +822,7 @@ struct FileConfig {
     ffmpeg_path: Option<String>,
     ffprobe_path: Option<String>,
     live_ingest_bind: Option<SocketAddr>,
+    live_ingest_public_addr: Option<String>,
     live_rtmps: Option<LiveRtmpsConfigFile>,
     native_video: Option<FileNativeVideoConfig>,
     music: Option<MusicConfig>,
@@ -1170,7 +1173,17 @@ impl Config {
         let bind = file.bind.unwrap_or_else(|| DEFAULT_BIND.parse().unwrap());
         let live_ingest_bind = file
             .live_ingest_bind
-            .unwrap_or_else(|| "127.0.0.1:1935".parse().unwrap());
+            .unwrap_or_else(|| "0.0.0.0:1935".parse().unwrap());
+        if let Some(addr) = &file.live_ingest_public_addr
+            && !addr.parse::<axum::http::uri::Authority>().is_ok_and(|a| {
+                !a.host().is_empty() && !addr.contains('@') && a.port_u16().is_some_and(|p| p > 0)
+            })
+        {
+            return Err(ConfigError::Invalid(
+                "live_ingest_public_addr",
+                "expected host:port".into(),
+            ));
+        }
         let live_rtmps = file
             .live_rtmps
             .map(|rtmps| {
@@ -1291,6 +1304,7 @@ impl Config {
             video_analytics: file.video_analytics.unwrap_or(true),
             ffprobe_path: file.ffprobe_path.unwrap_or_else(|| "ffprobe".to_owned()),
             live_ingest_bind,
+            live_ingest_public_addr: file.live_ingest_public_addr,
             live_rtmps,
             native_video,
             video_offload,
@@ -1782,6 +1796,30 @@ mod tests {
             "postgres://plamenu@%2Fvar%2Frun%2Fpostgresql/plamenu"
         );
         assert_eq!(config.trusted_proxies, ["127.0.0.1/32", "::1/128"]);
+    }
+
+    #[test]
+    fn rtmp_accepts_remote_encoders_and_validates_advertised_address() {
+        let config = |fragment: &str| {
+            Config::from_parsed(toml::from_str(&format!("{}{fragment}", valid_minimal())).unwrap())
+        };
+        assert_eq!(
+            config("").unwrap().live_ingest_bind,
+            "0.0.0.0:1935".parse().unwrap()
+        );
+        for addr in ["ingest.example.com:21935", "[::1]:1935"] {
+            let c = config(&format!("live_ingest_public_addr = '{addr}'")).unwrap();
+            assert_eq!(c.live_ingest_public_addr.as_deref(), Some(addr));
+        }
+        for addr in [
+            "ingest.example.com",
+            "host:0",
+            "host:65536",
+            "user@host:1935",
+            "host:1935/live",
+        ] {
+            assert!(config(&format!("live_ingest_public_addr = '{addr}'")).is_err());
+        }
     }
 
     #[test]

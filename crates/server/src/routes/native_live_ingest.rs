@@ -49,7 +49,8 @@ pub async fn publish(
     let session = plamenu_db::native_live::claim(&state.pool, &digest)
         .await?
         .ok_or_else(|| ApiError::Unauthorized("Broadcast unavailable".into()))?;
-    let sender = match live_ingest::start_piped(&state, session.clone(), InputFormat::HttpFlv).await
+    let sender = match live_ingest::start_piped(&state, session.clone(), InputFormat::HttpFlv, None)
+        .await
     {
         Ok(sender) => sender,
         Err(error) => {

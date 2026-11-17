@@ -56,7 +56,7 @@ COPY --from=builder /out/plamenu /usr/local/bin/plamenu
 USER 10001:10001
 WORKDIR /var/lib/plamenu
 VOLUME ["/var/lib/plamenu/media"]
-EXPOSE 8420
+EXPOSE 8420 1935
 # Readiness, not bare liveness: `/ready` runs a database round-trip so a
 # process that is up but cannot reach its datastore is reported unhealthy
 # (and dependents that wait on `service_healthy` keep waiting) instead of

@@ -16,7 +16,7 @@ A planned start appears in the broadcast calendar. The encoder starts the actual
 
 Open the broadcast from **Video studio**. The dashboard brings together the incoming video, signal, output bitrate, time on air, viewers and chat. **Preview quality** selects the version you monitor. **Output quality** sets the versions offered to viewers. Output bitrate comes from the latest completed video segment. A stalled signal means fresh segments have stopped arriving.
 
-For **camera or screen**, grant access, preview the source, then choose **Go live**. **Cancel preview** releases the device. **Stop broadcasting** ends transmission. Browser broadcasting requires HTTPS and a supported capture format.
+Under **What to share**, check **Screen**, **Camera**, and **Microphone** individually. For microphone only, leave just **Microphone** checked. **Device settings** lets you choose a particular camera or microphone, request sound from the shared screen, and set the size and corner of the camera overlay. Microphone-only streams show an audio level meter. Choose **Start preview**, grant access, then choose **Go live**. While live, choose another combination and select **Apply changes** to switch within the same broadcast. **Cancel preview** releases the devices. **Stop broadcasting** ends transmission. Browser broadcasting requires HTTPS and a supported capture format.
 
 For an **external encoder**, copy the displayed server address and stream key to your encoder. The address reflects the ingest protocols the operator configured. Save the key when it is first displayed. Anyone with it can broadcast to this page. Rotate it from the dashboard when you need a replacement.
 

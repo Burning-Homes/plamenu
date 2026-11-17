@@ -71,7 +71,11 @@ try{
   for(const kind of ['camera','screen']){
     const publisher=creator.locator('[data-live-browser]');
     const started=Date.now();
-    await publisher.getByRole('button',{name:kind==='camera'?'Use camera and microphone':'Share screen',exact:true}).press('Enter');
+    const group = publisher.getByRole('group', {name: 'What to share'});
+    await group.getByRole('checkbox', {name: 'Screen', exact:true}).setChecked(kind === 'screen');
+    await group.getByRole('checkbox', {name: 'Camera', exact:true}).setChecked(kind === 'camera');
+    await group.getByRole('checkbox', {name: 'Microphone', exact:true}).setChecked(kind === 'camera');
+    await publisher.getByRole('button',{name:'Start preview',exact:true}).press('Enter');
     // Source selection now previews locally. Broadcasting requires the
     // separate explicit creator action, including for the second generation.
     await publisher.locator('[data-live-preview]').waitFor({state:'visible'});

@@ -42,7 +42,7 @@ async function journey(page,info,noScript) {
       await expect(page.locator('form[action="/web/videos/live"]')).toBeVisible();
       await expect(page).toHaveURL(/\/videos\/live\/new$/);
     }
-    await expect(page.getByRole('button',{name:'Continue to camera setup'})).toBeVisible();
+    await expect(page.getByRole('button',{name:'Continue to broadcast setup'})).toBeVisible();
     await page.screenshot({path:info.outputPath(`live-setup-${width}.png`),fullPage:true,animations:'disabled',timeout:30000});
     await expect(kind).toHaveValue('live');
     await expect(page.locator('form.compose').getByLabel('Description',{exact:true})).toBeVisible();

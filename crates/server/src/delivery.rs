@@ -1111,6 +1111,7 @@ mod tests {
             ffmpeg_path: "ffmpeg".to_owned(),
             ffprobe_path: "ffprobe".to_owned(),
             live_ingest_bind: "127.0.0.1:0".parse().unwrap(),
+            live_ingest_public_addr: None,
             live_rtmps: None,
             native_video: crate::config::NativeVideoConfig::default(),
             music: crate::config::MusicConfig::default(),

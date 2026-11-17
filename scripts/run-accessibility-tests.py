@@ -884,6 +884,7 @@ def main():
                 # Bind only the same isolated host-side address as HTTP; a
                 # container's loopback cannot reach the host's loopback.
                 f'live_ingest_bind = "{app_address}:{live_port}"\n'
+                f'live_ingest_public_addr = "{app_address}:{live_port}"\n'
                 f'media_dir = "{fixture / "media"}"\n'
                 'encryption_secret = "plamenu-accessibility-fixture-only"\n'
                 "encryption_secret_version = 1\n"
@@ -1184,8 +1185,6 @@ def main():
                     "A11Y_AUDIO_FIXTURE=/tmp/native-audio.m4a",
                     "--env",
                     "A11Y_POSTER_FIXTURE=/tmp/native-poster.png",
-                    "--env",
-                    f"A11Y_LIVE_INGEST_HOST={app_address}",
                     "--env",
                     "A11Y_BROWSER_IMAGE="
                     + subprocess.check_output(

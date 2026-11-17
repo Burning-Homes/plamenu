@@ -110,7 +110,10 @@ storage, remote video copies, processors or mounted libraries.
 
 ## Live ingest
 
-`live_ingest_bind` controls plaintext RTMP, loopback by default. `[live_rtmps]`
+RTMP listens on `0.0.0.0:1935` by default. The supplied Compose stack publishes TCP 1935.
+Allow incoming TCP on that port and point the encoder hostname at the ingest server.
+The studio uses the instance domain and listener port. Set `live_ingest_public_addr = "ingest.example.org:1935"` for separate DNS or port forwarding.
+An explicit `live_ingest_bind = "127.0.0.1:1935"` restricts connections to the server itself. `[live_rtmps]`
 provides a separate TLS listener with certificate/key paths. Configure the
 actual encoder path, firewall and certificates before advertising it to members.
 The website's HTTPS reverse proxy does not automatically expose an RTMP port.

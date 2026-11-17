@@ -454,31 +454,38 @@ pub async fn rewind_page(
     Ok(layout::shell(&locale.text("status-live-rewind"), session.as_ref(), &body).into_response())
 }
 
-fn encoder_key(state: &AppState, user: &WebUser, key: &str) -> Markup {
+fn encoder_settings(state: &AppState, user: &WebUser, id: i64, key: Option<&str>) -> Markup {
     let locale = user.locale;
     let bind = state.config.live_ingest_bind;
-    let host = if bind.ip().is_loopback() {
-        "127.0.0.1"
-    } else {
-        &state.config.domain
-    };
-    let server = format!("rtmp://{host}:{}/live", bind.port());
-    let secure_server = state.config.live_rtmps.as_ref().map(|rtmps| {
-        let host = if rtmps.bind.ip().is_loopback() {
-            "127.0.0.1"
+    let encoder_addr = |addr: std::net::SocketAddr| {
+        if addr.ip().is_loopback() {
+            addr.to_string()
         } else {
-            &state.config.domain
-        };
-        format!("rtmps://{host}:{}/live", rtmps.bind.port())
-    });
+            format!("{}:{}", state.config.domain, addr.port())
+        }
+    };
+    let addr = state
+        .config
+        .live_ingest_public_addr
+        .clone()
+        .unwrap_or_else(|| encoder_addr(bind));
+    let server = format!("rtmp://{addr}/live");
+    let secure_server = state
+        .config
+        .live_rtmps
+        .as_ref()
+        .map(|rtmps| format!("rtmps://{}/live", encoder_addr(rtmps.bind)));
     let https_ingest = format!("https://{}/live/ingest", state.config.domain);
     html! {
-            details.video-form__section.video-form__panel {
-                summary {(locale.text("studio-live-encoder"))}
-                p { (locale.text("videos-live-secret-once")) }
+        details.video-form__section.video-form__panel {
+            summary {(locale.text("studio-live-encoder"))}
+            @if key.is_some() { p { (locale.text("videos-live-secret-once")) } }
             label.settings-field {
                 span.settings-field__label { (locale.text("videos-live-server")) }
                 input type="text" readonly value=(server);
+            }
+            @if bind.ip().is_loopback() && state.config.live_ingest_public_addr.is_none() {
+                p.settings-field__hint { (locale.text("videos-live-local-encoder")) }
             }
             @if let Some(secure_server) = secure_server {
                 label.settings-field {
@@ -487,9 +494,11 @@ fn encoder_key(state: &AppState, user: &WebUser, key: &str) -> Markup {
                 }
                 p.settings-field__hint { (locale.text("videos-live-rtmps-help")) }
             }
-            label.settings-field {
-                span.settings-field__label { (locale.text("videos-live-secret")) }
-                input type="text" readonly value=(key);
+            @if let Some(key) = key {
+                label.settings-field {
+                    span.settings-field__label { (locale.text("videos-live-secret")) }
+                    input type="text" readonly value=(key);
+                }
             }
             label.settings-field {
                 span.settings-field__label { (locale.text("videos-live-https-server")) }
@@ -497,7 +506,15 @@ fn encoder_key(state: &AppState, user: &WebUser, key: &str) -> Markup {
             }
             p.settings-field__hint { (locale.text("videos-live-https-help")) }
             p.settings-field__hint { (locale.text("videos-live-transport-warning")) }
+            @if key.is_none() {
+                p { (locale.text("videos-live-key-hidden")) }
+                form.settings-form method="post" action=(format!("/web/videos/live/{id}/rotate-key")) {
+                    input type="hidden" name="csrf" value=(user.csrf);
+                    p.settings-field__hint id="live-rotate-warning" { (locale.text("videos-live-rotate-warning")) }
+                    button type="submit" aria-describedby="live-rotate-warning" { (locale.text("videos-live-rotate")) }
+                }
             }
+        }
     }
 }
 
@@ -752,23 +769,6 @@ fn calendar_settings(locale: Locale, calendar_url: &str) -> Markup {
     }
 }
 
-fn encoder_settings(user: &WebUser, id: i64) -> Markup {
-    let locale = user.locale;
-    html! {
-            details.video-form__section.video-form__panel {
-                summary {(locale.text("studio-live-encoder"))}
-                div.video-form__section-body {
-                p { (locale.text("videos-live-key-hidden")) }
-            form.settings-form method="post" action=(format!("/web/videos/live/{id}/rotate-key")) {
-                input type="hidden" name="csrf" value=(user.csrf);
-                p.settings-field__hint id="live-rotate-warning" { (locale.text("videos-live-rotate-warning")) }
-                button type="submit" aria-describedby="live-rotate-warning" { (locale.text("videos-live-rotate")) }
-            }
-                }
-            }
-    }
-}
-
 #[expect(
     clippy::too_many_lines,
     reason = "The studio template keeps the owner controls together"
@@ -954,7 +954,7 @@ async fn manage_inner(
                     }
                 }
             script defer src="/assets/live-broadcast.js" {}
-            @if let Some(key) = key { (encoder_key(state,user,key)) } @else { (encoder_settings(user,id)) }
+            (encoder_settings(state, user, id, key))
         }
     };
     let mut response =
@@ -977,36 +977,51 @@ fn browser_publisher(locale: Locale, user: &WebUser, id: i64) -> Markup {
             data-device-unavailable=(locale.text("videos-live-browser-device-unavailable"))
             data-audio-unavailable=(locale.text("videos-live-browser-audio-unavailable"))
             data-device-busy=(locale.text("videos-live-browser-device-busy"))
-            data-capture-cancelled=(locale.text("videos-live-browser-capture-cancelled"))
+            data-interrupted=(locale.text("videos-live-browser-capture-interrupted"))
             data-requesting=(locale.text("videos-live-browser-requesting"))
             data-preview-ready=(locale.text("videos-live-preview-ready"))
             data-preview-cancelled=(locale.text("videos-live-preview-cancelled"))
             data-slow-connection=(locale.text("videos-live-browser-slow"))
             data-on-air=(locale.text("videos-live-browser-on-air"))
-            data-current-camera=(locale.text("videos-live-browser-current-camera"))
-            data-current-screen=(locale.text("videos-live-browser-current-screen"))
             data-switching=(locale.text("videos-live-browser-switching"))
             data-switch-failed=(locale.text("videos-live-browser-switch-failed"))
-            data-switch-camera=(locale.text("videos-live-browser-switch-camera"))
-            data-switch-screen=(locale.text("videos-live-browser-switch-screen"))
-            data-live-camera-label=(locale.text("videos-live-browser-camera-live"))
-            data-live-screen-label=(locale.text("videos-live-browser-screen-live"))
+            data-preview-changed=(locale.text("videos-live-preview-changed"))
+            data-starting=(locale.text("videos-live-browser-starting"))
+            data-apply=(locale.text("videos-live-browser-apply"))
             data-stopped=(locale.text("videos-live-browser-stopped"))
             data-stopping=(locale.text("videos-live-browser-stopping"))
             data-camera-unknown=(locale.text("videos-live-browser-unknown-camera"))
             data-mic-unknown=(locale.text("videos-live-browser-unknown-mic")) {
             h2 { (locale.text("videos-live-browser-title")) }
             p { (locale.text("videos-live-browser-intro")) }
+            fieldset.live-browser-publisher__sources data-live-sources {
+                legend { (locale.text("videos-live-browser-sources")) }
+                div {
+                    @for (value, key) in [
+                        ("screen", "videos-live-browser-screen"),
+                        ("camera", "videos-live-browser-camera-device"),
+                        ("mic", "videos-live-browser-mic-device"),
+                    ] {
+                        label {
+                            input type="checkbox" value=(value) checked[value != "screen"];
+                            (locale.text(key))
+                        }
+                    }
+                }
+            }
+            p.settings-field__hint hidden data-live-empty { (locale.text("videos-live-browser-empty")) }
             div.live-browser-publisher__actions {
-                button type="button" data-live-camera { (locale.text("videos-live-browser-camera")) }
-                button type="button" data-live-screen { (locale.text("videos-live-browser-screen")) }
+                button type="button" data-live-prepare { (locale.text("videos-live-browser-prepare")) }
                 button type="button" data-live-stop hidden { (locale.text("videos-live-browser-stop")) }
             }
             p role="status" aria-live="polite" data-live-status {}
-            video autoplay muted playsinline hidden data-live-preview
-                aria-label=(locale.text("videos-live-browser-preview")) {}
+            div.live-browser-publisher__preview hidden data-live-stage {
+                video autoplay muted playsinline hidden data-live-preview
+                    aria-label=(locale.text("videos-live-browser-preview")) {}
+            }
             div.live-browser-publisher__confirm {
                 button type="button" data-live-start hidden {(locale.text("media-create-live"))}
+                button type="button" data-live-update hidden {(locale.text("videos-live-browser-update"))}
                 button type="button" data-live-cancel hidden {(locale.text("videos-live-cancel-preview"))}
             }
             details.video-form__section {
@@ -1021,7 +1036,7 @@ fn browser_publisher(locale: Locale, user: &WebUser, id: i64) -> Markup {
 fn browser_capture_controls(locale: Locale) -> Markup {
     html! {
         fieldset.live-browser-publisher__devices hidden data-live-devices {
-            legend { (locale.text("videos-live-browser-devices")) }
+            legend.visually-hidden { (locale.text("videos-live-browser-devices")) }
             p.settings-field__hint {(locale.text("videos-live-browser-device-hint"))}
             label {
                 span { (locale.text("videos-live-browser-camera-device")) }
@@ -1033,6 +1048,22 @@ fn browser_capture_controls(locale: Locale) -> Markup {
                 span { (locale.text("videos-live-browser-mic-device")) }
                 select data-live-mic-device {
                     option value="" { (locale.text("videos-live-browser-default-mic")) }
+                }
+            }
+            label hidden data-live-overlay {
+                span { (locale.text("videos-live-browser-position")) }
+                select data-live-position {
+                    @for corner in ["bottom-right", "bottom-left", "top-right", "top-left"] {
+                        option value=(corner) { (locale.text(&format!("videos-live-browser-{corner}"))) }
+                    }
+                }
+            }
+            label hidden data-live-overlay {
+                span { (locale.text("videos-live-browser-size")) }
+                select data-live-size {
+                    @for percent in [25, 35, 15] {
+                        option value=(percent) { (percent) "%" }
+                    }
                 }
             }
             label.live-browser-publisher__screen-audio {
@@ -1134,7 +1165,15 @@ async fn browser_socket(state: AppState, status_id: i64, user: WebUser, mut sock
             .await;
         return;
     };
-    let sender = match crate::live_ingest::start_piped(&state, session.clone(), format).await {
+    let (finished, completion) = tokio::sync::oneshot::channel();
+    let sender = match crate::live_ingest::start_piped(
+        &state,
+        session.clone(),
+        format,
+        Some(finished),
+    )
+    .await
+    {
         Ok(sender) => sender,
         Err(error) => {
             tracing::warn!(%error, media = session.media_id, "cannot prepare browser live ingest");
@@ -1168,9 +1207,12 @@ async fn browser_socket(state: AppState, status_id: i64, user: WebUser, mut sock
             }
             Ok(Message::Text(text)) if text == "stop" => {
                 sender.mark_stopped();
-                let _ = socket
-                    .send(Message::Text("{\"stopped\":true}".into()))
-                    .await;
+                drop(sender);
+                if completion.await.is_ok() {
+                    let _ = socket
+                        .send(Message::Text("{\"stopped\":true}".into()))
+                        .await;
+                }
                 break;
             }
             Ok(Message::Close(_)) | Err(_) => break,

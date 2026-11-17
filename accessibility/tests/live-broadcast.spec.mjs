@@ -6,6 +6,16 @@ import { signIn, openVideoOptions, createVideoChannel ,videoChannelForm,openDeta
 
 const createdLives = new WeakMap();
 
+// Exercise the engine's own capture and permission paths using virtual hardware.
+test.use({launchOptions: async ({browserName}, use) => {
+  await use(browserName === 'chromium' ? {args: [
+    '--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream',
+    '--auto-select-desktop-capture-source=Entire screen',
+  ]} : browserName === 'firefox' ? {firefoxUserPrefs: {
+    'media.navigator.streams.fake': true, 'media.navigator.permission.disabled': true,
+  }} : {});
+}});
+
 test.afterEach(async ({ page }) => {
   const id = createdLives.get(page);
   if (!id) return;
@@ -27,6 +37,14 @@ test.afterEach(async ({ page }) => {
   });
   expect(deleted.status()).toBe(303);
 });
+
+async function chooseSources(publisher, mode) {
+  const selected = mode.split('-');
+  const group = publisher.getByRole('group', {name: 'What to share'});
+  for (const [value, name] of [['screen', 'Screen'], ['camera', 'Camera'], ['mic', 'Microphone']]) {
+    await group.getByRole('checkbox', {name, exact: true}).setChecked(selected.includes(value));
+  }
+}
 
 async function createLive(page, permanent, returnCredentials = false, visibility = 'unlisted', firstPage = false) {
   await signIn(page);
@@ -56,7 +74,7 @@ async function createLive(page, permanent, returnCredentials = false, visibility
     await openDetailsFor(form.getByLabel('Reuse this broadcast for future sessions',{exact:true}));
     await form.getByRole('checkbox', {name:'Reuse this broadcast for future sessions',exact:true}).check();
   }
-  await form.getByRole('button', { name: 'Continue to camera setup' }).click();
+  await form.getByRole('button', { name: 'Continue to broadcast setup' }).click();
   await expect(page.getByRole('heading', { name: 'Manage live broadcast' })).toBeVisible();
   if (test.info().title.startsWith('camera preview')) {
     await expect(page.locator('[data-live-browser]')).toBeVisible();
@@ -65,13 +83,7 @@ async function createLive(page, permanent, returnCredentials = false, visibility
   await openDetailsFor(page.getByRole('textbox', {name:'Stream key',includeHidden:true}));
   await expect(page.getByRole('textbox', { name: 'Stream key' })).toHaveValue(/[A-Za-z0-9_-]{43}/);
   const key = await page.getByRole('textbox', { name: 'Stream key' }).inputValue();
-  const advertisedServer = await page.getByRole('textbox', { name: 'Plain RTMP server (trusted network only)' }).inputValue();
-  const encoderServer = new URL(advertisedServer);
-  // The pinned fixture's canonical localhost resolves to the TLS/browser
-  // container, whereas native ingest runs on the isolated host-side address.
-  // Do not change the displayed production endpoint or put keys in test logs.
-  if (process.env.A11Y_LIVE_INGEST_HOST) encoderServer.hostname = process.env.A11Y_LIVE_INGEST_HOST;
-  const server = encoderServer.toString().replace(/\/$/, '');
+  const server = await page.getByRole('textbox', {name: 'RTMP server', exact: true}).inputValue();
   await expect(page.getByRole('textbox', { name: 'Secure HTTPS-FLV ingest' })).toHaveValue(`https://${new URL(page.url()).host}/live/ingest`);
   if (process.env.PLAMENU_RTMPS === '1') {
     await expect(page.getByRole('textbox', { name: 'RTMPS server (encrypted)' })).toHaveValue(/^rtmps:\/\//);
@@ -175,18 +187,18 @@ test('browser capture choices or encoder fallback are accessible across engines'
   ));
   if (!canRecord) {
     await expect(publisher.getByRole('status')).toContainText('Use an external RTMP encoder');
-    await expect(publisher.getByRole('button', { name: 'Use camera and microphone' })).toBeDisabled();
+    await expect(publisher.getByRole('button', { name: 'Start preview' })).toBeDisabled();
     await expect(publisher.locator('[data-live-devices]')).toBeHidden();
     return;
   }
   if (test.info().project.use.viewport?.width===320) {
-    for (const control of ['[data-live-camera]','[data-live-screen]']) {
+    for (const control of ['[data-live-sources]','[data-live-prepare]']) {
       const bounds=await publisher.locator(control).boundingBox();
       expect(bounds.y+bounds.height).toBeLessThanOrEqual(736);
     }
   }
-  await publisher.locator('summary').filter({hasText:/^Capture devices$/}).press('Enter');
-  await expect(publisher.getByRole('group', { name: 'Capture devices' })).toBeVisible();
+  await publisher.locator('summary').filter({hasText:/^Device settings$/}).press('Enter');
+  await expect(publisher.getByRole('group', { name: 'Device settings' })).toBeVisible();
   const cameraChoice = publisher.getByRole('combobox', { name: 'Camera' });
   const microphoneChoice = publisher.getByRole('combobox', { name: 'Microphone' });
   await expect(cameraChoice).toContainText('Studio camera');
@@ -195,7 +207,13 @@ test('browser capture choices or encoder fallback are accessible across engines'
   await microphoneChoice.selectOption('mic-studio');
   await expect(cameraChoice).toHaveValue('cam-studio');
   await expect(microphoneChoice).toHaveValue('mic-studio');
-  await expect(publisher.getByRole('checkbox', { name: /Request screen audio/ })).toBeChecked();
+  await expect(publisher.getByRole('checkbox', {name: /Request screen audio/})).toBeHidden();
+  await chooseSources(publisher, '');
+  await expect(publisher.getByRole('button', {name: 'Start preview'})).toBeDisabled();
+  await expect(publisher.getByText('Choose at least one source', {exact:false})).toBeVisible();
+  await chooseSources(publisher, 'screen-camera-mic');
+  await expect(publisher.getByRole('checkbox', {name: /Request screen audio/})).toBeChecked();
+  await expect(publisher.getByLabel('Camera overlay position')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
   const audit = await new AxeBuilder({ page }).include('[data-live-browser]').analyze();
   expect(audit.violations).toEqual([]);
@@ -222,8 +240,8 @@ test('browser camera and screen publish through one stable broadcast', async ({ 
   await page.reload();
   const publisher = page.locator('[data-live-browser]');
   await expect(publisher).toBeVisible();
-  await publisher.locator('summary').filter({hasText:/^Capture devices$/}).press('Enter');
-  await expect(publisher.getByRole('group', { name: 'Capture devices' })).toBeVisible();
+  await publisher.locator('summary').filter({hasText:/^Device settings$/}).press('Enter');
+  await expect(publisher.getByRole('group', { name: 'Device settings' })).toBeVisible();
   await expect(publisher.getByRole('combobox', { name: 'Camera' })).toContainText('Studio camera');
   await publisher.getByRole('combobox', { name: 'Camera' }).selectOption('cam-studio');
   await publisher.getByRole('combobox', { name: 'Microphone' }).selectOption('mic-studio');
@@ -234,19 +252,20 @@ test('browser camera and screen publish through one stable broadcast', async ({ 
   await page.waitForTimeout(600);
   const darkViolations = (await new AxeBuilder({ page }).include('[data-live-browser]').analyze()).violations;
   expect(darkViolations).toEqual([]);
-  for (const button of ['Use camera and microphone', 'Share screen']) {
-    if (button === 'Share screen') {
+  for (const mode of ['camera-mic', 'screen']) {
+    await chooseSources(publisher, mode);
+    if (mode === 'screen') {
       await openDetailsFor(publisher.getByLabel(/Request screen audio/));
       await publisher.getByRole('checkbox', { name: /Request screen audio/ }).uncheck();
     }
-    await publisher.getByRole('button', { name: button }).click();
+    await publisher.getByRole('button', { name: 'Start preview' }).click();
     // Selecting capture starts the existing private preview, not publication.
     await expect(publisher.getByRole('status')).toContainText('Preview only');
     expect(await liveState(page, id)).toBe('waiting');
     await publisher.locator('[data-live-start]').press('Enter');
     await expect(publisher.getByRole('status')).toContainText('Broadcasting now', { timeout: 30_000 });
     const capture = await page.evaluate(() => window.__lastLiveCapture);
-    if (button === 'Use camera and microphone') {
+    if (mode === 'camera-mic') {
       expect(capture).toMatchObject({
         kind: 'camera',
         constraints: {
@@ -334,22 +353,23 @@ test('browser switches camera and screen inside one uninterrupted live session',
   });
   await page.reload();
   const publisher = page.locator('[data-live-browser]');
-  await publisher.getByRole('button', { name: 'Use camera and microphone' }).click();
+  await publisher.getByRole('button', { name: 'Start preview' }).click();
   await expect(publisher.getByRole('status')).toContainText(/Preview only|Broadcasting now/);
   if (await publisher.locator('[data-live-start]').isVisible()) await publisher.locator('[data-live-start]').click();
   await expect(publisher.getByRole('status')).toContainText('Broadcasting now');
   await expect.poll(() => liveState(page, id)).toBe('live');
-  await expect(publisher.getByRole('button', { name: 'Switch to screen' })).toBeEnabled();
-  await expect(publisher.getByRole('button', { name: 'Camera and microphone (live)' })).toBeDisabled();
+  await expect(publisher.getByRole('checkbox', {name: 'Screen', exact: true})).toBeEnabled();
+  await expect(publisher.getByRole('button', { name: 'Apply changes' })).toBeDisabled();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1)).toBe(true);
+  await chooseSources(publisher, 'screen');
   await openDetailsFor(publisher.getByLabel(/Request screen audio/));
   await publisher.getByRole('checkbox', { name: /Request screen audio/ }).uncheck();
-  await publisher.getByRole('button', { name: 'Switch to screen' }).click();
+  await publisher.getByRole('button', {name: 'Apply changes'}).click();
   await expect(publisher.getByRole('status')).toContainText(/Preview only|Broadcasting now/);
   if (await publisher.locator('[data-live-start]').isVisible()) await publisher.locator('[data-live-start]').click();
   await expect(publisher.getByRole('status')).toContainText('Broadcasting now');
-  await expect(publisher.getByRole('button', { name: 'Switch to camera and microphone' })).toBeEnabled();
-  await expect(publisher.getByRole('button', { name: 'Screen (live)' })).toBeDisabled();
+  await expect(publisher.getByRole('checkbox', {name: 'Screen', exact: true})).toBeChecked();
+  await expect(publisher.getByRole('button', { name: 'Apply changes' })).toBeDisabled();
   await expect(publisher.getByRole('button', { name: 'Stop broadcasting' })).toBeFocused();
   const skipLink = await page.locator('.skip-link').evaluate(element => ({
     focused: element.matches(':focus-visible'),
@@ -377,11 +397,33 @@ test('browser switches camera and screen inside one uninterrupted live session',
     const [red, green] = context.getImageData(0, 0, 1, 1).data;
     return green > red * 2;
   })).toBe(true);
-  await publisher.getByRole('button', { name: 'Switch to camera and microphone' }).click();
+  await chooseSources(publisher, 'screen-camera-mic');
+  await publisher.getByLabel('Camera overlay position').selectOption('top-left');
+  await publisher.getByLabel('Camera overlay width').selectOption('35');
+  await publisher.getByRole('button', {name: 'Apply changes'}).click();
+  await expect(publisher.getByRole('status')).toContainText(/Screen, Camera,? and Microphone/i);
+  async function cameraAt(left) {
+    return publisher.locator('[data-live-preview]').evaluate((video, left) => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 100; canvas.height = 100;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0, 100, 100);
+      const isScreen = x => {
+        const [red, green] = ctx.getImageData(x, 10, 1, 1).data;
+        return green > red * 2;
+      };
+      return isScreen(30) !== left && isScreen(70) === left;
+    }, left);
+  }
+  await expect.poll(() => cameraAt(true)).toBe(true);
+  await publisher.getByLabel('Camera overlay position').selectOption('top-right');
+  await expect.poll(() => cameraAt(false)).toBe(true);
+  await chooseSources(publisher, 'camera-mic');
+  await publisher.getByRole('button', {name: 'Apply changes'}).click();
   await expect(publisher.getByRole('status')).toContainText(/Preview only|Broadcasting now/);
   if (await publisher.locator('[data-live-start]').isVisible()) await publisher.locator('[data-live-start]').click();
   await expect(publisher.getByRole('status')).toContainText('Broadcasting now');
-  await expect(publisher.getByRole('button', { name: 'Switch to screen' })).toBeEnabled();
+  await expect(publisher.getByRole('checkbox', {name: 'Screen', exact: true})).toBeEnabled();
   expect(await page.evaluate(() => ({
     oldEnded: window.__liveCaptureStreams[1].getTracks().every(track => track.readyState === 'ended'),
     recorders: window.__liveRecorderCount,
@@ -393,14 +435,15 @@ test('browser switches camera and screen inside one uninterrupted live session',
       value: () => Promise.reject(new DOMException('Denied', 'NotAllowedError')),
     });
   });
-  await publisher.getByRole('button', { name: 'Switch to screen' }).click();
+  await chooseSources(publisher, 'screen');
+  await publisher.getByRole('button', {name: 'Apply changes'}).click();
   await expect(publisher.getByRole('status')).toContainText('previous source remains live');
-  await expect(publisher.getByRole('button', { name: 'Switch to screen' })).toBeFocused();
+  await expect(publisher.getByRole('button', { name: 'Apply changes' })).toBeFocused();
   expect(await page.evaluate(() => ({
     recorders: window.__liveRecorderCount,
     sockets: window.__liveSocketCount,
     recording: window.__liveRecorder.state,
-    cameraLive: window.__liveCaptureStreams[2].getVideoTracks()[0].readyState,
+    cameraLive: window.__liveCaptureStreams.at(-1).getVideoTracks()[0].readyState,
   }))).toEqual({ recorders: 1, sockets: 1, recording: 'recording', cameraLive: 'live' });
   await expect.poll(() => liveState(page, id)).toBe('live');
   const media = await liveMedia(page, id);
@@ -447,7 +490,7 @@ test('browser publisher can recover after an unexpected socket close', async ({ 
   });
   await page.reload();
   const publisher = page.locator('[data-live-browser]');
-  await publisher.getByRole('button', { name: 'Use camera and microphone' }).click();
+  await publisher.getByRole('button', { name: 'Start preview' }).click();
   await expect(publisher.getByRole('status')).toContainText(/Preview only|Broadcasting now/);
   if (await publisher.locator('[data-live-start]').isVisible()) await publisher.locator('[data-live-start]').click();
   await expect(publisher.getByRole('status')).toContainText('Broadcasting now');
@@ -455,8 +498,8 @@ test('browser publisher can recover after an unexpected socket close', async ({ 
   await page.evaluate(() => window.__liveTestSocket.close());
   await expect(publisher.getByRole('status')).toContainText('reconnect within one minute');
   await expect.poll(() => liveState(page, id)).toBe('interrupted');
-  await expect(publisher.getByRole('button', { name: 'Use camera and microphone' })).toBeEnabled();
-  await publisher.getByRole('button', { name: 'Use camera and microphone' }).click();
+  await expect(publisher.getByRole('button', { name: 'Start preview' })).toBeEnabled();
+  await publisher.getByRole('button', { name: 'Start preview' }).click();
   await expect(publisher.getByRole('status')).toContainText(/Preview only|Broadcasting now/);
   if (await publisher.locator('[data-live-start]').isVisible()) await publisher.locator('[data-live-start]').click();
   await expect(publisher.getByRole('status')).toContainText('Broadcasting now');
@@ -492,20 +535,23 @@ test('browser capture failures and stalled startup recover without leaking devic
   });
   for (const [name, expected] of [
     ['NotAllowedError', 'access was denied'],
+    ['AbortError', 'Capture was interrupted'],
     ['NotFoundError', 'is unavailable'],
     ['NotReadableError', 'could not be read'],
   ]) {
     await page.evaluate(error => { window.__captureError = error; }, name);
-    await publisher.getByRole('button', { name: 'Use camera and microphone' }).click();
+    await publisher.getByRole('button', { name: 'Start preview' }).click();
     await expect(publisher.getByRole('status')).toContainText(expected);
-    await expect(publisher.getByRole('button', { name: 'Use camera and microphone' })).toBeEnabled();
+    await expect(publisher.getByRole('button', { name: 'Start preview' })).toBeEnabled();
     await expect(publisher.locator('video[data-live-preview]')).toBeHidden();
     expect(await liveState(page, id)).toBe('waiting');
   }
   await page.evaluate(() => { window.__captureError = 'AbortError'; });
-  await publisher.getByRole('button', { name: 'Share screen' }).click();
-  await expect(publisher.getByRole('status')).toContainText('Screen sharing was cancelled');
-  await expect(publisher.getByRole('button', { name: 'Share screen' })).toBeEnabled();
+  await chooseSources(publisher, 'screen');
+  await publisher.getByRole('button', {name: 'Start preview'}).click();
+  await expect(publisher.getByRole('status')).toContainText('Capture was interrupted');
+  await expect(publisher.getByRole('button', { name: 'Start preview' })).toBeEnabled();
+  await chooseSources(publisher, 'camera-mic');
   await page.evaluate(() => {
     window.__captureError = null;
     window.__nativeLiveSocket = WebSocket;
@@ -520,14 +566,15 @@ test('browser capture failures and stalled startup recover without leaking devic
     }
     window.WebSocket = StalledSocket;
   });
-  await publisher.getByRole('button', { name: 'Use camera and microphone' }).click();
+  await publisher.getByRole('button', { name: 'Start preview' }).click();
   await publisher.locator('[data-live-start]').click();
+  await expect(publisher.getByRole('status')).toContainText('Connecting to start');
   await expect(publisher.getByRole('status')).toContainText('did not respond', { timeout: 20_000 });
-  await expect(publisher.getByRole('button', { name: 'Use camera and microphone' })).toBeEnabled();
+  await expect(publisher.getByRole('button', { name: 'Start preview' })).toBeEnabled();
   expect(await page.evaluate(() => window.__lastLiveStream.getTracks().every(track => track.readyState === 'ended'))).toBe(true);
   expect(await liveState(page, id)).toBe('waiting');
   await page.evaluate(() => { window.WebSocket = window.__nativeLiveSocket; });
-  await publisher.getByRole('button', { name: 'Use camera and microphone' }).click();
+  await publisher.getByRole('button', { name: 'Start preview' }).click();
   await expect(publisher.getByRole('status')).toContainText(/Preview only|Broadcasting now/);
   if (await publisher.locator('[data-live-start]').isVisible()) await publisher.locator('[data-live-start]').click();
   await expect(publisher.getByRole('status')).toContainText('Broadcasting now');
@@ -551,14 +598,14 @@ test('unavailable browser audio releases capture and permits a real retry', asyn
       resume() { return new Promise(() => {}); }
     };
   });
-  await publisher.getByRole('button', { name: 'Use camera and microphone' }).focus();
+  await publisher.getByRole('button', { name: 'Start preview' }).focus();
   await page.keyboard.press('Enter');
   await expect(publisher.getByRole('status')).toContainText('audio system did not start', { timeout: 10_000 });
-  await expect(publisher.getByRole('button', { name: 'Use camera and microphone' })).toBeEnabled();
+  await expect(publisher.getByRole('button', { name: 'Start preview' })).toBeEnabled();
   expect(await page.evaluate(() => window.__liveCaptureStreams.every(stream => stream.getTracks().every(track => track.readyState === 'ended')))).toBe(true);
   expect(await liveState(page, id)).toBe('waiting');
   await page.evaluate(() => { window.AudioContext = window.__nativeAudioContext; });
-  await publisher.getByRole('button', { name: 'Use camera and microphone' }).click();
+  await publisher.getByRole('button', { name: 'Start preview' }).click();
   await expect(publisher.getByRole('status')).toContainText(/Preview only|Broadcasting now/);
   if (await publisher.locator('[data-live-start]').isVisible()) await publisher.locator('[data-live-start]').click();
   await expect(publisher.getByRole('status')).toContainText('Broadcasting now');
@@ -574,7 +621,7 @@ test('live DVR rewinds and returns to the live edge accessibly', async ({ page }
   await installSyntheticCapture(page);
   await page.reload();
   const publisher = page.locator('[data-live-browser]');
-  await publisher.getByRole('button', { name: 'Use camera and microphone' }).click();
+  await publisher.getByRole('button', { name: 'Start preview' }).click();
   await expect(publisher.getByRole('status')).toContainText(/Preview only|Broadcasting now/);
   if (await publisher.locator('[data-live-start]').isVisible()) await publisher.locator('[data-live-start]').click();
   await expect(publisher.getByRole('status')).toContainText('Broadcasting now');
@@ -641,7 +688,7 @@ test('fatal live HLS failure offers accessible basic and refresh paths', async (
   await installSyntheticCapture(page);
   await page.reload();
   const publisher = page.locator('[data-live-browser]');
-  await publisher.getByRole('button', { name: 'Use camera and microphone' }).click();
+  await publisher.getByRole('button', { name: 'Start preview' }).click();
   await expect(publisher.getByRole('status')).toContainText(/Preview only|Broadcasting now/);
   if (await publisher.locator('[data-live-start]').isVisible()) await publisher.locator('[data-live-start]').click();
   await expect(publisher.getByRole('status')).toContainText('Broadcasting now');
@@ -718,7 +765,7 @@ test('one-shot browser broadcast becomes a playable replay', async ({ page }) =>
   await installSyntheticCapture(page);
   await page.reload();
   const publisher = page.locator('[data-live-browser]');
-  await publisher.getByRole('button', { name: 'Use camera and microphone' }).click();
+  await publisher.getByRole('button', { name: 'Start preview' }).click();
   await expect(publisher.getByRole('status')).toContainText(/Preview only|Broadcasting now/);
   if (await publisher.locator('[data-live-start]').isVisible()) await publisher.locator('[data-live-start]').click();
   await expect(publisher.getByRole('status')).toContainText('Broadcasting now');
@@ -1049,9 +1096,10 @@ test('camera preview stays private until Go live and cancellation releases devic
   });
   const id=await createLive(page,true,false,'unlisted',true);
   const publisher=page.locator('[data-live-browser]');
-  await publisher.locator('[data-live-camera]').click();
+  await publisher.locator('[data-live-prepare]').click();
   await expect(publisher.getByRole('status')).toContainText('Preview only');
-  await expect(publisher.locator('video')).toBeVisible();
+  await expect(publisher.locator('[data-live-preview]')).toBeVisible();
+  await expect(publisher.locator('[data-live-stage] video[aria-hidden=true]')).toHaveCount(1);
   expect(await liveState(page,id)).toBe('waiting');
   expect(await page.evaluate(()=>window.__previewConnections)).toBe(0);
   await expect(publisher.locator('[data-live-start]')).toBeFocused();
@@ -1061,8 +1109,103 @@ test('camera preview stays private until Go live and cancellation releases devic
   // off-viewport elements at their document-relative position in the PNG.
   await page.locator('h1').click(); await page.evaluate(()=>scrollTo(0,0));
   await page.screenshot({path:info.outputPath('live-camera-preview.png'),fullPage:true});
+  // A genuinely different input requires a fresh private preview. The next
+  // action belongs beside Cancel where the creator was about to go live.
+  await openDetailsFor(publisher.locator('[data-live-camera-device]'));
+  const camera = publisher.getByRole('combobox', {name:'Camera', exact:true});
+  await camera.selectOption('cam-studio');
+  const confirm = publisher.locator('.live-browser-publisher__confirm');
+  await expect(confirm.getByRole('button', {name:'Go live', exact:true})).toBeHidden();
+  await expect(publisher.getByRole('status')).toContainText('Update the preview');
+  await camera.selectOption('');
+  await expect(confirm.getByRole('button', {name:'Go live', exact:true})).toBeEnabled();
+  await camera.selectOption('cam-studio');
+  await confirm.getByRole('button', {name:'Update preview', exact:true}).click();
+  await expect(confirm.getByRole('button', {name:'Go live', exact:true})).toBeFocused();
+  expect(await page.evaluate(()=>window.__lastLiveCapture.constraints.video.deviceId.exact)).toBe('cam-studio');
+  expect(await page.evaluate(()=>window.__previewConnections)).toBe(0);
+  expect(await liveState(page,id)).toBe('waiting');
   await publisher.locator('[data-live-cancel]').click();
-  await expect(publisher.locator('video')).toBeHidden();
+  await expect(publisher.locator('[data-live-stage]')).toBeHidden();
+  await expect(publisher.locator('[data-live-stage] video[aria-hidden=true]')).toHaveCount(0);
   expect(await page.evaluate(()=>window.__liveCaptureStreams.every(stream=>stream.getTracks().every(track=>track.readyState==='ended')))).toBe(true);
   expect(await page.evaluate(()=>window.__previewConnections)).toBe(0);
+});
+
+test('studio publishes the selected devices through to decodable HLS', async ({page, browserName}) => {
+  test.setTimeout(240_000);
+  const id = await createLive(page, true);
+  const publisher = page.locator('[data-live-browser]');
+  if (!await page.evaluate(() => typeof MediaRecorder === 'function')) {
+    await expect(publisher.getByRole('status')).toContainText('Use an external RTMP encoder');
+    await expect(publisher.getByRole('button', {name: 'Start preview'})).toBeDisabled();
+    return;
+  }
+  await page.evaluate(() => {
+    window.captureInputs = [];
+    for (const api of ['getUserMedia', 'getDisplayMedia']) {
+      if (!navigator.mediaDevices[api]) continue;
+      const original = navigator.mediaDevices[api].bind(navigator.mediaDevices);
+      navigator.mediaDevices[api] = async constraints => {
+        const input = await original(constraints);
+        window.captureInputs.push({api, input});
+        return input;
+      };
+    }
+  });
+  const modes = ['mic', 'camera'];
+  if (browserName === 'chromium') modes.push('screen-camera-mic');
+  for (const mode of modes) {
+    await chooseSources(publisher, mode);
+    await publisher.getByRole('button', {name: 'Start preview'}).click();
+    await expect(publisher.getByRole('status')).toContainText('Preview only');
+    const deviceTracks = await page.evaluate(() => window.captureInputs
+      .filter(({api}) => api === 'getUserMedia').at(-1).input.getTracks().map(t => t.kind).sort());
+    expect(deviceTracks).toEqual(mode === 'camera' ? ['video'] : mode === 'mic' ? ['audio'] : ['audio', 'video']);
+    if (mode.includes('screen')) {
+      expect(await page.evaluate(() => window.captureInputs.some(({api, input}) =>
+        api === 'getDisplayMedia' && input.getVideoTracks()[0]?.readyState === 'live'))).toBe(true);
+    }
+    // Select the named devices the browser actually opened for the default
+    // request. Keep the same screen share, preview and publishing action.
+    const deviceIds = await page.evaluate(() => window.captureInputs
+      .filter(({api}) => api === 'getUserMedia').at(-1).input.getTracks()
+      .map(track => ({kind:track.kind, id:track.getSettings().deviceId})));
+    for (const {kind, id: deviceId} of deviceIds) {
+      const select = publisher.getByRole('combobox', {name: kind === 'audio' ? 'Microphone' : 'Camera', exact:true, includeHidden:true});
+      await openDetailsFor(select);
+      expect(deviceId).toBeTruthy();
+      await select.selectOption(deviceId);
+    }
+    await expect(publisher.getByRole('button', {name:'Update preview'})).toBeHidden();
+    await expect(publisher.getByRole('button', {name:'Go live', exact:true})).toBeEnabled();
+    await publisher.getByRole('button', {name: 'Go live', exact: true}).click();
+    await expect(publisher.getByRole('status')).toContainText('Broadcasting now');
+    await expect.poll(() => liveState(page, id)).toBe('live');
+    const media = await liveMedia(page, id);
+    await expect.poll(async () => {
+      const master = await page.request.get(`/media/hls/${media.id}/master.m3u8`);
+      if (!master.ok()) return false;
+      const child = (await master.text()).split('\n').find(line => line.startsWith('/media/'));
+      if (!child) return false;
+      const playlist = await page.request.get(child);
+      const segment = (await playlist.text()).split('\n').filter(line => line.endsWith('.ts')).at(-1);
+      if (!segment) return false;
+      const response = await page.request.get(segment);
+      if (!response.ok()) return false;
+      const audio = spawnSync('ffmpeg', ['-v', 'error', '-i', 'pipe:0', '-map', '0:a:0',
+        '-f', 's16le', '-ac', '1', '-ar', '8000', 'pipe:1'], {input: await response.body()});
+      if (audio.status !== 0 || audio.stdout.length < 1600) return false;
+      // Native test microphones supply a tone. A camera without a mic must be silent.
+      let peak = 0;
+      for (let i = 0; i < audio.stdout.length; i += 2) {
+        peak = Math.max(peak, Math.abs(audio.stdout.readInt16LE(i)));
+      }
+      return mode === 'camera' ? peak < 20 : peak > 40;
+    }, {timeout: 45_000}).toBe(true);
+    await publisher.getByRole('button', {name: 'Stop broadcasting'}).click();
+    await expect(publisher.getByRole('status')).toContainText('Broadcast stopped.');
+    expect(await page.evaluate(() => window.captureInputs.every(({input}) =>
+      input.getTracks().every(track => track.readyState === 'ended')))).toBe(true);
+  }
 });

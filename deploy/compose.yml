@@ -25,6 +25,8 @@ services:
     image: ${PLAMENU_IMAGE:?set PLAMENU_IMAGE in deploy/.env}
     restart: unless-stopped
     init: true
+    ports:
+      - "1935:1935/tcp"
     depends_on:
       db:
         condition: service_healthy
