@@ -128,7 +128,6 @@ pub fn sign_document_ml_dsa_44(
     verification_method: &str,
     created: &str,
 ) -> Result<Value, ProofError> {
-    use base64::Engine as _;
     use ml_dsa::Signer as _;
 
     if document.get("proof").is_some() {
@@ -148,7 +147,7 @@ pub fn sign_document_ml_dsa_44(
     let mut proof = proof_config;
     proof["proofValue"] = Value::String(format!(
         "u{}",
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(signature.encode())
+        data_encoding::BASE64URL_NOPAD.encode(&signature.encode())
     ));
     let mut signed = document.clone();
     signed

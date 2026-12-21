@@ -12,8 +12,7 @@ use std::time::Duration;
 
 use aes_gcm::aead::Aead;
 use aes_gcm::{Aes128Gcm, KeyInit, Nonce};
-use base64::Engine;
-use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
+use data_encoding::{BASE64URL, BASE64URL_NOPAD};
 use futures_util::stream::StreamExt;
 use hkdf::Hkdf;
 use p256::ecdsa::signature::Signer;
@@ -79,7 +78,7 @@ pub async fn vapid(state: &AppState) -> Result<Vapid, String> {
             .to_pkcs8_pem(LineEnding::LF)
             .map_err(|e| e.to_string())?
             .to_string();
-        let public = URL_SAFE.encode(secret.public_key().to_sec1_point(false).as_bytes());
+        let public = BASE64URL.encode(secret.public_key().to_sec1_point(false).as_bytes());
         web_push::vapid_create_if_missing(&state.pool, &pem, &public)
             .await
             .map_err(|e| e.to_string())?
@@ -117,7 +116,9 @@ pub struct ClientKeys {
 /// Decodes base64url with or without padding (Ruby's `urlsafe_decode64`
 /// accepts both, so subscription keys arrive in either form).
 fn b64url(value: &str) -> Option<Vec<u8>> {
-    URL_SAFE_NO_PAD.decode(value.trim_end_matches('=')).ok()
+    BASE64URL_NOPAD
+        .decode(value.trim_end_matches('=').as_bytes())
+        .ok()
 }
 
 #[must_use]
@@ -250,9 +251,9 @@ fn audience(endpoint: &str) -> Option<String> {
 
 /// A signed VAPID JWT (ES256) for `audience`.
 fn vapid_jwt(vapid: &Vapid, audience: &str, contact: &str, now: OffsetDateTime) -> String {
-    let header = URL_SAFE_NO_PAD.encode(br#"{"typ":"JWT","alg":"ES256"}"#);
-    let claims = URL_SAFE_NO_PAD.encode(
-        serde_json::to_vec(&json!({
+    let header = BASE64URL_NOPAD.encode(br#"{"typ":"JWT","alg":"ES256"}"#);
+    let claims = BASE64URL_NOPAD.encode(
+        &serde_json::to_vec(&json!({
             "aud": audience,
             "exp": now.unix_timestamp() + JWT_TTL_SECONDS,
             "sub": contact,
@@ -261,7 +262,10 @@ fn vapid_jwt(vapid: &Vapid, audience: &str, contact: &str, now: OffsetDateTime) 
     );
     let message = format!("{header}.{claims}");
     let signature: Signature = vapid.signing_key.sign(message.as_bytes());
-    format!("{message}.{}", URL_SAFE_NO_PAD.encode(signature.to_bytes()))
+    format!(
+        "{message}.{}",
+        BASE64URL_NOPAD.encode(&signature.to_bytes())
+    )
 }
 
 /// Builds the complete RFC 8030 request for one notification payload,
@@ -298,13 +302,13 @@ fn build_request(
         headers.push(("Content-Encoding".to_owned(), "aesgcm".to_owned()));
         headers.push((
             "Encryption".to_owned(),
-            format!("salt={}", URL_SAFE_NO_PAD.encode(salt)),
+            format!("salt={}", BASE64URL_NOPAD.encode(&salt)),
         ));
         headers.push((
             "Crypto-Key".to_owned(),
             format!(
                 "dh={};p256ecdsa={}",
-                URL_SAFE_NO_PAD.encode(&as_public),
+                BASE64URL_NOPAD.encode(&as_public),
                 vapid.public_key_for_header()
             ),
         ));
@@ -775,7 +779,7 @@ mod tests {
         )
         .unwrap();
         assert_eq!(
-            URL_SAFE_NO_PAD.encode(&body),
+            BASE64URL_NOPAD.encode(&body),
             "DGv6ra1nlYgDCS1FRnbzlwAAEABBBP4z9KsN6nGRTbVYI_c7VJSPQTBtkgcy27ml\
              mlMoZIIgDll6e3vCYLocInmYWAmS6TlzAC8wEqKK6PBru3jl7A_yl95bQpu6cVPT\
              pK4Mqgkf1CXztLVBSt2Ks3oZwbuwXPXLWyouBWLVWGNWQexSgSxsj_Qulcy4a-fN"
@@ -829,8 +833,8 @@ mod tests {
     fn legacy_aesgcm_roundtrip() {
         let ua_secret = random_secret();
         let auth = b"0123456789abcdef";
-        let p256dh = URL_SAFE_NO_PAD.encode(ua_secret.public_key().to_sec1_point(false).as_bytes());
-        let keys = parse_client_keys(&p256dh, &URL_SAFE_NO_PAD.encode(auth)).unwrap();
+        let p256dh = BASE64URL_NOPAD.encode(ua_secret.public_key().to_sec1_point(false).as_bytes());
+        let keys = parse_client_keys(&p256dh, &BASE64URL_NOPAD.encode(auth)).unwrap();
 
         let as_secret = random_secret();
         let mut salt = [0u8; 16];
@@ -846,7 +850,7 @@ mod tests {
         let secret = random_secret();
         let vapid = Vapid {
             signing_key: SigningKey::from(&secret),
-            public_key: URL_SAFE.encode(secret.public_key().to_sec1_point(false).as_bytes()),
+            public_key: BASE64URL.encode(secret.public_key().to_sec1_point(false).as_bytes()),
         };
         let now = OffsetDateTime::from_unix_timestamp(1_700_000_000).unwrap();
         let jwt = vapid_jwt(

@@ -49,24 +49,13 @@ skip = [
   # Tungstenite uses rand 0.9, alongside consumers of the newer RNG API.
   "rand_chacha@0.9.0",
 
-  # Versions required by WebAuthn, HTML sanitization, and middleware dependencies.
+  # Versions required by WebAuthn, SQLx, and middleware dependencies.
   "base64@0.21.7",
   "base64@0.22.1",
-  "cssparser@0.36.0",
-  "html5ever@0.36.1",
-  "markup5ever@0.36.1",
   "nom@7.1.3",
-  "phf@0.13.1",
-  "phf_codegen@0.13.1",
-  "phf_generator@0.13.1",
-  "phf_shared@0.13.1",
-  "string_cache@0.9.0",
-  "string_cache_codegen@0.6.1",
-  "tendril@0.4.3",
   "thiserror@1.0.69",
   "thiserror-impl@1.0.69",
   "tower-http@0.6.11",
-  "web_atoms@0.2.6",
 
   # png uses miniz_oxide 0.8 directly and flate2 uses 0.9.
   "miniz_oxide@0.8.9",

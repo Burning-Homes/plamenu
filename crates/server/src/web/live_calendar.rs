@@ -7,7 +7,6 @@ use axum::{
     http::{HeaderMap, HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use base64::Engine;
 use plamenu_db::native_live::{self, CalendarOccurrence};
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
@@ -210,7 +209,7 @@ fn push_line(out: &mut String, line: &str) {
 fn calendar_response(body: String, request: &HeaderMap, public: bool) -> Response {
     let etag = format!(
         "\"{}\"",
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(body.as_bytes()))
+        data_encoding::BASE64URL_NOPAD.encode(&Sha256::digest(body.as_bytes()))
     );
     let cache = if public {
         "public, max-age=300"

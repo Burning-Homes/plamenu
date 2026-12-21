@@ -5,9 +5,8 @@ mod common;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use common::{TEST_DOMAIN, create_local_account, test_app};
+use data_encoding::BASE64URL_NOPAD;
 use http_body_util::BodyExt;
 use p256::elliptic_curve::sec1::ToSec1Point;
 use plamenu::auth::{generate_secret, hash_password, hash_secret};
@@ -140,8 +139,8 @@ fn client_keys() -> (String, String) {
     let mut auth = [0_u8; 16];
     getrandom::fill(&mut auth).unwrap();
     (
-        URL_SAFE_NO_PAD.encode(secret.public_key().to_sec1_point(false).as_bytes()),
-        URL_SAFE_NO_PAD.encode(auth),
+        BASE64URL_NOPAD.encode(secret.public_key().to_sec1_point(false).as_bytes()),
+        BASE64URL_NOPAD.encode(&auth),
     )
 }
 

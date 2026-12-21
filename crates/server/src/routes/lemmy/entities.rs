@@ -1,3 +1,8 @@
+use std::sync::LazyLock;
+
+use htmd::HtmlToMarkdown;
+use htmd::element_handler::{Element, Handlers};
+use htmd::options::{BulletListMarker, NestingDepthLimit, Options};
 use plamenu_db::account::Account;
 use plamenu_db::{
     lemmy_post,
@@ -10,19 +15,47 @@ use crate::entities::{account_uri, avatar_url, header_url, rfc3339};
 
 use super::error::LemmyError;
 
+static MARKDOWN: LazyLock<HtmlToMarkdown> = LazyLock::new(|| {
+    HtmlToMarkdown::builder()
+        .options(Options {
+            bullet_list_marker: BulletListMarker::Dash,
+            ul_bullet_spacing: 1,
+            ol_number_spacing: 1,
+            bare_pre_as_code_block: true,
+            // Bound recursive traversal of remote content.
+            nesting_depth_limit: NestingDepthLimit::Error(64),
+            ..Options::default()
+        })
+        .add_handler(
+            vec!["del", "s"],
+            |handlers: &dyn Handlers, element: &Element| {
+                let text = handlers.walk_children_content(element.node, element.context);
+                let content = text.trim();
+                if content.is_empty() || element.context.literal {
+                    return Some(text.into());
+                }
+                // Markdown requires the markers to touch the struck text.
+                let leading = &text[..text.len() - text.trim_start().len()];
+                let trailing = &text[text.trim_end().len()..];
+                Some(format!("{leading}~~{content}~~{trailing}").into())
+            },
+        )
+        .build()
+});
+
 /// Lemmy's post and comment body fields contain Markdown, while Plamenu stores
 /// the rendered, sanitized HTML for remote `ActivityPub` objects. Prefer the
 /// original source for locally-authored rich text; otherwise recover Markdown
 /// from the stored HTML so clients do not display tags as literal text.
 pub(super) fn lemmy_markdown_text(source: Option<&str>, rendered_html: &str) -> String {
-    source.filter(|source| !source.is_empty()).map_or_else(
-        || {
-            quick_html2md::html_to_markdown(rendered_html)
-                .trim_end()
-                .to_owned()
-        },
-        str::to_owned,
-    )
+    if let Some(source) = source.filter(|s| !s.is_empty()) {
+        return source.to_owned();
+    }
+    MARKDOWN.convert(rendered_html).unwrap_or_else(|_| {
+        // Keep the text of deeply nested posts and escape its Markdown syntax.
+        let text = plamenu_ap::text::sanitize_remote_text(rendered_html);
+        MARKDOWN.convert(&text).unwrap_or(text)
+    })
 }
 
 /// Lemmy requires an instance id even though Plamenu deliberately does not
@@ -416,6 +449,51 @@ mod tests {
             lemmy_markdown_text(None, html),
             "[@alice](https://example.test/@alice) ping!\n\n> **Useful** context"
         );
+    }
+
+    #[test]
+    fn preserves_strikethrough_and_nested_formatting() {
+        assert_eq!(
+            lemmy_markdown_text(
+                None,
+                "<p>Meet at<s> noon </s><del><em>one</em></del> two</p>"
+            ),
+            "Meet at ~~noon~~ ~~*one*~~ two"
+        );
+    }
+
+    #[test]
+    fn preserves_explicit_breaks_and_preformatted_text() {
+        assert_eq!(
+            lemmy_markdown_text(Some(""), "<p>one<br>two</p><pre>three\n  four</pre>"),
+            "one  \ntwo\n\n```\nthree\n  four\n```"
+        );
+    }
+
+    #[test]
+    fn lists_keep_compact_markers_and_start_numbers() {
+        assert_eq!(
+            lemmy_markdown_text(None, r#"<ol start="4"><li>four</li><li>five</li></ol>"#),
+            "4. four\n5. five"
+        );
+        assert_eq!(
+            lemmy_markdown_text(None, "<ul><li>one<ul><li>two</li></ul></li></ul>"),
+            "- one\n  - two"
+        );
+    }
+
+    #[test]
+    fn literal_markdown_in_remote_html_stays_literal() {
+        assert_eq!(
+            lemmy_markdown_text(None, "<p>**text** [link](https://example.test/)</p>"),
+            r"\*\*text\*\* \[link\](https://example.test/)"
+        );
+    }
+
+    #[test]
+    fn deeply_nested_html_falls_back_to_escaped_text() {
+        let html = format!("{}**text**{}", "<span>".repeat(100), "</span>".repeat(100));
+        assert_eq!(lemmy_markdown_text(None, &html), r"\*\*text\*\*");
     }
 
     #[test]

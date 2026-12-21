@@ -8,8 +8,7 @@ use std::collections::HashMap;
 
 use aes_gcm::aead::{Aead, Payload};
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce};
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use data_encoding::BASE64URL_NOPAD;
 use hkdf::Hkdf;
 use sha2::Sha256;
 use thiserror::Error;
@@ -66,7 +65,7 @@ impl SecretBox {
         let mut combined = Vec::with_capacity(NONCE_LEN + ciphertext.len());
         combined.extend_from_slice(&nonce);
         combined.extend_from_slice(&ciphertext);
-        URL_SAFE_NO_PAD.encode(combined)
+        BASE64URL_NOPAD.encode(&combined)
     }
 
     /// `None` on any malformed or tampered input (wrong key included).
@@ -77,7 +76,7 @@ impl SecretBox {
 
     #[must_use]
     pub fn decrypt_with_aad(&self, stored: &str, aad: &[u8]) -> Option<Vec<u8>> {
-        let combined = URL_SAFE_NO_PAD.decode(stored).ok()?;
+        let combined = BASE64URL_NOPAD.decode(stored.as_bytes()).ok()?;
         if combined.len() <= NONCE_LEN {
             return None;
         }
@@ -284,10 +283,10 @@ mod tests {
         assert_eq!(other.decrypt(&stored), None);
 
         // Bit flips are rejected by the GCM tag.
-        let mut tampered = URL_SAFE_NO_PAD.decode(&stored).unwrap();
+        let mut tampered = BASE64URL_NOPAD.decode(stored.as_bytes()).unwrap();
         let last = tampered.len() - 1;
         tampered[last] ^= 1;
-        assert_eq!(secret_box.decrypt(&URL_SAFE_NO_PAD.encode(tampered)), None);
+        assert_eq!(secret_box.decrypt(&BASE64URL_NOPAD.encode(&tampered)), None);
         assert_eq!(secret_box.decrypt("not-base64!"), None);
         assert_eq!(secret_box.decrypt(""), None);
     }

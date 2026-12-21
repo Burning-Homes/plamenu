@@ -13,9 +13,9 @@
 
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as BASE64;
+use data_encoding::BASE64;
 use http::HeaderMap;
+use plamenu_ap::encoding::decode_base64;
 use rsa::PublicKey;
 use rsa::pkcs1::DecodeRsaPublicKey;
 use rsa::pkcs1v15::Signature as RsaSignature;
@@ -33,7 +33,7 @@ const MAX_CLOCK_SKEW: Duration = Duration::from_hours(1);
 /// Computes the RFC 9530 `Content-Digest` header value for a request body.
 #[must_use]
 pub fn content_digest(body: &[u8]) -> String {
-    format!("sha-256=:{}:", BASE64.encode(Sha256::digest(body)))
+    format!("sha-256=:{}:", BASE64.encode(&Sha256::digest(body)))
 }
 
 /// Whether a received `Content-Digest` header matches the body: the
@@ -47,7 +47,7 @@ pub fn content_digest_matches(header_value: &str, body: &[u8]) -> bool {
             && value
                 .strip_prefix(':')
                 .and_then(|v| v.strip_suffix(':'))
-                .and_then(|v| BASE64.decode(v).ok())
+                .and_then(decode_base64)
                 .is_some_and(|decoded| decoded == Sha256::digest(body).as_slice())
     })
 }
@@ -92,7 +92,7 @@ impl RequestSigner {
         let base = format!(
             "\"@method\": POST\n\"@target-uri\": {target_uri}\n\"content-digest\": {digest}\n\"@signature-params\": {params}",
         );
-        let signature = BASE64.encode(self.sign_bytes(base.as_bytes()));
+        let signature = BASE64.encode(&self.sign_bytes(base.as_bytes()));
         SignedPostRfc9421 {
             date: httpdate::fmt_http_date(now),
             content_digest: digest,
@@ -129,7 +129,7 @@ impl RequestSigner {
             "\"@method\": GET\n\"@target-uri\": {target_uri}\n\"@signature-params\": {params}",
         );
         let signature = BASE64
-            .encode(ed25519_dalek::Signer::sign(&signer.signing_key, base.as_bytes()).to_bytes());
+            .encode(&ed25519_dalek::Signer::sign(&signer.signing_key, base.as_bytes()).to_bytes());
         Some(SignedGetRfc9421 {
             date: httpdate::fmt_http_date(now),
             signature_input: format!("sig1={params}"),
@@ -383,7 +383,7 @@ impl PreparedRfc9421 {
         let signature = signature
             .strip_prefix(':')
             .and_then(|v| v.strip_suffix(':'))
-            .and_then(|v| BASE64.decode(v).ok())
+            .and_then(decode_base64)
             .ok_or(SignatureError::Malformed(
                 "signature is not a byte sequence",
             ))?;
@@ -671,7 +671,7 @@ mod tests {
         let base = format!(
             "\"@method\": POST\n\"@target-uri\": https://plamenu.test/inbox\n\"@signature-params\": {params}",
         );
-        let signature = BASE64.encode(signer.sign_bytes(base.as_bytes()));
+        let signature = BASE64.encode(&signer.sign_bytes(base.as_bytes()));
         let headers = header_map(&[
             ("host", "plamenu.test"),
             ("signature-input", &format!("sig1={params}")),
@@ -707,7 +707,7 @@ mod tests {
             "\"@method\": POST\n\"@target-uri\": https://plamenu.test/inbox\n\"content-digest\": {digest}\n\"@signature-params\": {params}",
         );
         let signature =
-            BASE64.encode(ed25519_dalek::Signer::sign(&signing, base.as_bytes()).to_bytes());
+            BASE64.encode(&ed25519_dalek::Signer::sign(&signing, base.as_bytes()).to_bytes());
         let headers = header_map(&[
             ("host", "plamenu.test"),
             ("content-digest", &digest),
@@ -825,7 +825,7 @@ mod tests {
         let base = format!(
             "\"@method\": GET\n\"@target-uri\": {target}\n\"@signature-params\": {params}",
         );
-        let signature = BASE64.encode(signer.sign_bytes(base.as_bytes()));
+        let signature = BASE64.encode(&signer.sign_bytes(base.as_bytes()));
         let headers = header_map(&[
             ("host", "plamenu.test"),
             ("signature-input", &format!("sig1={params}")),
@@ -862,7 +862,7 @@ mod tests {
         let base = format!(
             "\"@method\": POST\n\"@target-uri\": https://plamenu.test/inbox\n\"content-digest\": {digest}\n\"@signature-params\": {params}",
         );
-        let signature = BASE64.encode(signer.sign_bytes(base.as_bytes()));
+        let signature = BASE64.encode(&signer.sign_bytes(base.as_bytes()));
         let headers = header_map(&[
             ("host", "plamenu.test"),
             ("content-digest", &digest),
@@ -955,7 +955,7 @@ mod tests {
             );
             // Sign each complete base correctly with RSA, including the label.
             // A rejection therefore tests algorithm enforcement, not tampering.
-            let signature = BASE64.encode(signer.sign_bytes(base.as_bytes()));
+            let signature = BASE64.encode(&signer.sign_bytes(base.as_bytes()));
             let headers = header_map(&[
                 ("host", "plamenu.test"),
                 ("signature-input", &format!("sig1={params}")),

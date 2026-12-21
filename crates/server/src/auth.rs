@@ -13,8 +13,7 @@ use argon2::{Argon2, PasswordHasher, PasswordVerifier};
 use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::header::AUTHORIZATION;
 use axum::http::request::Parts;
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use data_encoding::BASE64URL_NOPAD;
 use plamenu_db::account::{self, Account};
 use plamenu_db::oauth;
 use plamenu_db::role::{self, Role};
@@ -223,13 +222,13 @@ pub fn validate_password(password: &str) -> Result<(), PasswordPolicy> {
 pub fn generate_secret() -> String {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).expect("OS entropy source failed");
-    URL_SAFE_NO_PAD.encode(bytes)
+    BASE64URL_NOPAD.encode(&bytes)
 }
 
 /// The storage form of a secret.
 #[must_use]
 pub fn hash_secret(secret: &str) -> String {
-    URL_SAFE_NO_PAD.encode(Sha256::digest(secret.as_bytes()))
+    BASE64URL_NOPAD.encode(&Sha256::digest(secret.as_bytes()))
 }
 
 /// Constant-time equality for fixed-length stored secret digests.
@@ -342,7 +341,7 @@ fn referer_origin_matches(referer: &str, expected_origin: &str) -> bool {
 /// PKCE S256: the challenge for a verifier.
 #[must_use]
 pub fn pkce_s256(verifier: &str) -> String {
-    URL_SAFE_NO_PAD.encode(Sha256::digest(verifier.as_bytes()))
+    BASE64URL_NOPAD.encode(&Sha256::digest(verifier.as_bytes()))
 }
 
 /// Resolves a sign-in identifier to its local user: one field accepts the

@@ -9,9 +9,8 @@ use std::process::Command;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
 use common::{StubFederation, create_local_account, test_app_with, test_state_with};
+use data_encoding::BASE64URL_NOPAD as B64;
 use http_body_util::BodyExt;
 use plamenu::build_router;
 use plamenu::federation::BoxFuture;
@@ -86,8 +85,8 @@ const WEBVTT: &[u8] = b"WEBVTT\n\n00:00:00.000 --> 00:00:20.000\nCaption from Pe
 fn subtitle_uri(media: i64, origin: &str, parent: &str) -> String {
     format!(
         "/media/hls/{media}/caption.vtt?u={}&p={}",
-        B64.encode(origin),
-        B64.encode(parent)
+        B64.encode(origin.as_bytes()),
+        B64.encode(parent.as_bytes())
     )
 }
 
@@ -108,7 +107,10 @@ async fn hls_captions_serve_advertised_whole_webvtt_outside_video_directory(pool
     serve_subtitle_playlist(&stub, SUBTITLE);
     stub.serve_media(SUBTITLE, "text/vtt", WEBVTT.to_vec());
     let app = test_app_with(pool, stub.clone());
-    let parent = format!("/media/hls/{media}/pl?u={}", B64.encode(SUBTITLE_PLAYLIST));
+    let parent = format!(
+        "/media/hls/{media}/pl?u={}",
+        B64.encode(SUBTITLE_PLAYLIST.as_bytes())
+    );
     let (status, body) = get(&app, &parent).await;
     assert_eq!(status, StatusCode::OK);
     let uri = subtitle_uri(media, SUBTITLE, SUBTITLE_PLAYLIST);
@@ -172,7 +174,10 @@ async fn hls_captions_keep_exact_reference_origin_and_parent_fences(pool: PgPool
     assert_eq!(
         get(
             &app,
-            &format!("/media/hls/{media}/seg?u={}", B64.encode(RENDITION))
+            &format!(
+                "/media/hls/{media}/seg?u={}",
+                B64.encode(RENDITION.as_bytes())
+            )
         )
         .await
         .0,
@@ -243,7 +248,10 @@ async fn hls_caption_fetch_cannot_complete_after_lane_revocation(pool: PgPool) {
     assert_eq!(
         get(
             &app,
-            &format!("/media/hls/{media}/pl?u={}", B64.encode(SUBTITLE_PLAYLIST))
+            &format!(
+                "/media/hls/{media}/pl?u={}",
+                B64.encode(SUBTITLE_PLAYLIST.as_bytes())
+            )
         )
         .await
         .0,
@@ -400,7 +408,10 @@ async fn reload_fixture(pool: &PgPool, target: u64) -> ReloadFixture {
     );
     let state = test_state_with(pool.clone(), stub.clone());
     let app = build_router(state.clone());
-    let uri = format!("/media/hls/{media}/live/{}.m3u8", B64.encode(&origin));
+    let uri = format!(
+        "/media/hls/{media}/live/{}.m3u8",
+        B64.encode(origin.as_bytes())
+    );
     ReloadFixture {
         app,
         state,
@@ -567,7 +578,11 @@ async fn blocking_reload_ladder_shares_alternative_audio_preflight_and_counts_al
         closed_history(0, 2, 4, false),
     );
     f.stub.serve_media(MASTER, "application/vnd.apple.mpegurl", format!("#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID=\"a\",URI=\"{audio}\"\n#EXT-X-STREAM-INF:BANDWIDTH=1000,AUDIO=\"a\"\n{}\n",f.origin).into_bytes());
-    let audio_uri = format!("/media/hls/{}/live/{}.m3u8", f.media, B64.encode(&audio));
+    let audio_uri = format!(
+        "/media/hls/{}/live/{}.m3u8",
+        f.media,
+        B64.encode(audio.as_bytes())
+    );
     let mut viewers = Vec::new();
     for n in 0..16 {
         let app = f.app.clone();
@@ -623,7 +638,11 @@ async fn blocking_reload_ladder_over_cap_and_mixed_unsupported_histories_remain_
     f.stub
         .serve_media(MASTER, "application/vnd.apple.mpegurl", master.into_bytes());
     for child in &children {
-        let uri = format!("/media/hls/{}/live/{}.m3u8", f.media, B64.encode(child));
+        let uri = format!(
+            "/media/hls/{}/live/{}.m3u8",
+            f.media,
+            B64.encode(child.as_bytes())
+        );
         let (status, bytes) = get(&f.app, &uri).await;
         assert_eq!(status, StatusCode::OK);
         assert!(!String::from_utf8(bytes).unwrap().contains("SERVER-CONTROL"));
@@ -660,7 +679,11 @@ async fn blocking_reload_ladder_over_cap_and_mixed_unsupported_histories_remain_
             .into_bytes(),
         );
         for child in &children[..2] {
-            let uri = format!("/media/hls/{}/live/{}.m3u8", f.media, B64.encode(child));
+            let uri = format!(
+                "/media/hls/{}/live/{}.m3u8",
+                f.media,
+                B64.encode(child.as_bytes())
+            );
             let (status, bytes) = get(&f.app, &uri).await;
             assert_eq!(status, StatusCode::OK);
             assert!(!String::from_utf8(bytes).unwrap().contains("SERVER-CONTROL"));
@@ -714,7 +737,7 @@ async fn blocking_reload_waits_for_complete_msn_and_coalesces_with_ordinary_requ
         assert!(body.contains(&format!(
             "/media/hls/{}/live/{}.ts",
             f.media,
-            B64.encode("https://remote.example/static/streaming-playlists/hls/vid/2.ts")
+            B64.encode("https://remote.example/static/streaming-playlists/hls/vid/2.ts".as_bytes())
         )));
     }
     let fetches = f.stub.media_fetches.lock().unwrap();
@@ -737,7 +760,11 @@ async fn blocking_reload_rejects_bad_directives_without_new_origin_fetch_and_pre
     assert_eq!(get(&f.app, &f.uri).await.0, StatusCode::OK);
     for endpoint in [
         f.uri.clone(),
-        format!("/media/hls/{}/pl?u={}", f.media, B64.encode(&f.origin)),
+        format!(
+            "/media/hls/{}/pl?u={}",
+            f.media,
+            B64.encode(f.origin.as_bytes())
+        ),
     ] {
         let separator = if endpoint.contains('?') { '&' } else { '?' };
         for query in [
@@ -1324,7 +1351,10 @@ async fn signed_native_rendition_outside_playlist_directory_and_revision_query_a
     ] {
         let (code, _) = get(
             &app,
-            &format!("/media/hls/{media}/seg?u={}&s=0&l=4", B64.encode(forbidden)),
+            &format!(
+                "/media/hls/{media}/seg?u={}&s=0&l=4",
+                B64.encode(forbidden.as_bytes())
+            ),
         )
         .await;
         assert_eq!(code, StatusCode::NOT_FOUND);
@@ -1568,15 +1598,18 @@ async fn warm_remote_cache_refuses_suspended_and_ended_live_children(pool: PgPoo
     stub.serve_media(&origin, "video/mp2t", vec![7; 188]);
     stub.serve_media(RENDITION, "video/mp4", vec![8; 100]);
     let app = test_app_with(pool.clone(), stub.clone());
-    let vod = format!("/media/hls/{mid}/seg?u={}&s=10&l=5", B64.encode(RENDITION));
+    let vod = format!(
+        "/media/hls/{mid}/seg?u={}&s=10&l=5",
+        B64.encode(RENDITION.as_bytes())
+    );
     assert_eq!(get(&app, &vod).await, (StatusCode::OK, vec![8; 5]));
     sqlx::query("UPDATE media_attachments SET live_state='live' WHERE id=$1")
         .bind(mid)
         .execute(&pool)
         .await
         .unwrap();
-    let child = format!("/media/hls/{mid}/live/{}.ts", B64.encode(&origin));
-    let segment = format!("/media/hls/{mid}/seg?u={}", B64.encode(&origin));
+    let child = format!("/media/hls/{mid}/live/{}.ts", B64.encode(origin.as_bytes()));
+    let segment = format!("/media/hls/{mid}/seg?u={}", B64.encode(origin.as_bytes()));
     for uri in [&child, &segment] {
         assert_eq!(get(&app, uri).await, (StatusCode::OK, vec![7; 188]));
     }
@@ -1719,7 +1752,10 @@ async fn restored_orphan_cache_keys_do_not_regain_public_access(pool: PgPool) {
     stub.serve_media(RENDITION, "video/mp4", vec![8; 100]);
     let state = test_state_with(pool.clone(), stub);
     let app = build_router(state.clone());
-    let segment = format!("/media/hls/{mid}/seg?u={}&s=20&l=5", B64.encode(RENDITION));
+    let segment = format!(
+        "/media/hls/{mid}/seg?u={}&s=20&l=5",
+        B64.encode(RENDITION.as_bytes())
+    );
     assert_eq!(get(&app, &segment).await, (StatusCode::OK, vec![8; 5]));
     let key: String =
         sqlx::query_scalar("SELECT cache_file FROM media_hls_segments WHERE media_id=$1")
@@ -1756,7 +1792,10 @@ async fn caller_abort_keeps_cache_write_fenced_admitted_and_privately_journaled(
     store.pause.store(true, Ordering::Relaxed);
     let state = common::test_state_with_store(pool.clone(), stub, store.clone());
     let app = build_router(state.clone());
-    let uri = format!("/media/hls/{mid}/seg?u={}&s=30&l=5", B64.encode(RENDITION));
+    let uri = format!(
+        "/media/hls/{mid}/seg?u={}&s=30&l=5",
+        B64.encode(RENDITION.as_bytes())
+    );
     let pending = tokio::spawn(async move { get(&app, &uri).await });
     tokio::time::timeout(std::time::Duration::from_secs(5), store.entered.notified())
         .await
@@ -1820,7 +1859,10 @@ async fn failed_cache_write_and_retirement_keep_debt_until_actual_deletion_ack(p
     store.fail_delete.store(true, Ordering::Relaxed);
     let state = common::test_state_with_store(pool.clone(), stub, store.clone());
     let app = build_router(state.clone());
-    let uri = format!("/media/hls/{mid}/seg?u={}&s=40&l=5", B64.encode(RENDITION));
+    let uri = format!(
+        "/media/hls/{mid}/seg?u={}&s=40&l=5",
+        B64.encode(RENDITION.as_bytes())
+    );
     assert_eq!(get(&app, &uri).await.0, StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(state.remote_cache_resources.usage(), (0, 0));
     let key: String =
@@ -2685,7 +2727,7 @@ async fn live_missing_hashes_require_complete_current_origin_bytes(pool: PgPool)
         let response = request(
             &app,
             "GET",
-            &format!("/media/hls/{mid}/seg?u={}", B64.encode(source)),
+            &format!("/media/hls/{mid}/seg?u={}", B64.encode(source.as_bytes())),
             Some("bytes=7-"),
         )
         .await;
@@ -2739,7 +2781,7 @@ async fn live_peer_transfer_resumes_with_exact_cached_http_tail_on_both_aliases(
     let stub = StubFederation::with_actors([]);
     stub.serve_media(&origin, "video/mp2t", data.clone());
     let app = test_app_with(pool, stub.clone());
-    let encoded = B64.encode(&origin);
+    let encoded = B64.encode(origin.as_bytes());
     for uri in [
         format!("/media/hls/{mid}/seg?u={encoded}"),
         format!("/media/hls/{mid}/live/{encoded}.ts"),

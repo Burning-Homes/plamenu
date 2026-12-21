@@ -4,7 +4,6 @@
 use std::collections::HashSet;
 use std::io::{Cursor, Read};
 
-use base64::Engine as _;
 use hmac::{Hmac, KeyInit, Mac};
 use plamenu_db::account::{self, Account};
 use plamenu_db::webxdc::{self, Membership, Session, Update};
@@ -151,10 +150,7 @@ pub fn digest_multibase(bytes: &[u8]) -> String {
     let mut multihash = Vec::with_capacity(34);
     multihash.extend_from_slice(&[0x12, 0x20]);
     multihash.extend_from_slice(&digest);
-    format!(
-        "u{}",
-        base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(multihash)
-    )
+    format!("u{}", data_encoding::BASE64URL_NOPAD.encode(&multihash))
 }
 
 fn safe_entry(name: &str) -> bool {
@@ -1014,7 +1010,7 @@ fn session_self_addr(state: &AppState, participant_uri: &str, session_uri: &str)
     mac.update(participant_uri.as_bytes());
     mac.update(&[0]);
     mac.update(session_uri.as_bytes());
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(mac.finalize().into_bytes())
+    data_encoding::BASE64URL_NOPAD.encode(&mac.finalize().into_bytes())
 }
 
 /// Creates a hosted session with its own signing actor and admits the creator
@@ -1413,7 +1409,7 @@ fn accept_activity(session: &Session, membership: &Membership) -> Value {
 
 fn reject_follow_activity(session: &Session, follow: &Value, participant_uri: &str) -> Value {
     let encoded = serde_json::to_vec(follow).unwrap_or_default();
-    let marker = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(Sha256::digest(encoded));
+    let marker = data_encoding::BASE64URL_NOPAD.encode(&Sha256::digest(encoded));
     json!({
         "@context": context(),
         "id": format!("{}/activities/reject-{}", session.coordinator_uri, &marker[..24]),

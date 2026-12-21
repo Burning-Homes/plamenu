@@ -25,7 +25,6 @@ use axum::body::Bytes;
 use axum::extract::{Path, State};
 use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
-use base64::Engine;
 use fluent_bundle::FluentArgs;
 use maud::{Html, html};
 use plamenu_db::webauthn_credential::{self, WebauthnCredential};
@@ -56,13 +55,11 @@ const SETTINGS_PATH: &str = "/settings/security";
 // ---- base64url helpers -------------------------------------------------
 
 fn b64url(bytes: &[u8]) -> String {
-    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(bytes)
+    data_encoding::BASE64URL_NOPAD.encode(bytes)
 }
 
 fn b64url_decode(text: &str) -> Option<Vec<u8>> {
-    base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .decode(text)
-        .ok()
+    data_encoding::BASE64URL_NOPAD.decode(text.as_bytes()).ok()
 }
 
 /// A fresh, opaque per-user `WebAuthn` handle (16 random bytes shaped as a UUID).

@@ -14,9 +14,9 @@ use altcha::{
     Challenge, CreateChallengeOptions, Payload, VerifySolutionOptions, create_challenge,
     verify_solution,
 };
-use base64::Engine as _;
-use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
+use data_encoding::BASE64URL_NOPAD;
 use hkdf::Hkdf;
+use plamenu_ap::encoding::decode_base64;
 use serde_json::Value;
 use sha2::Sha256;
 use zeroize::Zeroize;
@@ -75,8 +75,8 @@ impl Altcha {
             .expect("32-byte HKDF output is valid");
         hkdf.expand(b"plamenu:altcha:solution-signature:v1", &mut solution_key)
             .expect("32-byte HKDF output is valid");
-        let challenge_secret = URL_SAFE_NO_PAD.encode(challenge_key);
-        let key_secret = URL_SAFE_NO_PAD.encode(solution_key);
+        let challenge_secret = BASE64URL_NOPAD.encode(&challenge_key);
+        let key_secret = BASE64URL_NOPAD.encode(&solution_key);
         challenge_key.zeroize();
         solution_key.zeroize();
         Self {
@@ -121,9 +121,7 @@ impl Altcha {
         if encoded.len() > MAX_PAYLOAD_BYTES {
             return Err(VerifyError::Malformed);
         }
-        let decoded = STANDARD
-            .decode(encoded)
-            .map_err(|_| VerifyError::Malformed)?;
+        let decoded = decode_base64(encoded).ok_or(VerifyError::Malformed)?;
         if decoded.len() > MAX_PAYLOAD_BYTES {
             return Err(VerifyError::Malformed);
         }
@@ -220,8 +218,8 @@ mod tests {
         let solution = solve_challenge(SolveChallengeOptions::new(&challenge))
             .unwrap()
             .unwrap();
-        STANDARD.encode(
-            serde_json::to_vec(&Payload {
+        data_encoding::BASE64.encode(
+            &serde_json::to_vec(&Payload {
                 challenge,
                 solution,
             })
@@ -256,7 +254,7 @@ mod tests {
     #[test]
     fn signed_proofs_without_a_positive_future_expiry_are_rejected() {
         let service = service();
-        let decoded = STANDARD.decode(solve(&service)).unwrap();
+        let decoded = decode_base64(&solve(&service)).unwrap();
         let payload: Payload = serde_json::from_slice(&decoded).unwrap();
         for expires_at in [None, Some(0), Some(-1), Some(1)] {
             let mut altered = payload.clone();
@@ -269,7 +267,7 @@ mod tests {
                 None,
             )
             .unwrap();
-            let encoded = STANDARD.encode(serde_json::to_vec(&altered).unwrap());
+            let encoded = data_encoding::BASE64.encode(&serde_json::to_vec(&altered).unwrap());
             assert_eq!(
                 service.verify_and_consume(&encoded),
                 Err(VerifyError::Invalid),

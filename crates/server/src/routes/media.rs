@@ -802,11 +802,10 @@ pub struct CaptionRevision {
 }
 
 fn check_caption_revision(revision: Option<&str>, body: &str) -> Result<(), ApiError> {
-    use base64::Engine as _;
     use sha2::{Digest, Sha256};
     if let Some(revision) = revision {
         let hash = Sha256::digest(body.as_bytes());
-        if revision != base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&hash[..12]) {
+        if revision != data_encoding::BASE64URL_NOPAD.encode(&hash[..12]) {
             return Err(ApiError::NotFound);
         }
     }

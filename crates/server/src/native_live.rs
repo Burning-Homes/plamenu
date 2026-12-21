@@ -1,7 +1,7 @@
 //! Local live-broadcast authoring. The secret exists only in this request and
 //! its one-time HTML response; the database retains only a SHA-256 digest.
 
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use data_encoding::BASE64URL_NOPAD;
 use plamenu_db::{account::Account, id, native_live, status::Status};
 use sha2::{Digest as _, Sha256};
 use time::OffsetDateTime;
@@ -17,7 +17,7 @@ pub struct Created {
 fn new_ingest_key() -> (String, [u8; 32]) {
     let mut secret = [0_u8; 32];
     getrandom::fill(&mut secret).expect("operating-system entropy is available");
-    let key = URL_SAFE_NO_PAD.encode(secret);
+    let key = BASE64URL_NOPAD.encode(&secret);
     let mut hash = [0_u8; 32];
     hash.copy_from_slice(&Sha256::digest(key.as_bytes()));
     (key, hash)

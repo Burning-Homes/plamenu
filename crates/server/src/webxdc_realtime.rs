@@ -6,7 +6,6 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::extract::ws::{Message, WebSocket};
-use base64::Engine as _;
 use plamenu_db::{account::Account, id};
 use serde_json::{Value, json};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
@@ -333,9 +332,7 @@ fn parse_packet<'a>(
     if encoded.len() > MAX_BYTES.div_ceil(3) * 4 {
         return Err(ApiError::PayloadTooLarge);
     }
-    let bytes = base64::engine::general_purpose::STANDARD
-        .decode(encoded)
-        .map_err(|_| invalid())?;
+    let bytes = plamenu_ap::encoding::decode_base64(encoded).ok_or_else(invalid)?;
     if bytes.len() > MAX_BYTES {
         return Err(ApiError::PayloadTooLarge);
     }
@@ -354,7 +351,7 @@ pub fn packet(session: &str, actor: &str, bytes: &[u8]) -> Value {
         "endTime": (now + time::Duration::seconds(PACKET_LIFETIME)).format(&Rfc3339).unwrap_or_default(),
         "object": { "id": format!("{actor}/ephemeral/{marker}#packet"), "type": "WebxdcEphemeral",
             "attributedTo": actor, "context": session,
-            "webxdcData": base64::engine::general_purpose::STANDARD.encode(bytes) }
+            "webxdcData": data_encoding::BASE64.encode(bytes) }
     })
 }
 
@@ -661,6 +658,7 @@ mod tests {
         for (field, value) in [
             ("webxdcData", json!("not base64!")),
             ("webxdcData", json!("AA")),
+            ("webxdcData", json!("AA==AA==")),
             ("attributedTo", json!(SESSION)),
             ("type", json!("WebxdcUpdate")),
         ] {

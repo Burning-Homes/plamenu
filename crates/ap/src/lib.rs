@@ -11,6 +11,7 @@ pub mod cache_file;
 pub mod collection;
 pub mod discovery;
 pub mod emoji;
+pub mod encoding;
 pub mod featured;
 pub mod hashlink;
 pub mod identity;

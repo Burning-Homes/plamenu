@@ -6,7 +6,7 @@ use crate::{
     music_artworks, music_assets, music_collections, music_entities, music_radios,
     music_saved::{self, Kind, Reference},
 };
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use data_encoding::BASE64URL_NOPAD;
 use plamenu_db::{DbError, id};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -428,8 +428,8 @@ pub async fn page(
             if v.len() > 2000 {
                 return Err(ApiError::Unprocessable("Invalid sharing cursor".into()));
             }
-            URL_SAFE_NO_PAD
-                .decode(v)
+            BASE64URL_NOPAD
+                .decode(v.as_bytes())
                 .ok()
                 .filter(|v| v.len() < 1000)
                 .and_then(|v| serde_json::from_slice::<Cursor>(&v).ok())
@@ -448,7 +448,7 @@ pub async fn page(
                     category: r.category,
                     id: r.id,
                 })
-                .map(|v| URL_SAFE_NO_PAD.encode(v))
+                .map(|v| BASE64URL_NOPAD.encode(&v))
             })
             .transpose()
             .map_err(|e| ApiError::Internal(Box::new(e)))?

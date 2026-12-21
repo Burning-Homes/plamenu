@@ -8,7 +8,7 @@ rust-version.workspace = true
 publish = false
 
 [dependencies]
-base64 = { workspace = true }
+data-encoding = { workspace = true }
 ed25519-dalek = { workspace = true }
 html5ever = { workspace = true }
 http = { workspace = true }

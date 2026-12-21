@@ -482,7 +482,6 @@ async fn write_endpoints_accept_only_their_scopes(pool: PgPool) {
     reason = "explicit endpoint matrix or complete client flow"
 )]
 async fn granular_oauth_flow_can_upload_post_and_read(pool: PgPool) {
-    use base64::Engine;
     use sha2::{Digest, Sha256};
 
     let mut fixture = Fixture::new(&pool).await;
@@ -493,8 +492,7 @@ async fn granular_oauth_flow_can_upload_post_and_read(pool: PgPool) {
     })).await;
     assert_eq!(status, StatusCode::OK, "{registration}");
     let verifier = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-._~";
-    let challenge = base64::engine::general_purpose::URL_SAFE_NO_PAD
-        .encode(Sha256::digest(verifier.as_bytes()));
+    let challenge = data_encoding::BASE64URL_NOPAD.encode(&Sha256::digest(verifier.as_bytes()));
     let fields = [
         ("response_type", "code"),
         ("client_id", registration["client_id"].as_str().unwrap()),

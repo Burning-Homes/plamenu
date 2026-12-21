@@ -7,9 +7,9 @@
 
 use std::time::{Duration, SystemTime};
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as BASE64;
+use data_encoding::BASE64;
 use http::HeaderMap;
+use plamenu_ap::encoding::decode_base64;
 use rsa::pkcs1::DecodeRsaPublicKey;
 use rsa::pkcs1v15::{Signature, SigningKey, VerifyingKey};
 use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey};
@@ -101,9 +101,8 @@ pub fn parse_signature_header(value: &str) -> Result<SignatureParams, SignatureE
             }
             "signature" => {
                 signature = Some(
-                    BASE64
-                        .decode(val)
-                        .map_err(|_| SignatureError::Malformed("signature is not base64"))?,
+                    decode_base64(val)
+                        .ok_or(SignatureError::Malformed("signature is not base64"))?,
                 );
             }
             // Unknown parameters are ignored per spec.
@@ -250,7 +249,7 @@ impl RequestSigner {
         let signing_string = format!(
             "(request-target): post {path_and_query}\nhost: {host}\ndate: {date}\ndigest: {digest}",
         );
-        let signature = BASE64.encode(self.signing_key.sign(signing_string.as_bytes()).to_bytes());
+        let signature = BASE64.encode(&self.signing_key.sign(signing_string.as_bytes()).to_bytes());
         let signature = format!(
             "keyId=\"{}\",algorithm=\"rsa-sha256\",headers=\"(request-target) host date digest\",signature=\"{signature}\"",
             self.key_id,
@@ -279,7 +278,7 @@ impl RequestSigner {
         let signing_string = format!(
             "(request-target): get {path_and_query}\nhost: {host}\ndate: {date}\naccept: {accept}",
         );
-        let signature = BASE64.encode(self.signing_key.sign(signing_string.as_bytes()).to_bytes());
+        let signature = BASE64.encode(&self.signing_key.sign(signing_string.as_bytes()).to_bytes());
         let signature = format!(
             "keyId=\"{}\",algorithm=\"rsa-sha256\",headers=\"(request-target) host date accept\",signature=\"{signature}\"",
             self.key_id,
@@ -300,7 +299,7 @@ impl RequestSigner {
         let date = httpdate::fmt_http_date(now);
         let signing_string =
             format!("(request-target): delete {path_and_query}\nhost: {host}\ndate: {date}");
-        let signature = BASE64.encode(self.signing_key.sign(signing_string.as_bytes()).to_bytes());
+        let signature = BASE64.encode(&self.signing_key.sign(signing_string.as_bytes()).to_bytes());
         let signature = format!(
             "keyId=\"{}\",algorithm=\"rsa-sha256\",headers=\"(request-target) host date\",signature=\"{signature}\"",
             self.key_id,
@@ -561,6 +560,15 @@ mod tests {
     }
 
     #[test]
+    fn rejects_concatenated_padded_signatures() {
+        let value = r#"keyId="k",headers="(request-target) host date",signature="Zg==Zg==""#;
+        assert!(matches!(
+            parse_signature_header(value),
+            Err(SignatureError::Malformed("signature is not base64"))
+        ));
+    }
+
+    #[test]
     fn parse_rejects_garbage() {
         assert!(parse_signature_header("not a signature").is_err());
         assert!(parse_signature_header(r#"keyId="unterminated"#).is_err());
@@ -625,7 +633,7 @@ mod tests {
         let signing_string = format!(
             "host: {host}\ndate: {date}\ndigest: {digest}\n(request-target): post {path}\n(created): {created}\n(expires): {expires}",
         );
-        let encoded = BASE64.encode(signer.sign_bytes(signing_string.as_bytes()));
+        let encoded = BASE64.encode(&signer.sign_bytes(signing_string.as_bytes()));
         let signature = format!(
             "keyId=\"{}\",algorithm=\"hs2019\",headers=\"host date digest (request-target) (created) (expires)\",signature=\"{encoded}\",created=\"{created}\",expires=\"{expires}\"",
             signer.key_id(),
@@ -715,7 +723,7 @@ mod tests {
     ) -> String {
         let signing_string =
             format!("(request-target): get {signed_path}\nhost: {host}\ndate: {date}");
-        let signature = BASE64.encode(signer.sign_bytes(signing_string.as_bytes()));
+        let signature = BASE64.encode(&signer.sign_bytes(signing_string.as_bytes()));
         format!(
             "keyId=\"{}\",algorithm=\"rsa-sha256\",headers=\"(request-target) host date\",signature=\"{signature}\"",
             signer.key_id(),

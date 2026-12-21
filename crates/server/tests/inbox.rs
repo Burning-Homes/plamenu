@@ -2568,8 +2568,6 @@ async fn rfc9421_signed_with_wrong_key_is_rejected(pool: PgPool) {
 /// `rfc9421_enabled` — verifies against the stored Multikey.
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn rfc9421_ed25519_signed_follow_is_processed(pool: PgPool) {
-    use base64::Engine;
-
     let alice = create_local_account(&pool, "alice", "Alice").await;
     let mut bob = RemoteUser::new("remote.example", "bob").with_ed25519();
     // No classic `publicKey`: this is a real FEP-521a-only authentication
@@ -2598,8 +2596,8 @@ async fn rfc9421_ed25519_signed_follow_is_processed(pool: PgPool) {
     )
     .unwrap();
     let signing = ed25519_dalek::SigningKey::from_bytes(&secret);
-    let signature = base64::engine::general_purpose::STANDARD
-        .encode(ed25519_dalek::Signer::sign(&signing, base.as_bytes()).to_bytes());
+    let signature = data_encoding::BASE64
+        .encode(&ed25519_dalek::Signer::sign(&signing, base.as_bytes()).to_bytes());
 
     let request = Request::builder()
         .method("POST")
@@ -2634,8 +2632,6 @@ async fn rfc9421_ed25519_signed_follow_is_processed(pool: PgPool) {
 /// `key_rotation_triggers_refetch_and_succeeds` path.
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn ed25519_key_rotation_triggers_refetch_and_succeeds(pool: PgPool) {
-    use base64::Engine;
-
     let alice = create_local_account(&pool, "alice", "Alice").await;
     let bob = RemoteUser::new("remote.example", "bob").with_ed25519();
     let stub = StubFederation::with_actors([bob.actor.clone()]);
@@ -2675,8 +2671,8 @@ async fn ed25519_key_rotation_triggers_refetch_and_succeeds(pool: PgPool) {
     )
     .unwrap();
     let signing = ed25519_dalek::SigningKey::from_bytes(&secret);
-    let signature = base64::engine::general_purpose::STANDARD
-        .encode(ed25519_dalek::Signer::sign(&signing, base.as_bytes()).to_bytes());
+    let signature = data_encoding::BASE64
+        .encode(&ed25519_dalek::Signer::sign(&signing, base.as_bytes()).to_bytes());
     let request = Request::builder()
         .method("POST")
         .uri(path)

@@ -202,7 +202,6 @@ async fn static_asset_is_untouched(pool: PgPool) {
 /// breaks a page).
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn enforced_csp_covers_html_and_admits_only_the_bootstrap(pool: PgPool) {
-    use base64::Engine;
     use sha2::Digest;
 
     let app = test_app(pool);
@@ -249,7 +248,7 @@ async fn enforced_csp_covers_html_and_admits_only_the_bootstrap(pool: PgPool) {
             .nth(1)
             .and_then(|rest| rest.split("</script>").next())
             .expect("the bootstrap script");
-        let hash = base64::engine::general_purpose::STANDARD.encode(sha2::Sha256::digest(inline));
+        let hash = data_encoding::BASE64.encode(&sha2::Sha256::digest(inline));
         assert!(
             policy.contains(&format!("'sha256-{hash}'")),
             "{path}: the policy must admit the rendered bootstrap (script {inline:?}): {policy}"

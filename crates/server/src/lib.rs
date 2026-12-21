@@ -318,10 +318,8 @@ fn content_security_policy(
     embeddable: bool,
     chat_frame: Option<&str>,
 ) -> axum::http::HeaderValue {
-    use base64::Engine;
     use sha2::Digest;
-    let hash = base64::engine::general_purpose::STANDARD
-        .encode(sha2::Sha256::digest(web::layout::BOOTSTRAP_SCRIPT));
+    let hash = data_encoding::BASE64.encode(&sha2::Sha256::digest(web::layout::BOOTSTRAP_SCRIPT));
     let media_sources = if allow_direct_media {
         "'self' blob: https:"
     } else {

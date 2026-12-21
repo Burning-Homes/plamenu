@@ -9,9 +9,8 @@ use std::sync::Arc;
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use base64::Engine;
-use base64::engine::general_purpose::{URL_SAFE, URL_SAFE_NO_PAD};
 use common::{StubFederation, create_local_account, test_state_with};
+use data_encoding::{BASE64URL, BASE64URL_NOPAD};
 use hkdf::Hkdf;
 use http_body_util::BodyExt;
 use p256::ecdsa::signature::Verifier;
@@ -96,8 +95,8 @@ fn client_keys() -> (String, String, p256::SecretKey, [u8; 16]) {
     let secret = p256::SecretKey::from_slice(&bytes).unwrap();
     let mut auth = [0u8; 16];
     getrandom::fill(&mut auth).unwrap();
-    let p256dh = URL_SAFE_NO_PAD.encode(secret.public_key().to_sec1_point(false).as_bytes());
-    (p256dh, URL_SAFE_NO_PAD.encode(auth), secret, auth)
+    let p256dh = BASE64URL_NOPAD.encode(secret.public_key().to_sec1_point(false).as_bytes());
+    (p256dh, BASE64URL_NOPAD.encode(&auth), secret, auth)
 }
 
 fn subscription_body(p256dh: &str, auth: &str, alerts: &Value) -> Value {
@@ -142,14 +141,20 @@ fn decrypt_legacy(
             .map(|(_, v)| v.as_str())
             .unwrap()
     };
-    let salt = URL_SAFE_NO_PAD
-        .decode(header("Encryption").strip_prefix("salt=").unwrap())
+    let salt = BASE64URL_NOPAD
+        .decode(
+            header("Encryption")
+                .strip_prefix("salt=")
+                .unwrap()
+                .as_bytes(),
+        )
         .unwrap();
     let dh = header("Crypto-Key")
         .split(';')
         .find_map(|part| part.strip_prefix("dh="))
         .unwrap();
-    let as_public = p256::PublicKey::from_sec1_bytes(&URL_SAFE_NO_PAD.decode(dh).unwrap()).unwrap();
+    let as_public =
+        p256::PublicKey::from_sec1_bytes(&BASE64URL_NOPAD.decode(dh.as_bytes()).unwrap()).unwrap();
 
     let ua_public = ua_secret.public_key().to_sec1_point(false);
     let shared = p256::ecdh::diffie_hellman(ua_secret.to_nonzero_scalar(), as_public.as_affine());
@@ -510,7 +515,7 @@ async fn validation_wording_matches_mastodon(pool: PgPool) {
 
     // Well-formed base64 that is not a P-256 point.
     let mut bad = subscription_body(&p256dh, &auth, &json!({}));
-    bad["subscription"]["keys"]["p256dh"] = json!(URL_SAFE_NO_PAD.encode([7u8; 65]));
+    bad["subscription"]["keys"]["p256dh"] = json!(BASE64URL_NOPAD.encode(&[7u8; 65]));
     let (status, body) = api(
         app(),
         "POST",
@@ -743,13 +748,15 @@ async fn standard_subscription_gets_rfc8291_push(pool: PgPool) {
         authorization.split(",k=").nth(1).unwrap(),
         server_key.trim_end_matches('=')
     );
-    let verifying = VerifyingKey::from_sec1_bytes(&URL_SAFE.decode(server_key).unwrap()).unwrap();
+    let verifying =
+        VerifyingKey::from_sec1_bytes(&BASE64URL.decode(server_key.as_bytes()).unwrap()).unwrap();
     let (message, signature) = jwt.rsplit_once('.').unwrap();
-    let signature = Signature::from_slice(&URL_SAFE_NO_PAD.decode(signature).unwrap()).unwrap();
+    let signature =
+        Signature::from_slice(&BASE64URL_NOPAD.decode(signature.as_bytes()).unwrap()).unwrap();
     verifying.verify(message.as_bytes(), &signature).unwrap();
     let claims: Value = serde_json::from_slice(
-        &URL_SAFE_NO_PAD
-            .decode(message.split('.').nth(1).unwrap())
+        &BASE64URL_NOPAD
+            .decode(message.split('.').nth(1).unwrap().as_bytes())
             .unwrap(),
     )
     .unwrap();

@@ -20,7 +20,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post},
 };
-use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
+use data_encoding::BASE64URL_NOPAD;
 use hmac::{Hmac, KeyInit, Mac};
 use maud::{DOCTYPE, Html, html};
 use serde::{Deserialize, Serialize};
@@ -261,7 +261,7 @@ async fn guest(
     );
     let token = format!(
         "{value}.{}",
-        URL_SAFE_NO_PAD.encode(guest_mac(&state, &value)?.finalize().into_bytes())
+        BASE64URL_NOPAD.encode(&guest_mac(&state, &value)?.finalize().into_bytes())
     );
     Ok((
         StatusCode::CREATED,
@@ -276,7 +276,7 @@ fn guest_identity(state: &AppState, token: &str, name: &str) -> Option<Identity>
     }
     guest_mac(state, value)
         .ok()?
-        .verify_slice(&URL_SAFE_NO_PAD.decode(sig).ok()?)
+        .verify_slice(&BASE64URL_NOPAD.decode(sig.as_bytes()).ok()?)
         .ok()?;
     let name = clean_name(name);
     (name.chars().count() >= 2).then(|| Identity::new("guest", id, &name))

@@ -1,7 +1,6 @@
 //! Native video publication, shared by first-party forms and client APIs.
 //! Channel identity is distinct from both its owning person and communities.
 
-use base64::Engine;
 use plamenu_ap::{activity, actor::Actor};
 use plamenu_db::{
     account::{self, Account, NewLocalAccount},
@@ -35,7 +34,7 @@ pub(crate) fn caption_public_url(
     };
     if let Some(body) = &track.vtt_body {
         let digest = Sha256::digest(body.as_bytes());
-        let revision = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&digest[..12]);
+        let revision = data_encoding::BASE64URL_NOPAD.encode(&digest[..12]);
         format!("{path}?v={revision}")
     } else {
         path
@@ -55,7 +54,7 @@ pub(crate) fn chapter_collection_url(
         digest.update(chapter.title.as_bytes());
     }
     let hash = digest.finalize();
-    let revision = base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(&hash[..12]);
+    let revision = data_encoding::BASE64URL_NOPAD.encode(&hash[..12]);
     format!("{object_id}/chapters?v={revision}")
 }
 

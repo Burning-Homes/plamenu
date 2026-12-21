@@ -1,13 +1,13 @@
 //! The `Digest` request header (RFC 3230 style, as Mastodon sends/expects).
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as BASE64;
+use data_encoding::BASE64;
+use plamenu_ap::encoding::decode_base64;
 use sha2::{Digest as _, Sha256};
 
 /// Computes the `Digest` header value for a request body.
 #[must_use]
 pub fn compute(body: &[u8]) -> String {
-    format!("SHA-256={}", BASE64.encode(Sha256::digest(body)))
+    format!("SHA-256={}", BASE64.encode(&Sha256::digest(body)))
 }
 
 /// Checks a received `Digest` header against the actual body. The header may
@@ -20,9 +20,8 @@ pub fn matches(header_value: &str, body: &[u8]) -> bool {
             .split_once('=')
             .is_some_and(|(algorithm, value)| {
                 algorithm.eq_ignore_ascii_case("sha-256")
-                    && BASE64
-                        .decode(value)
-                        .is_ok_and(|decoded| decoded == Sha256::digest(body).as_slice())
+                    && decode_base64(value)
+                        .is_some_and(|decoded| decoded == Sha256::digest(body).as_slice())
             })
     })
 }

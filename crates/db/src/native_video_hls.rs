@@ -94,7 +94,6 @@ pub async fn progressive_for_media(
 /// infohash. Resolution zero denotes a stream without advertised dimensions.
 #[must_use]
 pub fn p2p_infohash(uuid: &str, resolution: i32) -> String {
-    use base64::Engine as _;
     use sha1::Digest as _;
     let resolution = if resolution > 0 {
         resolution.to_string()
@@ -103,7 +102,7 @@ pub fn p2p_infohash(uuid: &str, resolution: i32) -> String {
     };
     let swarm = format!("pt-v2-{uuid}-main-default-{resolution}");
     let digest = sha1::Sha1::digest(swarm.as_bytes());
-    base64::engine::general_purpose::STANDARD.encode(&digest[..15])
+    data_encoding::BASE64.encode(&digest[..15])
 }
 
 #[derive(Clone, Debug, sqlx::FromRow)]

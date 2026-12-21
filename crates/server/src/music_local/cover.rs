@@ -1,6 +1,6 @@
 //! Only the track's selected normalized artwork is written into its source.
 use crate::{AppState, error::ApiError, music_artworks, music_assets::Asset};
-use base64::{Engine as _, engine::general_purpose::STANDARD};
+use data_encoding::BASE64;
 use std::io::Write;
 pub(super) struct Cover {
     pub png: tempfile::NamedTempFile,
@@ -64,7 +64,7 @@ pub(super) async fn load(state: &AppState, asset: &Asset) -> Result<Option<Cover
     writeln!(
         metadata,
         ";FFMETADATA1\nmetadata_block_picture={}",
-        STANDARD.encode(picture)
+        BASE64.encode(&picture)
     )
     .map_err(internal)?;
     metadata.flush().map_err(internal)?;

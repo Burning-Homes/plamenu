@@ -12,12 +12,11 @@ use altcha::{Challenge, Payload, SolveChallengeOptions, solve_challenge};
 use axum::Router;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use base64::Engine as _;
-use base64::engine::general_purpose::STANDARD;
 use common::{
     StubFederation, TEST_DOMAIN, create_local_account, test_app, test_app_smtp, test_config,
     test_state_smtp,
 };
+use data_encoding::BASE64;
 use http_body_util::BodyExt;
 use plamenu::auth::{generate_secret, hash_password, hash_secret};
 use plamenu::{build_router, webhooks};
@@ -224,8 +223,8 @@ async fn altcha_payload(app: &Router) -> String {
     let solution = solve_challenge(SolveChallengeOptions::new(&challenge))
         .unwrap()
         .expect("test ALTCHA challenge is solvable");
-    STANDARD.encode(
-        serde_json::to_vec(&Payload {
+    BASE64.encode(
+        &serde_json::to_vec(&Payload {
             challenge,
             solution,
         })

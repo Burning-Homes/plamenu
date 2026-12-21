@@ -5,8 +5,7 @@
 //! FEP-521a input set and covers both HTTP signatures and the two Object
 //! Integrity Proof suites Plamenu accepts.
 
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use data_encoding::BASE64URL_NOPAD;
 use rsa::PublicKey;
 use rsa::pkcs1::{DecodeRsaPublicKey, EncodeRsaPublicKey};
 use rsa::pkcs8::{DecodePublicKey, EncodePublicKey, LineEnding};
@@ -89,8 +88,8 @@ pub fn decode_multibase(value: &str) -> Result<Vec<u8>, MultikeyError> {
             .into_vec()
             .map_err(|_| MultikeyError::BadBase58)
     } else if let Some(encoded) = value.strip_prefix('u') {
-        URL_SAFE_NO_PAD
-            .decode(encoded)
+        BASE64URL_NOPAD
+            .decode(encoded.as_bytes())
             .map_err(|_| MultikeyError::BadBase64)
     } else {
         Err(MultikeyError::NotBase58Btc)
@@ -147,7 +146,7 @@ pub fn encode_ml_dsa_44_public(key: &[u8; ML_DSA_44_PUBLIC_LEN]) -> String {
     let mut bytes = Vec::with_capacity(ML_DSA_44_PUB_PREFIX.len() + key.len());
     bytes.extend_from_slice(&ML_DSA_44_PUB_PREFIX);
     bytes.extend_from_slice(key);
-    format!("u{}", URL_SAFE_NO_PAD.encode(bytes))
+    format!("u{}", BASE64URL_NOPAD.encode(&bytes))
 }
 
 /// Encodes an Ed25519 public key as a Multikey (`z6Mk…`).

@@ -32,8 +32,7 @@ use std::time::{Duration, Instant};
 use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, header};
 use axum::response::{IntoResponse, Response};
-use base64::Engine;
-use base64::engine::general_purpose::URL_SAFE_NO_PAD as B64;
+use data_encoding::BASE64URL_NOPAD as B64;
 use plamenu_db::{media, media_fetch_failure, native_video_hls, remote_hls_peers};
 use serde::Deserialize;
 
@@ -513,7 +512,7 @@ pub async fn caption(
     let parent = decode_child(&q.p, &dir_prefix(&lane.master_url))
         .filter(|url| is_m3u8(url))
         .ok_or(ApiError::NotFound)?;
-    let origin = String::from_utf8(B64.decode(&q.u).map_err(|_| ApiError::NotFound)?)
+    let origin = String::from_utf8(B64.decode(q.u.as_bytes()).map_err(|_| ApiError::NotFound)?)
         .map_err(|_| ApiError::NotFound)?;
     let url = url::Url::parse(&origin).map_err(|_| ApiError::NotFound)?;
     let master = url::Url::parse(&lane.master_url).map_err(|_| ApiError::NotFound)?;
@@ -1547,7 +1546,7 @@ fn dir_prefix(url: &str) -> String {
 /// directory on the origin — a client can only ask for files beneath the master
 /// playlist's directory, never an arbitrary URL (SSRF/open-proxy fence).
 fn decode_child(b64: &str, prefix: &str) -> Option<String> {
-    let bytes = B64.decode(b64).ok()?;
+    let bytes = B64.decode(b64.as_bytes()).ok()?;
     let raw = String::from_utf8(bytes).ok()?;
     let url = url::Url::parse(&raw).ok()?.to_string();
     (!prefix.is_empty() && plamenu_federation::is_federation_url(&url) && url.starts_with(prefix))
@@ -1566,8 +1565,11 @@ async fn decode_rendition(
     if let Some(url) = decode_child(encoded, &dir_prefix(master)) {
         return Ok(url);
     }
-    let raw = String::from_utf8(B64.decode(encoded).map_err(|_| ApiError::NotFound)?)
-        .map_err(|_| ApiError::NotFound)?;
+    let raw = String::from_utf8(
+        B64.decode(encoded.as_bytes())
+            .map_err(|_| ApiError::NotFound)?,
+    )
+    .map_err(|_| ApiError::NotFound)?;
     let child = url::Url::parse(&raw).map_err(|_| ApiError::NotFound)?;
     let master = url::Url::parse(master).map_err(|_| ApiError::NotFound)?;
     if !plamenu_federation::is_federation_url(child.as_str())
