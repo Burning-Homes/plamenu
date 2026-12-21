@@ -129,10 +129,75 @@ a {
   .directory-card__note,
   .settings-field__hint,
   .auth-card__alt
-) a:not(.status__external-link) {
+) a:not(.status__external-link, .link-lookup) {
   text-decoration-line: underline;
   text-decoration-thickness: 0.08em;
   text-underline-offset: 0.14em;
+}
+
+/* Reserve room on the last line of the link so its lookup control does
+   not wrap onto a line of its own. The two anchors remain independent. */
+a:has(+ .link-lookup) {
+  padding-inline-end: 1.5rem;
+}
+
+.link-lookup {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  /* Center the hit area halfway between the baseline and cap height. */
+  vertical-align: calc(0.5cap - 0.5em);
+  margin-inline-start: -1.5rem;
+  inline-size: 1.5rem;
+  block-size: 1.5rem;
+  border-radius: 50%;
+  color: var(--text-muted);
+
+  .icon { inline-size: 1em; block-size: 1em; }
+  &:hover, &:focus-visible {
+    color: var(--accent);
+    background: var(--surface-2);
+    text-decoration: none;
+  }
+}
+
+a[aria-busy="true"][href^="/web/go?"] {
+  cursor: progress;
+  opacity: 0.6;
+}
+
+.link-notice {
+  display: block;
+  margin-block: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: var(--surface-2);
+  color: var(--text);
+  border-radius: var(--radius);
+  font-size: var(--text-sm);
+}
+
+.link-notice__actions {
+  /* Wrap as a unit. If the label itself spans lines in a narrow profile
+     field, align the close control with its final line. */
+  display: inline-flex;
+  align-items: flex-end;
+  gap: var(--space-1);
+  max-inline-size: 100%;
+  line-height: 1.5rem;
+
+  a { font-weight: 600; }
+  button {
+    flex: none;
+    display: grid;
+    place-items: center;
+    padding: 0;
+    inline-size: 1.5rem;
+    block-size: 1.5rem;
+    background: transparent;
+    color: var(--text-muted);
+    font-size: 1.125rem;
+    line-height: 1;
+  }
 }
 
 h1 {
@@ -5018,6 +5083,12 @@ img.reaction__emoji {
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
     line-clamp: 3;
+
+    /* A failed lookup and its action must remain visible below the bio. */
+    &:has(.link-notice) {
+      -webkit-line-clamp: none;
+      line-clamp: none;
+    }
 
     p {
       margin: 0;

@@ -20,6 +20,7 @@ use plamenu_db::user::{
     self, DefaultQuotePolicy, PostingDefaultFormat, PostingDefaultVisibility, ReadingExpandMedia,
     ThreadOrder, TimelineOrder, UserSettings,
 };
+use plamenu_db::web_setting::LinkMode;
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -846,6 +847,14 @@ pub async fn preferences(
         .iter()
         .map(|(value, label)| (*value, label.as_str()))
         .collect::<Vec<_>>();
+    let link_options = [
+        ("both", interface_locale.text("settings-links-both")),
+        ("direct", interface_locale.text("settings-links-direct")),
+        ("resolve", interface_locale.text("settings-links-resolve")),
+    ];
+    let link_options = link_options
+        .each_ref()
+        .map(|(value, label)| (*value, label.as_str()));
     let media_options = [
         (
             "default",
@@ -923,6 +932,11 @@ pub async fn preferences(
                     span.settings-field__hint {
                         (interface_locale.text("settings-preferences-thread-order-hint"))
                     }
+                }
+                label.settings-field id="content-links" {
+                    span.settings-field__label { (interface_locale.text("settings-links")) }
+                    (select("link_mode", &link_options, user.link_mode.as_str()))
+                    span.settings-field__hint { (interface_locale.text("settings-links-hint")) }
                 }
                 label.settings-field {
                     span.settings-field__label {
@@ -1057,7 +1071,8 @@ pub async fn update_preferences_action(
         return ApiError::from(err).into_response();
     }
 
-    let notification_preferences = plamenu_db::web_setting::NotificationPreferences {
+    let client_preferences = plamenu_db::web_setting::ClientPreferences {
+        link_mode: field(&pairs, "link_mode").map_or(user.link_mode, LinkMode::parse),
         live_updates: checked(&pairs, "live_notifications"),
         sound: checked(&pairs, "notification_sound"),
         volume: field(&pairs, "notification_volume")
@@ -1067,10 +1082,10 @@ pub async fn update_preferences_action(
 
     match user::update_settings(&state.pool, user.current.user.id, settings).await {
         Ok(Some(_)) => {
-            if let Err(err) = plamenu_db::web_setting::update_notification_preferences(
+            if let Err(err) = plamenu_db::web_setting::update_client_preferences(
                 &state.pool,
                 user.current.user.id,
-                notification_preferences,
+                client_preferences,
             )
             .await
             {

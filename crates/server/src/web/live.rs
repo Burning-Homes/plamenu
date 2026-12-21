@@ -1328,7 +1328,7 @@ pub async fn watch(
             @if !video.content_html().is_empty() {
                 details {
                     summary { (locale.text("videos-description")) }
-                    div.status__content dir="auto" { (video.content_markup(user.is_some())) }
+                    div.status__content dir="auto" { (video.content_markup(super::view::link_mode(user.as_ref()))) }
                 }
             }
         }

@@ -556,8 +556,7 @@ async fn fetch_actor_for_viewer(
 }
 
 /// The storage-only half of [`resolve_url`]: our own URLs and already-known
-/// remote URIs. This is all an anonymous `/web/go` click gets —
-/// resolution fetches are reserved for signed-in viewers.
+/// remote URIs. Callers that cannot fetch on the viewer’s behalf stop here.
 pub async fn resolve_url_known(
     state: &AppState,
     url: &str,

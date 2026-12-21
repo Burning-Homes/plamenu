@@ -107,6 +107,7 @@ pub(super) async fn prefs_of<'a>(
     };
     let translate_languages = crate::translation::web_language_map(state).await;
     Ok(view::ViewPrefs {
+        link_mode: user.link_mode,
         translate_to: translate_languages
             .is_some()
             .then(|| settings.translate_language().to_owned()),
@@ -2281,10 +2282,8 @@ fn profile_header(
     clock: &ViewerClock,
     locale: Locale,
 ) -> Html {
-    // Signed-in viewers get external links in the bio/fields routed through the
-    // in-app resolver (remote group descriptions link to sibling communities).
-    let resolve_links = user.is_some();
-    let fields = account.fields(resolve_links);
+    let link_mode = view::link_mode(user);
+    let fields = account.fields(link_mode);
     // A group or bot didn't "join" — it was created. Persons joined.
     let created_verb = if account.group() || account.bot() {
         locale.text("profile-created")
@@ -2325,7 +2324,7 @@ fn profile_header(
             }
             (moderation_badges(account, relation, sanctions, locale))
             @if !account.note_html().is_empty() {
-                div.profile__note { (account.note_markup(resolve_links)) }
+                div.profile__note { (account.note_markup(link_mode)) }
             }
             @if !fields.is_empty() {
                 dl.profile__fields {
@@ -4795,6 +4794,8 @@ pub async fn search(
 #[derive(Deserialize)]
 pub struct GoQuery {
     url: String,
+    #[serde(default)]
+    inline: bool,
 }
 
 /// The in-app path an account lives at — its `/@acct` profile, or the
@@ -4824,43 +4825,47 @@ pub(super) async fn status_local_path(
     }
 }
 
-/// `GET /web/go?url=…` — the in-app link resolver. A signed-in viewer's click
-/// on an external content link lands here; we dereference the URL (the same
-/// `ResolveURLService` path the search box uses) and redirect to our local copy
-/// of the actor or post it names, so links inside remote content — a Lemmy
-/// group's sibling communities, users and posts — open here instead of on their
-/// origin server. An anonymous viewer gets the storage-only lookup: a
-/// known object still opens locally, but no fetch is made on their behalf.
-/// Anything else falls through to the original page. Only http(s) URLs are
-/// followed.
+/// Only a signed-in viewer can resolve a link. Enhanced lookups ask for the
+/// local path without navigating, so misses can leave the reader in place.
 pub async fn go(
     State(state): State<AppState>,
-    MaybeWebUser(session): MaybeWebUser,
-    request_locale: Locale,
+    user: WebUser,
     Query(query): Query<GoQuery>,
 ) -> Result<Response, ApiError> {
-    use crate::routes::search::{KnownUrl, UrlResource, resolve_url, resolve_url_known};
+    use crate::routes::search::{UrlResource, resolve_url};
     let url = query.url.trim();
-    if !(url.starts_with("https://") || url.starts_with("http://")) {
-        return Ok(not_found(&state, session.as_ref(), request_locale).await);
+    if !(url.starts_with("https://") || url.starts_with("http://")) || url::Url::parse(url).is_err()
+    {
+        return Ok(not_found(&state, Some(&user), user.locale).await);
     }
-    let viewer_id = session.as_ref().map(|u| u.current.account.id);
-    let found = if viewer_id.is_some() {
-        Box::pin(resolve_url(&state, url, viewer_id)).await?
-    } else {
-        match resolve_url_known(&state, url, None).await? {
-            KnownUrl::Found(found) => Some(found),
-            KnownUrl::Refused | KnownUrl::Unknown => None,
+    let found = Box::pin(resolve_url(&state, url, Some(user.current.account.id))).await?;
+    let path = match found {
+        Some(UrlResource::Account(account)) => {
+            Some(account_local_path(&account, &state.config.domain))
         }
+        Some(UrlResource::Status(status)) => Some(status_local_path(&state, &status).await?),
+        None => None,
     };
-    if let Some(found) = found {
-        let path = match found {
-            UrlResource::Account(account) => account_local_path(&account, &state.config.domain),
-            UrlResource::Status(status) => status_local_path(&state, &status).await?,
-        };
+    if query.inline {
+        return Ok(axum::Json(path).into_response());
+    }
+    if let Some(path) = path {
         return Ok(Redirect::to(&path).into_response());
     }
-    Ok(Redirect::to(url).into_response())
+    if user.link_mode == plamenu_db::web_setting::LinkMode::Resolve {
+        return Ok(Redirect::to(url).into_response());
+    }
+    let title = user.locale.text("link-lookup-failed");
+    let body = html! {
+        section.column {
+            h1 { (title) }
+            p.muted { (url) }
+            a href=(url) target="_blank" rel="nofollow noopener noreferrer" {
+                (user.locale.text("link-open-original"))
+            }
+        }
+    };
+    Ok(layout::shell(&title, Some(&user), &body).into_response())
 }
 
 #[derive(Deserialize)]

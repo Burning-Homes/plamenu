@@ -408,6 +408,7 @@ pub struct WebUser {
     /// Whether any (unmuted) conversation is unread — drives the unread dot
     /// on the Private-mentions nav entry and the mobile drawer toggle.
     pub unread_conversations: bool,
+    pub link_mode: plamenu_db::web_setting::LinkMode,
     /// Built-in client's live notification stream and its optional cue.
     pub live_notifications: bool,
     pub notification_sound: bool,
@@ -529,8 +530,8 @@ async fn resolve(parts: &mut Parts, state: &AppState) -> Option<WebUser> {
         plamenu_db::conversation::has_unread(&state.pool, current.account.id)
             .await
             .unwrap_or(false);
-    let notification_preferences =
-        plamenu_db::web_setting::notification_preferences(&state.pool, current.user.id)
+    let client_preferences =
+        plamenu_db::web_setting::client_preferences(&state.pool, current.user.id)
             .await
             .unwrap_or_default();
     Some(WebUser {
@@ -544,9 +545,10 @@ async fn resolve(parts: &mut Parts, state: &AppState) -> Option<WebUser> {
         can_invite,
         unread_notifications,
         unread_conversations,
-        live_notifications: notification_preferences.live_updates,
-        notification_sound: notification_preferences.sound,
-        notification_volume: notification_preferences.volume,
+        link_mode: client_preferences.link_mode,
+        live_notifications: client_preferences.live_updates,
+        notification_sound: client_preferences.sound,
+        notification_volume: client_preferences.volume,
         p2p_enabled: preferences.p2p_enabled,
         p2p_configured: preferences.p2p_configured,
     })

@@ -71,7 +71,7 @@ fn card(ann: &Value, user: &WebUser, return_to: &str, clock: &ViewerClock) -> Ht
             }
             div.status__content { (view::emojify(content, emojis)) }
             @for status in statuses {
-                (view::cited_status_card(&view::Status(status), true))
+                (view::cited_status_card(&view::Status(status), user.link_mode))
             }
             div.announcement__foot {
                 (view::reaction_chips_row(

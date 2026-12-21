@@ -15,6 +15,7 @@ use fluent_bundle::FluentArgs;
 use maud::{Html, html};
 use plamenu_ap::emoji::replace_shortcodes;
 use plamenu_ap::text::escape_html;
+use plamenu_db::web_setting::LinkMode;
 use serde_json::Value;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -73,26 +74,20 @@ pub(super) fn emojify(html: &str, emojis: &[Value]) -> Html {
     }
 }
 
-/// Render-time enhancement pass over sanitised status content. Anchors that
-/// match the entity's `mentions` are rewritten to the local `/@acct` profile
-/// and hashtag anchors to the local `/tags/{name}` timeline, so both stay
-/// in-app instead of bouncing to the origin server. When `wrap_external` is
-/// set (a signed-in viewer), every *other* absolute http(s) link is routed
-/// through the in-app resolver (`/web/go`), which on click opens our local
-/// copy of the actor/post it dereferences to, or falls through to the original
-/// page. Links either way open in a new tab (locally-composed HTML already
-/// carries `target="_blank"`, remote sanitised HTML gets `rel` from ammonia).
+/// Anonymous visitors never get lookup links, even for known objects.
+pub(super) fn link_mode(user: Option<&super::session::WebUser>) -> LinkMode {
+    user.map_or(LinkMode::Direct, |user| user.link_mode)
+}
+
+/// Keep mentions and hashtags in-app. For other HTTP(S) links, the viewer
+/// chooses a direct link, a separate lookup action, or automatic resolution.
+/// The lookup is a sibling after the closing tag, including for rich link text.
 ///
 /// The same pass makes `<pre>` blocks and author-supplied `<table>` elements
 /// focusable. They deliberately scroll horizontally rather than wrapping, so
 /// keyboard users must be able to focus and scroll them too. Doing this at
 /// render time also covers content stored before this enhancement existed.
-fn rewrite_content_links(
-    html: &str,
-    mentions: &[Value],
-    tags: &[Value],
-    wrap_external: bool,
-) -> String {
+fn rewrite_content_links(html: &str, mentions: &[Value], tags: &[Value], mode: LinkMode) -> String {
     if !html.contains("<a ")
         && !html.contains("<pre")
         && !html.contains("<table")
@@ -103,13 +98,29 @@ fn rewrite_content_links(
     let mut out = String::with_capacity(html.len() + 64);
     let unlinked = crate::inline_media::LINKED_IMAGE.replace_all(html, "$1");
     let mut rest = unlinked.as_ref();
+    let mut lookup = None;
     while let Some(open) = rest.find('<') {
         out.push_str(&rest[..open]);
         let tag_onward = &rest[open..];
         let tag_end = tag_onward.find('>').map_or(tag_onward.len(), |i| i + 1);
         let tag = &tag_onward[..tag_end];
         if tag.starts_with("<a ") && tag.ends_with('>') {
-            out.push_str(&rewrite_anchor(tag, mentions, tags, wrap_external));
+            let (anchor, action) = rewrite_anchor(tag, mentions, tags, mode);
+            out.push_str(&anchor);
+            lookup = action;
+        } else if tag == "</a>" {
+            out.push_str(tag);
+            if let Some(path) = lookup.take() {
+                let label = Locale::current().text("link-lookup");
+                out.push_str(
+                    &html! {
+                        a.link-lookup href=(path) title=(label) aria-label=(label) rel="nofollow" {
+                            (icon("search"))
+                        }
+                    }
+                    .into_string(),
+                );
+            }
         } else if tag.starts_with("<img ")
             && tag.ends_with('>')
             && parse_attrs(&tag[5..tag.len() - 1])
@@ -171,10 +182,7 @@ fn inline_image_with_alt_control(tag: &str) -> String {
     )
 }
 
-/// The in-app resolver path for an external link: `/web/go?url=…`. Only
-/// absolute http(s) URLs qualify; a click resolves them to our local copy of a
-/// federated actor/post, falling back to the original page. Returns `None` for
-/// anything else (relative links, `mailto:`, fragments), which is left as-is.
+/// Only absolute HTTP(S) links qualify for lookup.
 fn go_href(href: &str) -> Option<String> {
     (href.starts_with("https://") || href.starts_with("http://")).then(|| {
         let query = serde_urlencoded::to_string([("url", href)]).unwrap_or_default();
@@ -184,7 +192,12 @@ fn go_href(href: &str) -> Option<String> {
 
 /// Rewrites one sanitised `<a …>` opening tag per the [`rewrite_content_links`]
 /// rules, preserving every other attribute in place.
-fn rewrite_anchor(tag: &str, mentions: &[Value], tags: &[Value], wrap_external: bool) -> String {
+fn rewrite_anchor(
+    tag: &str,
+    mentions: &[Value],
+    tags: &[Value],
+    mode: LinkMode,
+) -> (String, Option<String>) {
     let attrs = parse_attrs(&tag[2..tag.len() - 1]);
     let raw_href = attrs
         .iter()
@@ -193,11 +206,15 @@ fn rewrite_anchor(tag: &str, mentions: &[Value], tags: &[Value], wrap_external: 
     let in_app = raw_href
         .as_deref()
         .and_then(|href| in_app_href(href, mentions, tags));
-    // A link we can't keep in-app by mention/tag still routes through the
-    // resolver when the viewer is signed in, so a click can land on our copy.
-    let external = match (&in_app, wrap_external, &raw_href) {
-        (None, true, Some(href)) => go_href(href),
-        _ => None,
+    let mut lookup = if mode != LinkMode::Direct && in_app.is_none() {
+        raw_href.as_deref().and_then(go_href)
+    } else {
+        None
+    };
+    let automatic = if mode == LinkMode::Resolve {
+        lookup.take()
+    } else {
+        None
     };
     let mut out = String::with_capacity(tag.len() + 48);
     out.push_str("<a");
@@ -210,7 +227,7 @@ fn rewrite_anchor(tag: &str, mentions: &[Value], tags: &[Value], wrap_external: 
         out.push(' ');
         out.push_str(name);
         out.push_str("=\"");
-        match (*name, &in_app, &external) {
+        match (*name, &in_app, &automatic) {
             ("href", Some(path), _) | ("href", None, Some(path)) => {
                 out.push_str(&escape_html(path));
             }
@@ -225,7 +242,7 @@ fn rewrite_anchor(tag: &str, mentions: &[Value], tags: &[Value], wrap_external: 
         }
     }
     out.push('>');
-    out
+    (out, lookup)
 }
 
 /// Parses a sanitised tag's attribute list: `name="value"` pairs with
@@ -397,18 +414,12 @@ impl Account<'_> {
         self.s("note")
     }
 
-    /// The sanitised note HTML with custom emoji applied. When `resolve` is set
-    /// (a signed-in viewer), external links are routed through the in-app
-    /// resolver so links to federated actors/posts open our local copy — the
-    /// case that matters for remote group descriptions (Lemmy communities link
-    /// to sibling communities, users and posts on their home server).
-    pub fn note_markup(&self, resolve: bool) -> Html {
-        let html = if resolve {
-            rewrite_content_links(self.note_html(), &[], &[], true)
-        } else {
-            self.note_html().to_owned()
-        };
-        emojify(&html, self.emojis())
+    /// Apply the same external link behavior to bios and group descriptions.
+    pub fn note_markup(&self, mode: LinkMode) -> Html {
+        emojify(
+            &rewrite_content_links(self.note_html(), &[], &[], mode),
+            self.emojis(),
+        )
     }
 
     /// Whether the account requires manual approval of follow requests.
@@ -475,7 +486,7 @@ impl Account<'_> {
     /// sanitised `value` HTML), custom emoji applied to both, plus whether the
     /// row's link is rel="me"-verified. Empty rows are dropped so the
     /// profile only shows filled-in fields.
-    pub fn fields(&self, resolve: bool) -> Vec<(Html, Html, bool)> {
+    pub fn fields(&self, mode: LinkMode) -> Vec<(Html, Html, bool)> {
         self.0
             .get("fields")
             .and_then(Value::as_array)
@@ -485,11 +496,7 @@ impl Account<'_> {
                         let get = |k: &str| row.get(k).and_then(Value::as_str).unwrap_or_default();
                         let (name, value) = (get("name"), get("value"));
                         let verified = row.get("verified_at").and_then(Value::as_str).is_some();
-                        let value = if resolve {
-                            rewrite_content_links(value, &[], &[], true)
-                        } else {
-                            value.to_owned()
-                        };
+                        let value = rewrite_content_links(value, &[], &[], mode);
                         (!name.is_empty() || !value.is_empty()).then(|| {
                             (
                                 emojify_text(name, self.emojis()),
@@ -655,9 +662,9 @@ impl<'a> Status<'a> {
     }
 
     /// The sanitised content HTML with the link pass and custom emoji applied.
-    pub fn content_markup(&self, resolve: bool) -> Html {
+    pub fn content_markup(&self, mode: LinkMode) -> Html {
         let content =
-            rewrite_content_links(self.content_html(), self.mentions(), self.tags(), resolve);
+            rewrite_content_links(self.content_html(), self.mentions(), self.tags(), mode);
         emojify(&content, self.emojis())
     }
 
@@ -666,7 +673,7 @@ impl<'a> Status<'a> {
             self.content_html(),
             self.mentions(),
             self.tags(),
-            ctx.viewer_id.is_some(),
+            ctx.link_mode(),
         );
         let content = crate::inline_media::render_players(&content, |player| {
             let end = player.find('>')?;
@@ -1116,6 +1123,7 @@ pub enum MediaDisplay {
 /// defaults), so anonymous pages can use `ViewPrefs::default()`.
 #[derive(Clone, Default)]
 pub struct ViewPrefs {
+    pub link_mode: LinkMode,
     pub expand_media: MediaDisplay,
     pub video_management:
         std::sync::Arc<HashMap<i64, plamenu_db::video_channel_access::ManagementTarget>>,
@@ -1308,6 +1316,14 @@ pub struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
+    fn link_mode(&self) -> LinkMode {
+        if self.viewer_id.is_some() {
+            self.prefs.link_mode
+        } else {
+            LinkMode::Direct
+        }
+    }
+
     fn owns(&self, status: &Status) -> bool {
         self.viewer_id.is_some() && self.viewer_id == Some(status.account().id())
     }
@@ -2655,7 +2671,7 @@ fn quote_section(status: &Status, ctx: &Ctx, detail: bool) -> Html {
 fn quote_card(quoted: &Status, ctx: &Ctx, blur: &[String]) -> Html {
     cited_status_card_with(
         quoted,
-        ctx.viewer_id.is_some(),
+        ctx.link_mode(),
         &media_section(quoted, ctx, blur),
         Some(ctx),
     )
@@ -2663,18 +2679,13 @@ fn quote_card(quoted: &Status, ctx: &Ctx, blur: &[String]) -> Html {
 
 /// The compact embedded-status card itself — the quote attachment and the
 /// announcement's cited statuses (`status_ids`) share this rendering.
-pub(crate) fn cited_status_card(status: &Status, signed_in: bool) -> Html {
-    cited_status_card_with(status, signed_in, &html! {}, None)
+pub(crate) fn cited_status_card(status: &Status, mode: LinkMode) -> Html {
+    cited_status_card_with(status, mode, &html! {}, None)
 }
 
 /// Shared cited-status shell. Quote cards pass their media as the tail while
 /// announcement citations retain their existing text-only compact form.
-fn cited_status_card_with(
-    status: &Status,
-    signed_in: bool,
-    tail: &Html,
-    ctx: Option<&Ctx>,
-) -> Html {
+fn cited_status_card_with(status: &Status, mode: LinkMode, tail: &Html, ctx: Option<&Ctx>) -> Html {
     let account = status.account();
     html! {
         div.quote-card {
@@ -2685,7 +2696,7 @@ fn cited_status_card_with(
             }
             div.status__content dir="auto" lang=[status.rendered_language()] {
                 @if let Some(ctx) = ctx { (status.content_with_players(ctx)) }
-                @else { (status.content_markup(signed_in)) }
+                @else { (status.content_markup(mode)) }
             }
             (tail)
         }
@@ -6788,7 +6799,7 @@ mod tests {
     #[test]
     fn inline_article_images_expose_alt_text_to_sighted_keyboard_users() {
         let content = r#"<p>Before<img class="status__inline-image" src="/media/7.png" alt="A blue &amp; gold bird" data-media-id="7" loading="lazy">After</p>"#;
-        let rendered = rewrite_content_links(content, &[], &[], false);
+        let rendered = rewrite_content_links(content, &[], &[], LinkMode::Direct);
 
         assert!(
             rendered.contains(r#"<span class="status__inline-media"><a class="media__link""#),
@@ -7087,7 +7098,7 @@ mod tests {
     fn mention_anchors_are_rewritten_in_app() {
         let html = r#"<p><span class="h-card"><a href="https://remote.example/@bob" class="u-url mention">@<span>bob</span></a></span> hi</p>"#;
         assert_eq!(
-            rewrite_content_links(html, &bob_mention(), &[], false),
+            rewrite_content_links(html, &bob_mention(), &[], LinkMode::Direct),
             r#"<p><span class="h-card"><a href="/@bob@remote.example" class="u-url mention">@<span>bob</span></a></span> hi</p>"#
         );
     }
@@ -7095,7 +7106,12 @@ mod tests {
     #[test]
     fn scrollable_code_blocks_are_focusable_at_render_time() {
         assert_eq!(
-            rewrite_content_links("<pre><code>a very long line</code></pre>", &[], &[], false),
+            rewrite_content_links(
+                "<pre><code>a very long line</code></pre>",
+                &[],
+                &[],
+                LinkMode::Direct
+            ),
             "<pre tabindex=\"0\"><code>a very long line</code></pre>"
         );
         assert_eq!(
@@ -7103,7 +7119,7 @@ mod tests {
                 "<pre tabindex=\"0\"><code>already enhanced</code></pre>",
                 &[],
                 &[],
-                false,
+                LinkMode::Direct,
             ),
             "<pre tabindex=\"0\"><code>already enhanced</code></pre>"
         );
@@ -7112,7 +7128,12 @@ mod tests {
     #[test]
     fn scrollable_tables_are_focusable_at_render_time() {
         assert_eq!(
-            rewrite_content_links("<table><tr><td>wide</td></tr></table>", &[], &[], false),
+            rewrite_content_links(
+                "<table><tr><td>wide</td></tr></table>",
+                &[],
+                &[],
+                LinkMode::Direct
+            ),
             "<table tabindex=\"0\"><tr><td>wide</td></tr></table>"
         );
         assert_eq!(
@@ -7120,7 +7141,7 @@ mod tests {
                 "<table class=\"remote\" tabindex=\"0\"><tr></tr></table>",
                 &[],
                 &[],
-                false,
+                LinkMode::Direct,
             ),
             "<table class=\"remote\" tabindex=\"0\"><tr></tr></table>"
         );
@@ -7138,13 +7159,13 @@ mod tests {
         // profile page the mention entity carries.
         let html = r#"<a href="https://remote.example/users/bob" class="u-url mention">@bob</a>"#;
         assert_eq!(
-            rewrite_content_links(html, &bob_mention(), &[], false),
+            rewrite_content_links(html, &bob_mention(), &[], LinkMode::Direct),
             r#"<a href="/@bob@remote.example" class="u-url mention">@bob</a>"#
         );
         // But a lookalike path elsewhere on the site stays external.
         let other = r#"<a href="https://remote.example/blog/users/bob">x</a>"#;
         assert_eq!(
-            rewrite_content_links(other, &bob_mention(), &[], false),
+            rewrite_content_links(other, &bob_mention(), &[], LinkMode::Direct),
             r#"<a href="https://remote.example/blog/users/bob" target="_blank" rel="nofollow noopener noreferrer">x</a>"#
         );
     }
@@ -7154,13 +7175,13 @@ mod tests {
         // Mastodon's remote shape: origin-server href, display casing.
         let mastodon = r#"<a href="https://remote.example/tags/Rust" class="mention hashtag" rel="tag">#<span>Rust</span></a>"#;
         assert_eq!(
-            rewrite_content_links(mastodon, &[], &rust_tag(), false),
+            rewrite_content_links(mastodon, &[], &rust_tag(), LinkMode::Direct),
             r#"<a href="/tags/rust" class="mention hashtag" rel="tag">#<span>Rust</span></a>"#
         );
         // Pleroma uses a singular `/tag/` path.
         let pleroma = r#"<a href="https://pleroma.example/tag/rust">#rust</a>"#;
         assert_eq!(
-            rewrite_content_links(pleroma, &[], &rust_tag(), false),
+            rewrite_content_links(pleroma, &[], &rust_tag(), LinkMode::Direct),
             r#"<a href="/tags/rust">#rust</a>"#
         );
         // A tag the entity doesn't carry stays external.
@@ -7168,7 +7189,7 @@ mod tests {
             r#"<a href="https://remote.example/tags/other">#other</a>"#,
             &[],
             &rust_tag(),
-            false,
+            LinkMode::Direct,
         );
         assert!(unknown.contains(r#"href="https://remote.example/tags/other""#));
         assert!(unknown.contains(r#"target="_blank""#));
@@ -7182,13 +7203,18 @@ mod tests {
                 r#"<p><a href="https://news.example/story" rel="nofollow noopener noreferrer">read</a></p>"#,
                 &[],
                 &[],
-                false,
+                LinkMode::Direct,
             ),
             r#"<p><a href="https://news.example/story" rel="nofollow noopener noreferrer" target="_blank">read</a></p>"#
         );
         // A bare anchor gains both.
         assert_eq!(
-            rewrite_content_links(r#"<a href="https://x.example/y">y</a>"#, &[], &[], false),
+            rewrite_content_links(
+                r#"<a href="https://x.example/y">y</a>"#,
+                &[],
+                &[],
+                LinkMode::Direct
+            ),
             r#"<a href="https://x.example/y" target="_blank" rel="nofollow noopener noreferrer">y</a>"#
         );
         // Locally-composed anchors already carry a target; it isn't doubled.
@@ -7196,38 +7222,37 @@ mod tests {
             r#"<a href="https://x.example/y" target="_blank" rel="nofollow noopener">y</a>"#,
             &[],
             &[],
-            false,
+            LinkMode::Direct,
         );
         assert_eq!(local.matches("target=").count(), 1);
         assert!(local.contains(r#"rel="nofollow noopener""#));
     }
 
     #[test]
-    fn signed_in_external_links_route_through_the_resolver() {
-        // With `wrap_external`, a plain external link points at `/web/go` so a
-        // click can land on our local copy of a federated actor/post; the
-        // original URL rides in the query string and the tab still opens.
-        let wrapped = rewrite_content_links(
-            r#"<a href="https://lemmy.world/post/123">post</a>"#,
-            &[],
-            &[],
-            true,
-        );
-        assert!(
-            wrapped.contains(r#"href="/web/go?url=https%3A%2F%2Flemmy.world%2Fpost%2F123""#),
-            "external link should route through the resolver: {wrapped}"
-        );
-        assert!(wrapped.contains(r#"target="_blank""#));
-        // A mention still wins over the resolver wrap (stays a direct in-app
-        // link, no new tab).
-        let mention = r#"<a href="https://remote.example/@bob" class="u-url mention">@bob</a>"#;
-        let out = rewrite_content_links(mention, &bob_mention(), &[], true);
-        assert!(out.contains(r#"href="/@bob@remote.example""#));
-        assert!(!out.contains("/web/go"));
-        assert!(!out.contains("target="));
-        // Non-http(s) links (mailto, fragments) are never wrapped.
-        let mail = rewrite_content_links(r#"<a href="mailto:x@y.z">mail</a>"#, &[], &[], true);
-        assert!(!mail.contains("/web/go"));
+    fn external_link_modes_keep_the_lookup_outside_the_original_anchor() {
+        let html = r##"<a href="https://example.org/a?b=1&amp;c=2"><b>post</b></a>, <a href="#here">here</a>"##;
+        let path = r#"href="/web/go?url=https%3A%2F%2Fexample.org%2Fa%3Fb%3D1%26c%3D2""#;
+        let both = rewrite_content_links(html, &[], &[], LinkMode::Both);
+        assert!(both.contains(r#"href="https://example.org/a?b=1&amp;c=2" target="_blank""#));
+        assert!(both.contains(r#"<b>post</b></a><a class="link-lookup" "#));
+        assert!(both.contains(r#"aria-label="Try opening in Plamenu""#));
+        assert_eq!(both.matches(path).count(), 1);
+        assert_eq!(both.matches("/web/go").count(), 1);
+        assert!(both.contains("</svg></a>, "));
+        let automatic = rewrite_content_links(html, &[], &[], LinkMode::Resolve);
+        assert!(automatic.contains(path));
+        assert!(!automatic.contains("link-lookup"));
+        assert!(!automatic.contains("https://example.org"));
+        assert!(automatic.contains(r#"target="_blank""#));
+        for mode in [LinkMode::Both, LinkMode::Resolve, LinkMode::Direct] {
+            let mention = r#"<a href="https://remote.example/@bob" class="u-url mention">@bob</a>"#;
+            let out = rewrite_content_links(mention, &bob_mention(), &[], mode);
+            assert!(out.contains(r#"href="/@bob@remote.example""#));
+            assert!(!out.contains("/web/go"));
+            assert!(!out.contains("target="));
+            let mail = rewrite_content_links(r#"<a href="mailto:x@y.z">mail</a>"#, &[], &[], mode);
+            assert!(!mail.contains("/web/go"));
+        }
     }
 
     #[test]
@@ -7241,7 +7266,7 @@ mod tests {
         let html =
             r#"<a href="https://remote.example/@bob?x=1&amp;y=2" class="u-url mention">@bob</a>"#;
         assert_eq!(
-            rewrite_content_links(html, &mentions, &[], false),
+            rewrite_content_links(html, &mentions, &[], LinkMode::Direct),
             r#"<a href="/@bob@remote.example" class="u-url mention">@bob</a>"#
         );
     }
@@ -7249,10 +7274,13 @@ mod tests {
     #[test]
     fn non_anchor_markup_passes_through_the_link_pass() {
         let html = "<p>no links <b>here</b></p>";
-        assert_eq!(rewrite_content_links(html, &[], &[], false), html);
+        assert_eq!(
+            rewrite_content_links(html, &[], &[], LinkMode::Direct),
+            html
+        );
         // An anchor with no attributes (nothing to rewrite) is left alone.
         assert_eq!(
-            rewrite_content_links("<a>x</a>", &[], &[], false),
+            rewrite_content_links("<a>x</a>", &[], &[], LinkMode::Direct),
             "<a>x</a>"
         );
     }
@@ -7778,7 +7806,7 @@ mod tests {
         assert!(normal.contains(content_start), "{normal}");
         assert_eq!(normal.matches(r#"dir="auto""#).count(), 1, "{normal}");
 
-        let quote = cited_status_card(&Status(&value), false).into_string();
+        let quote = cited_status_card(&Status(&value), LinkMode::Direct).into_string();
         assert!(quote.contains(content_start), "{quote}");
         assert_eq!(quote.matches(r#"dir="auto""#).count(), 1, "{quote}");
 

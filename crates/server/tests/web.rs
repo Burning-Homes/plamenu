@@ -2465,7 +2465,7 @@ async fn pwa_install_surface_is_complete(pool: PgPool) {
     let script = get(&app, "/assets/app.js", None).await;
     assert!(script.body.contains("if (menu.open) opened()"));
     assert!(script.body.contains("(display-mode: standalone)"));
-    assert!(script.body.contains("bindStandaloneExternalLinks"));
+    assert!(script.body.contains("bindLinkLookups"));
     assert!(script.body.contains("stream=user:notification"));
     assert!(script.body.contains("showLiveNotification"));
     assert!(
@@ -4982,18 +4982,19 @@ async fn thread_focus_shows_detail_metadata(pool: PgPool) {
     assert!(!home.body.contains("status__detail-meta"));
 }
 
+fn focused_post(body: &str, id: i64) -> &str {
+    body.split_once(&format!(r#"id="post-{id}""#))
+        .expect("focused post")
+        .1
+        .split("</article>")
+        .next()
+        .unwrap()
+}
+
 /// Pending quotes render the same card as accepted quotes. Explicit removals
 /// retain their placeholder and fallback link, even if the sender omitted it.
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn pending_quotes_embed_and_rejected_quotes_keep_fallbacks(pool: PgPool) {
-    fn focused_post(body: &str, id: i64) -> &str {
-        body.split_once(&format!(r#"id="post-{id}""#))
-            .expect("focused post")
-            .1
-            .split("</article>")
-            .next()
-            .unwrap()
-    }
     let app = app_with_alice(pool.clone()).await;
     let cookie = login(&app).await;
     let original = compose(&app, &cookie, "the original thought").await;
@@ -5071,15 +5072,9 @@ async fn pending_quotes_embed_and_rejected_quotes_keep_fallbacks(pool: PgPool) {
                 focused_post(&shown.body, quoting_id).matches("RE:").count(),
                 1
             );
-            let href = if viewer.is_some() {
-                format!(
-                    "/web/go?{}",
-                    serde_urlencoded::to_string([("url", fallback_uri)]).unwrap()
-                )
-            } else {
-                fallback_uri.to_owned()
-            };
-            assert!(focused_post(&shown.body, quoting_id).contains(&format!(r#"href="{href}""#)));
+            let post = focused_post(&shown.body, quoting_id);
+            assert!(post.contains(&format!(r#"href="{fallback_uri}""#)));
+            assert_eq!(post.contains("link-lookup"), viewer.is_some());
             assert!(!shown.body.contains("the original thought"));
         }
     }
@@ -5163,10 +5158,8 @@ async fn remote_posts_without_quote_permission_disable_the_web_action(pool: PgPo
 }
 
 /// Rendered content keeps mention and hashtag anchors in-app (relative
-/// `/@acct` and `/tags/{name}` hrefs). A signed-in viewer's other links route
-/// through the in-app resolver (`/web/go`) so a click can land on our copy of a
-/// federated actor/post; an anonymous viewer, who can't resolve, gets the plain
-/// external link. Either way the link opens in a new tab.
+/// `/@acct` and `/tags/{name}` hrefs). By default signed-in viewers get
+/// a separate local lookup action alongside each ordinary external link.
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn content_links_stay_in_app_and_external_links_open_new_tabs(pool: PgPool) {
     seed_user(&pool, "bob", "bob@example.com", PASSWORD).await;
@@ -5182,7 +5175,8 @@ async fn content_links_stay_in_app_and_external_links_open_new_tabs(pool: PgPool
     let thread = get(&app, &permalink, Some(&cookie)).await;
     assert!(thread.body.contains(r#"href="/@bob""#), "{}", thread.body);
     assert!(thread.body.contains(r#"href="/tags/rust""#));
-    // Signed in: the plain link routes through the resolver, still in a new tab.
+    assert!(thread.body.contains(r#"href="https://news.example/story""#));
+    assert_eq!(thread.body.matches(r#"class="link-lookup""#).count(), 1);
     assert!(
         thread
             .body
@@ -5213,7 +5207,7 @@ async fn content_links_stay_in_app_and_external_links_open_new_tabs(pool: PgPool
 
 /// Remote sanitised HTML carries `rel` (ammonia) but no `target`; the
 /// renderer adds one so external links consistently open in a new tab. For a
-/// signed-in viewer the link also routes through the in-app resolver.
+/// signed-in viewer a separate lookup action follows the link.
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn remote_content_links_gain_a_new_tab_target(pool: PgPool) {
     seed_alice(&pool).await;
@@ -5257,19 +5251,59 @@ async fn remote_content_links_gain_a_new_tab_target(pool: PgPool) {
     .await;
     assert!(
         thread.body.contains(
-            r#"href="/web/go?url=https%3A%2F%2Felsewhere.example%2Fread" rel="nofollow noopener noreferrer" target="_blank""#
+            r#"href="https://elsewhere.example/read" rel="nofollow noopener noreferrer" target="_blank">read this</a><a class="link-lookup" href="/web/go?url=https%3A%2F%2Felsewhere.example%2Fread""#
         ),
         "{}",
         thread.body
     );
 }
 
-/// The in-app link resolver (`GET /web/go`): a signed-in viewer's click on a
-/// federated URL lands on our local copy. An anonymous viewer gets the
-/// storage-only lookup: a known object still opens locally, an unknown
-/// one falls through to the original page without any fetch.
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
-async fn go_resolves_federated_urls_and_falls_through_otherwise(pool: PgPool) {
+async fn link_preferences_control_rendering_and_automatic_fallback(pool: PgPool) {
+    let app = app_with_alice(pool).await;
+    let cookie = login(&app).await;
+    let permalink = compose(&app, &cookie, "See https://plamenu.test/nope").await;
+    let direct = r#"href="https://plamenu.test/nope""#;
+    let lookup = "/web/go?url=https%3A%2F%2Fplamenu.test%2Fnope";
+    let prefs = get(&app, "/settings/preferences", Some(&cookie)).await;
+    assert!(
+        prefs
+            .body
+            .contains(r#"name="link_mode"><option value="both" selected"#)
+    );
+    let csrf = csrf_of(&prefs.body);
+    for mode in ["direct", "resolve", "both"] {
+        let saved = post_form(
+            &app,
+            "/web/settings/preferences",
+            &cookie,
+            &[("csrf", &csrf), ("link_mode", mode)],
+        )
+        .await;
+        assert_eq!(saved.status, StatusCode::SEE_OTHER);
+        let prefs = get(&app, "/settings/preferences", Some(&cookie)).await;
+        assert!(prefs.body.contains(&format!(r#"value="{mode}" selected"#)));
+        let thread = get(&app, &permalink, Some(&cookie)).await;
+        let content = focused_post(
+            &thread.body,
+            permalink.rsplit('/').next().unwrap().parse().unwrap(),
+        );
+        assert_eq!(content.contains("link-lookup"), mode == "both");
+        assert_eq!(content.contains(direct), mode != "resolve");
+        assert_eq!(content.contains(lookup), mode != "direct");
+        if mode == "resolve" {
+            let miss = get(&app, lookup, Some(&cookie)).await;
+            assert_eq!(miss.status, StatusCode::SEE_OTHER);
+            assert_eq!(miss.location.as_deref(), Some("https://plamenu.test/nope"));
+            let anon = get(&app, &permalink, None).await;
+            assert!(anon.body.contains(direct));
+            assert!(!anon.body.contains("/web/go"));
+        }
+    }
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn go_requires_login_and_offers_original_on_manual_miss(pool: PgPool) {
     seed_alice(&pool).await;
     let mut group = RemoteUser::new("lemmy.test", "memes");
     group.actor.kind = "Group".to_owned();
@@ -5295,40 +5329,24 @@ async fn go_resolves_federated_urls_and_falls_through_otherwise(pool: PgPool) {
     assert_eq!(hit.status, StatusCode::SEE_OTHER);
     assert_eq!(hit.location.as_deref(), Some("/!memes@lemmy.test"));
 
-    // A URL that names no federatable object falls through to the original.
-    let miss = get(
-        &app,
-        "/web/go?url=https%3A%2F%2Fplamenu.test%2Fnope",
-        Some(&cookie),
-    )
-    .await;
-    assert_eq!(miss.status, StatusCode::SEE_OTHER);
-    assert_eq!(miss.location.as_deref(), Some("https://plamenu.test/nope"));
-
-    // An anonymous viewer's click on a KNOWN object opens the local view too
-    // served from storage, no fetch on their behalf.
-    let anon = get(
-        &app,
-        "/web/go?url=https%3A%2F%2Flemmy.test%2Fc%2Fmemes",
-        None,
-    )
-    .await;
-    assert_eq!(anon.status, StatusCode::SEE_OTHER);
-    assert_eq!(anon.location.as_deref(), Some("/!memes@lemmy.test"));
-
-    // An unknown URL falls through to the original for an anonymous viewer —
-    // resolution fetches stay signed-in-only.
-    let anon_miss = get(
-        &app,
-        "/web/go?url=https%3A%2F%2Flemmy.test%2Fc%2Funknown",
-        None,
-    )
-    .await;
-    assert_eq!(anon_miss.status, StatusCode::SEE_OTHER);
-    assert_eq!(
-        anon_miss.location.as_deref(),
-        Some("https://lemmy.test/c/unknown")
-    );
+    let known = "/web/go?url=https%3A%2F%2Flemmy.test%2Fc%2Fmemes";
+    let unknown = "/web/go?url=https%3A%2F%2Fplamenu.test%2Fnope";
+    let miss = get(&app, unknown, Some(&cookie)).await;
+    assert_eq!(miss.status, StatusCode::OK);
+    assert!(miss.location.is_none());
+    assert!(miss.body.contains("Couldn’t open this page in Plamenu."));
+    assert!(miss.body.contains(r#"href="https://plamenu.test/nope""#));
+    assert!(miss.body.contains("Open original"));
+    for (path, expected) in [(known, r#""/!memes@lemmy.test""#), (unknown, "null")] {
+        let inline = format!("{path}&inline=true");
+        let response = get(&app, &inline, Some(&cookie)).await;
+        assert_eq!(response.body, expected);
+        for request in [path, &inline] {
+            let anon = get(&app, request, None).await;
+            assert_eq!(anon.status, StatusCode::SEE_OTHER);
+            assert_eq!(anon.location.as_deref(), Some("/login"));
+        }
+    }
 
     // Non-http(s) schemes are rejected outright.
     let bad = get(&app, "/web/go?url=mailto%3Ax%40y.z", Some(&cookie)).await;
@@ -6544,7 +6562,7 @@ async fn settings_preferences_save_and_compose_defaults(pool: PgPool) {
     assert!(settings.posting_default_sensitive);
     assert_eq!(settings.timeline_order, user::TimelineOrder::Received);
     assert_eq!(settings.thread_order, user::ThreadOrder::Flat);
-    let notifications = plamenu_db::web_setting::notification_preferences(&pool, alice_user.id)
+    let notifications = plamenu_db::web_setting::client_preferences(&pool, alice_user.id)
         .await
         .unwrap();
     assert!(notifications.live_updates);

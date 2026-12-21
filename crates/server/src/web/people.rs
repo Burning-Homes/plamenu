@@ -226,7 +226,7 @@ pub async fn people(
                             (view::account_card(&account))
                             @if !account.note_html().is_empty() {
                                 div.directory-card__note {
-                                    (account.note_markup(session.is_some()))
+                                    (account.note_markup(view::link_mode(session.as_ref())))
                                 }
                             }
                             p.directory-card__stats { (card_stats(&account, locale)) }

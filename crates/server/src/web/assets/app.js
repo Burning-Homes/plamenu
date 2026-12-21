@@ -815,33 +815,71 @@
   }
 
   // ---- Standalone-app external navigation -----------------------------
-  // Signed-in content normally routes unknown links through `/web/go` so a
-  // federated actor/post can resolve to its local copy. In an installed PWA,
-  // that same-origin intermediate URL is inside the manifest scope: mobile
-  // platforms launch a second Plamenu window, then turn it into an external
-  // webview, whose Back/Close exits the app. Point those anchors at their
-  // original off-site URL in standalone mode so the OS opens its ordinary
-  // browser surface and leaves the existing Plamenu window beneath it.
-  function bindStandaloneExternalLinks(root) {
+  // A standalone app must not open /web/go in a second app window that
+  // subsequently becomes an external webview. Resolve in the current window
+  // and navigate directly to the result. Normal links need no interception.
+  function bindLinkLookups(root) {
     const standalone =
       window.matchMedia?.("(display-mode: standalone)").matches ||
       window.navigator.standalone === true;
-    if (!standalone) return;
     root.querySelectorAll('a[href^="/web/go?"]').forEach((anchor) => {
-      let external;
-      try {
-        external = new URL(anchor.href).searchParams.get("url");
-        const parsed = new URL(external);
-        if (!['http:', 'https:'].includes(parsed.protocol)) return;
-      } catch (_err) {
-        return;
-      }
-      anchor.href = external;
-      anchor.target = "_blank";
-      const rel = new Set((anchor.rel || "").split(/\s+/).filter(Boolean));
-      rel.add("noopener");
-      rel.add("noreferrer");
-      anchor.rel = [...rel].join(" ");
+      const automatic = !anchor.classList.contains("link-lookup");
+      if ((automatic && !standalone) || anchor.dataset.lookupBound) return;
+      const lookup = new URL(anchor.href);
+      const original = lookup.searchParams.get("url");
+      if (!/^https?:\/\//.test(original)) return;
+      lookup.searchParams.set("inline", "true");
+      anchor.dataset.lookupBound = "1";
+      anchor.addEventListener("click", async (event) => {
+        if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey ||
+            event.shiftKey || event.altKey) return;
+        event.preventDefault();
+        if (anchor.hasAttribute("aria-busy")) return;
+        const paragraph = anchor.closest("p, li, td, dd") || anchor.parentElement;
+        paragraph.querySelector(":scope > .link-notice")?.remove();
+        anchor.setAttribute("aria-busy", "true");
+        let path;
+        try {
+          const response = await fetch(lookup, { mode: "same-origin", cache: "no-store" });
+          if (response.redirected) {
+            location.assign(response.url);
+            return;
+          }
+          if (response.ok) path = await response.json();
+        } catch {
+          // An unavailable resolver has the same fallback as a missed lookup.
+        } finally {
+          anchor.removeAttribute("aria-busy");
+        }
+        if (!anchor.isConnected) return;
+        if (path || automatic) {
+          location.assign(path || original);
+          return;
+        }
+        const notice = document.createElement("span");
+        notice.className = "link-notice";
+        notice.setAttribute("role", "status");
+        // Keep the original sentence (including trailing punctuation) intact.
+        paragraph.append(notice);
+        const link = document.createElement("a");
+        link.href = original;
+        link.target = "_blank";
+        link.rel = "nofollow noopener noreferrer";
+        link.textContent = window.plamenuText("browser-link-open-original");
+        const close = document.createElement("button");
+        close.type = "button";
+        close.setAttribute("aria-label", window.plamenuText("browser-close"));
+        close.textContent = "×";
+        close.addEventListener("click", () => {
+          notice.remove();
+          anchor.focus();
+        });
+        const actions = document.createElement("span");
+        actions.className = "link-notice__actions";
+        actions.append(link, close);
+        notice.append(window.plamenuText("browser-link-lookup-failed"), " ", actions);
+        if (event.detail === 0 && document.activeElement === anchor) link.focus();
+      });
     });
   }
 
@@ -7954,7 +7992,7 @@
     bindDisclosures(root, "details[data-status-menu]");
     bindDisclosures(root, "details[data-nav-select]", { pop: ".nav-select__pop" });
     bindDisclosures(root, "details[data-drawer]", { dismissed: scrimTapped });
-    bindStandaloneExternalLinks(root);
+    bindLinkLookups(root);
     bindCopyLinks(root);
     bindConfirms(root);
     bindApplicationBulkSelection(root);
