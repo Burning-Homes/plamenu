@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Standalone, opt-in peer. Keep the normal federation matrix independent.
+set -euo pipefail
+cd "$(dirname "$0")"
+source_dir=../mirlo-source
+revision=e46ab49d639ae6048d0b9cb50036ca3e19c34e3b
+if [[ ! -d "$source_dir/.git" ]]; then
+    git init -q "$source_dir"
+    git -C "$source_dir" remote add origin https://github.com/funmusicplace/mirlo
+    git -C "$source_dir" fetch --depth 1 origin "$revision"
+    git -C "$source_dir" checkout --detach FETCH_HEAD
+fi
+if [[ "$(git -C "$source_dir" rev-parse HEAD)" != "$revision" ]]; then
+    echo "Expected Mirlo checkout at $revision" >&2
+    exit 1
+fi
+docker compose up -d --build --wait
+docker compose cp tls:/data/caddy/pki/authorities/local/root.crt ca-bundle.crt
+if ! docker compose exec -T api test -f client/dist/index.html; then
+    docker compose exec -T -e NODE_ENV=production -e NODE_OPTIONS=--max-old-space-size=6144 \
+        api yarn workspace @mirlo/client vite build
+fi
+docker compose exec -T api node --conditions=mirlo-dist seed.cjs
+export SSL_CERT_FILE="$PWD/ca-bundle.crt"
+cd ../../..
+SQLX_OFFLINE=true cargo test --locked -p plamenu --test music_remote --no-fail-fast -- --ignored --exact mirlo_release_browser

@@ -424,3 +424,18 @@ withdrawal, metadata and decoded audio in both directions. Library delivery is
 observed before explicit URL lookup so a lookup cannot hide a broken subscription. The fixture is required by
 `e2e-full`, which rejects unexpected skips. See the [music guide](../docs/members/music.md) for current member workflows
 and the [music API reference](../docs/api/music.md) for integration entry points.
+
+### Mirlo release playback
+
+Run `e2e/peers/mirlo-test/run` from the repository root with the usual disposable
+PostgreSQL `DATABASE_URL`, Docker Compose, Node and the Playwright dependencies
+from `accessibility/`. Install Playwright Chromium or set
+`PLAYWRIGHT_CHANNEL=chrome` to use installed Chrome. This standalone peer needs
+loopback port 443 free and `mirlo.localhost` resolving to loopback. Stop the
+peer with `docker compose -f e2e/peers/mirlo-test/compose.yml down -v`.
+
+The runner pins Mirlo, builds its API and web client, seeds a release of
+generated tones, and trusts the peer CA for the test process only. A disposable
+Plamenu router resolves the actual ActivityPub release. Chromium checks that
+the widget loads only on demand, lists the tracks, plays a public preview,
+offers no Play button for the restricted track, and stops on close.

@@ -44,6 +44,7 @@ mod live_clips;
 mod mentions;
 mod meta;
 mod migration;
+pub(crate) mod mirlo;
 mod music;
 mod music_activity;
 mod music_album_access;
@@ -200,6 +201,7 @@ pub fn router() -> Router<AppState> {
             "/videos/{media_id}/transcript/{language}",
             get(caption_transcripts::show),
         )
+        .route("/web/mirlo/{id}", get(mirlo::frame))
         .route("/music", get(music::index))
         .route("/music/tools", get(music::tools))
         .route("/music/open", get(music_discovery::open))

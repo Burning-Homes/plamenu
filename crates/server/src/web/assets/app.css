@@ -9734,6 +9734,25 @@ html { scrollbar-gutter: stable; }
 .music-listening-results h3 { font-size: 1rem; line-height: 1.4; }
 .music-listening-results p { color: var(--text-muted); font-size: .9rem; }
 .music-listening-results .music-play-now button { white-space: nowrap; min-inline-size: 4.5rem; }
+.status__release { margin-block: .75rem; font-size: var(--text-sm); }
+.status__release-player { display: none; margin-block-end: .5rem; }
+.js .status__release-player { display: block; }
+.status__release-player summary {
+  display: flex; align-items: center; gap: .6rem; cursor: pointer; min-block-size: 44px;
+  padding: .6rem .85rem; border-radius: var(--radius); background: var(--surface-2);
+  border: 1px solid var(--border); font-weight: 600; overflow-wrap: anywhere;
+}
+.status__release-player summary:hover { border-color: var(--accent); }
+.status__release-player summary::-webkit-details-marker { display: none; }
+.status__release-player svg { flex: none; color: var(--accent); }
+.status__release-player:not([open]) .status__release-close,
+.status__release-player[open] .status__release-load { display: none; }
+.status__release-player iframe {
+  display: block; inline-size: 100%; block-size: 350px;
+  border: 0; border-radius: var(--radius); margin-block-start: .5rem;
+}
+.mirlo-frame { margin: 0; overflow: hidden; }
+.mirlo-frame iframe { display: block; width: 100%; height: 100vh; border: 0; }
 .status__music-tools { margin-block: .75rem; }
 .status__music-tools > summary { cursor: pointer; min-block-size: 44px; display: list-item; align-content: center; color: var(--text-muted); }
 .status__music-tools__actions { display: flex; flex-wrap: wrap; gap: .5rem; }
@@ -10492,7 +10511,7 @@ audio[data-audio-controls][hidden] { display: none !important; }
 
 /* A player card has a fixed viewport supplied by its host. Scrolling belongs
    to the chat history and settings menu inside that viewport. */
-html:has(.video-embed) { scrollbar-gutter: auto; }
+html:has(.video-embed, .mirlo-frame) { scrollbar-gutter: auto; }
 .focused-main:has(> .video-embed) { max-width: none; padding: 0; }
 .video-embed { position: relative; block-size: 100dvh; overflow: clip; }
 .video-embed .status__media, .video-embed .media--video {

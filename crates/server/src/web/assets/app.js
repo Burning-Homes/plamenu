@@ -8617,6 +8617,19 @@
         }
       });
     }
+    // Keep the player inert until the listener opts in. Closing it tears
+    // down the remote browsing context, including any playing audio.
+    for (const player of root.querySelectorAll('details[data-mirlo]')) {
+      if (player.dataset.bound) continue;
+      player.dataset.bound = '1';
+      const mount = () => {
+        const frame = player.querySelector('iframe');
+        if (!player.open) frame?.remove();
+        else if (!frame) player.append(player.querySelector('template').content.cloneNode(true));
+      };
+      player.addEventListener('toggle', mount);
+      mount();
+    }
     for (const chat of root.querySelectorAll('[data-stream-chat]')) {
       if (chat.dataset.bound) continue;
       chat.dataset.bound = '1';

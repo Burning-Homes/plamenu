@@ -2839,6 +2839,10 @@ music-remote-import = Find remote music
 music-remote-url = Canonical music resource URL
 music-remote-origin = Source
 music-remote-refresh = Refresh from origin
+music-release-load = Load player and track list from { $host }
+music-release-close = Close player and stop playback
+music-release-player = Release player and track list
+music-release-original = Listen on the original site
 music-remote-contents = Tracks
 music-remote-more = Load more from origin
 

@@ -1,0 +1,4 @@
+mirlo.localhost {
+	tls internal
+	reverse_proxy api:3000
+}

@@ -2861,6 +2861,10 @@ music-remote-import = Найти музыку на другом сервере
 music-remote-url = Канонический адрес музыкального ресурса
 music-remote-origin = Опубликовано на
 music-remote-refresh = Обновить с исходного сервера
+music-release-load = Загрузить плеер и список треков с { $host }
+music-release-close = Закрыть плеер и остановить воспроизведение
+music-release-player = Плеер и список треков релиза
+music-release-original = Слушать на исходном сайте
 music-remote-contents = Треки
 music-remote-more = Загрузить ещё с исходного сервера
 

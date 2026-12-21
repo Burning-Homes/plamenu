@@ -4083,3 +4083,70 @@ async fn canonical_favourite_representatives_are_unique_across_legacy_audio_and_
             .any(|a| second.items.iter().any(|b| a.id == b.id))
     );
 }
+
+/// The pinned local peer advertises a release, not a single playable file.
+/// See e2e/peers/mirlo-test for the disposable API, browser client and CA.
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+#[ignore = "requires the local Mirlo peer and Playwright Chromium"]
+async fn mirlo_release_browser(pool: PgPool) {
+    use plamenu::{crypto::FederationKeyring, federation::HttpFederation};
+    use std::io::Write as _;
+    let config = common::test_config();
+    let client = plamenu_federation::FederationClient::new("plamenu-mirlo-test", true)
+        .unwrap()
+        .with_fetch_signer(RemoteUser::new("plamenu.test", "listener").signer());
+    let federation = HttpFederation::new(
+        client,
+        pool.clone(),
+        config.domain.clone(),
+        Arc::new(FederationKeyring::from_config(&config).unwrap()),
+    );
+    let state = AppState::new(
+        pool.clone(),
+        config,
+        Arc::new(federation),
+        Arc::new(plamenu::storage::MemoryStore::default()),
+    )
+    .unwrap();
+    let viewer = create_local_account(&pool, "alice", "Alice").await.id;
+    let (cookie, _) = login(&state, viewer).await;
+    let release = plamenu::ingest::resolve_or_fetch_status(
+        &state,
+        "https://mirlo.localhost/v1/ap/artists/tones/releases/19",
+    )
+    .await
+    .unwrap()
+    .unwrap();
+    assert_eq!(release.object_type.as_deref(), Some("Audio"));
+    assert_eq!(release.visibility, "public");
+    let app = plamenu::build_router(state.clone());
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let address = listener.local_addr().unwrap();
+    let server = tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    let input = json!({"url":format!("http://{address}"),"token":cookie.split_once('=').unwrap().1,"id":release.id.to_string()});
+    let result = tokio::task::spawn_blocking(move || {
+        let mut child = std::process::Command::new("node")
+            .arg("../../accessibility/mirlo-journey.mjs")
+            .stdin(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.to_string().as_bytes())
+            .unwrap();
+        child.wait().unwrap()
+    })
+    .await
+    .unwrap();
+    server.abort();
+    assert!(result.success());
+    assert!(
+        plamenu::music_queues::get(&state, viewer, "web")
+            .await
+            .unwrap()
+            .entries
+            .is_empty()
+    );
+}

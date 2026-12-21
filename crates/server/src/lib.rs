@@ -312,8 +312,7 @@ fn is_music_share_path(path: &str) -> bool {
 /// flag deliberately enables the matching route.
 fn content_security_policy(
     allow_direct_media: bool,
-    webxdc_domain: &str,
-    csp_reporting: bool,
+    config: &Config,
     oauth_form_action: Option<&str>,
     embeddable: bool,
     chat_frame: Option<&str>,
@@ -325,7 +324,7 @@ fn content_security_policy(
     } else {
         "'self' blob:"
     };
-    let reporting = if csp_reporting {
+    let reporting = if config.csp_reporting {
         "; report-uri /csp-report"
     } else {
         ""
@@ -334,6 +333,8 @@ fn content_security_policy(
         || "'self'".to_owned(),
         |callback| format!("'self' {callback}"),
     );
+    let webxdc_domain = config.webxdc_domain();
+    let domain = &config.domain;
     let frame_source = chat_frame.map_or_else(String::new, |origin| format!(" {origin}"));
     let frame_ancestors = if embeddable { "*" } else { "'none'" };
     // Federated P2P HLS needs to signal to the publisher's signed WSS tracker.
@@ -344,7 +345,7 @@ fn content_security_policy(
              style-src 'self' 'sha256-ZgqGuQlekW98cv0XQjYUGCLTvc3q5MkU+2SkqlFGoTM='; \
              style-src-attr 'unsafe-inline'; \
              img-src {media_sources}; media-src {media_sources}; connect-src 'self' wss:; \
-             worker-src 'self' blob:; frame-src https://*.{webxdc_domain}{frame_source}; \
+             worker-src 'self' blob:; frame-src https://*.{webxdc_domain} https://{domain}/web/mirlo/{frame_source}; \
              manifest-src 'self'; form-action {form_action}; \
              base-uri 'none'; frame-ancestors {frame_ancestors}; object-src 'none'{reporting}"
     ))
@@ -446,6 +447,9 @@ async fn security_headers(
     let mut response = browser_login_throttle(next.run(request).await, login_locale);
     let embeddable_response =
         (embeddable_status || embeddable_music || chat_document) && response.status().is_success();
+    let player_frame = response
+        .extensions_mut()
+        .remove::<web::mirlo::PlayerFrame>();
     let chat_frame = response.extensions_mut().remove::<web::chat::ChatFrame>();
     let headers = response.headers_mut();
     // Content-type sniffing is refused everywhere, not just on HTML. It
@@ -503,6 +507,12 @@ async fn security_headers(
         ))
         .expect("validated domains form valid CSP values");
         headers.insert(header::CONTENT_SECURITY_POLICY, policy);
+    } else if is_html && let Some(player) = player_frame {
+        headers.insert(header::CONTENT_SECURITY_POLICY, player.policy());
+        headers.insert(
+            header::X_FRAME_OPTIONS,
+            HeaderValue::from_static("SAMEORIGIN"),
+        );
     } else if is_html {
         if !embeddable_response {
             headers.insert(header::X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
@@ -511,8 +521,7 @@ async fn security_headers(
             header::CONTENT_SECURITY_POLICY,
             content_security_policy(
                 security.direct_remote_media_allowed(),
-                &state.config.webxdc_domain(),
-                state.config.csp_reporting,
+                &state.config,
                 security.oauth_form_action(),
                 embeddable_response,
                 chat_frame.as_ref().map(|frame| frame.0.as_str()),

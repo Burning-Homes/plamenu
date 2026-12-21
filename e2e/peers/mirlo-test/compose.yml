@@ -1,0 +1,48 @@
+name: plamenu-mirlo
+services:
+  pgsql:
+    image: postgres:16-alpine
+    env_file: ../mirlo-source/.env.example
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "nomads"]
+      interval: 2s
+      retries: 30
+  redis:
+    image: redis:7-alpine
+    command: redis-server --requirepass password
+  garage:
+    image: dxflrs/garage:v2.1.0
+    env_file: ../mirlo-source/.env.example
+    volumes:
+      - ../mirlo-source/scripts/garage/garage.toml:/etc/garage.toml:ro
+  garage-init:
+    image: curlimages/curl:8.11.1
+    depends_on: [garage]
+    env_file: ../mirlo-source/.env.example
+    volumes:
+      - ../mirlo-source/scripts/garage/init.sh:/init.sh:ro
+    entrypoint: ["sh", "/init.sh"]
+  api:
+    image: plamenu-mirlo:e46ab49
+    build:
+      context: ../mirlo-source
+      target: prod
+    depends_on:
+      pgsql:
+        condition: service_healthy
+      redis:
+        condition: service_started
+      garage-init:
+        condition: service_completed_successfully
+    env_file: ../mirlo-source/.env.example
+    environment:
+      NODE_ENV: test
+      API_DOMAIN: https://mirlo.localhost
+      S3_PUBLIC_ENDPOINT: ""
+    volumes:
+      - ./seed.cjs:/var/www/api/seed.cjs:ro
+  tls:
+    image: caddy:2-alpine
+    ports: ["127.0.0.1:443:443"]
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro

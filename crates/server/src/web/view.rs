@@ -6716,21 +6716,38 @@ fn music_metadata(status: &Status, ctx: &Ctx<'_>) -> Html {
 /// Native attachment controls are the post's primary player. Queue, library
 /// and subscription controls remain available without competing with listening.
 fn music_actions(status: &Status, ctx: &Ctx<'_>) -> Html {
-    if status.object_type() != Some("Audio") || ctx.viewer_id.is_none() {
+    if status.object_type() != Some("Audio") {
         return Html::default();
     }
-    let Some(csrf) = ctx.csrf else {
-        return Html::default();
-    };
     let locale = ctx.locale;
     let has_audio = status.media().iter().any(|item| {
         item["type"].as_str() == Some("audio")
             && item["url"].as_str().is_some_and(|url| !url.is_empty())
     });
-    html! {
-        @if !has_audio {
-            (super::music_player::source_play_form(locale,csrf,"status",status.id()))
+    // A release announcement has no attachment for the queue to resolve.
+    if !has_audio {
+        if !status.is_remote() || !plamenu_federation::is_federation_url(status.url()) {
+            return Html::default();
         }
+        return html! {div.status__release {
+            @if matches!(status.visibility(),"public"|"unlisted")
+                && let Some(release) = super::mirlo::Release::parse(status.uri(),status.account().uri(),status.url()) {
+                details.status__release-player data-mirlo {
+                    summary {
+                        (icon("music"))
+                        span.status__release-load {(localized_arg(locale,"music-release-load","host",&release.host))}
+                        span.status__release-close {(locale.text("music-release-close"))}
+                    }
+                    template {iframe title=(locale.text("music-release-player")) src={ "/web/mirlo/" (status.id()) } referrerpolicy="no-referrer" {}}
+                }
+            }
+            a href=(status.url()) target="_blank" rel="noopener noreferrer" {(locale.text("music-release-original"))}
+        }};
+    }
+    let Some(csrf) = ctx.csrf.filter(|_| ctx.viewer_id.is_some()) else {
+        return Html::default();
+    };
+    html! {
         details.status__music-tools {
             summary{(locale.text("music-post-options"))}
             p{a.music-player-open href=(format!("/music/player?status_id={}",status.id())) target="plamenu-music-player"{(locale.text("music-player-open"))}}
@@ -7401,22 +7418,28 @@ mod tests {
     }
 
     #[test]
-    fn audio_posts_play_without_optional_music_metadata() {
-        let mut value =
-            json!({"id":"42","object_type":"Audio","visibility":"private","account":{"id":"7"}});
-        let mut ctx = view_ctx(None, Some("7"));
+    fn audio_release_offers_tracks_and_original_without_unplayable_queue_actions() {
+        let mut value = json!({"id":"42","object_type":"Audio","visibility":"public",
+            "uri":"https://music.test/v1/ap/artists/band/releases/19",
+            "url":"https://music.test/band/release/album",
+            "account":{"id":"7","acct":"band@music.test","uri":"https://music.test/v1/ap/artists/band"},
+            "media_attachments":[]});
+        let mut ctx = view_ctx(None, Some("8"));
         ctx.csrf = Some("listener-csrf");
         let rendered = music_actions(&Status(&value), &ctx).into_string();
-        assert!(rendered.contains("action=\"/web/music/play\""));
-        assert!(rendered.contains("value=\"listener-csrf\""));
-        assert!(rendered.contains("name=\"status_id\" value=\"42\""));
-        assert!(!rendered.contains("<dl"));
+        assert!(rendered.contains("/web/mirlo/42"));
+        assert!(rendered.contains("https://music.test/band/release/album"));
+        assert!(!rendered.contains("<form") && !rendered.contains("/music/player"));
+        let anonymous = music_actions(&Status(&value), &view_ctx(None, None)).into_string();
+        assert!(anonymous.contains("https://music.test/band/release/album"));
+        assert!(anonymous.contains("/web/mirlo/42"));
+        value["account"]["uri"] = json!("https://music.test/v1/ap/artists/other");
         assert!(
-            music_actions(&Status(&value), &view_ctx(None, None))
+            !music_actions(&Status(&value), &ctx)
                 .into_string()
-                .is_empty()
+                .contains("/web/mirlo/")
         );
-        value["object_type"] = json!("Note");
+        value["url"] = json!("javascript:alert(1)");
         assert!(
             music_actions(&Status(&value), &ctx)
                 .into_string()
