@@ -22,6 +22,9 @@ pub(super) async fn prepare(
     // physical file's format, rather than the catalogue's primary original.
     let probe =
         crate::media_transcode::probe_music(&state.config, &original.process_path()).await?;
+    let vorbis_end = probe.audio_duration_ts.filter(|&ticks| {
+        ticks > 0 && probe.format_name == "ogg" && probe.audio_codec.as_deref() == Some("vorbis")
+    });
     let current = crate::music_assets::describe_import(probe, &asset.title)?;
     let format = current.format;
     let mux = match format {
@@ -47,6 +50,14 @@ pub(super) async fn prepare(
         .arg("-i")
         .arg(original.process_path());
     map_cover(&mut command, cover.as_ref(), format);
+    if let Some(end) = vorbis_end {
+        // FFmpeg can copy a full final Vorbis packet and lose the Ogg end
+        // granule, exposing padding as extra PCM. Cap its duration in stream
+        // ticks without changing the encoded audio or the fingerprint check.
+        command
+            .arg("-bsf:a:0")
+            .arg(format!("setts=duration='min(DURATION,{end}-PTS)'"));
+    }
     set_tags(&mut command, asset);
     let mut child = command
         .args(["-f", mux])

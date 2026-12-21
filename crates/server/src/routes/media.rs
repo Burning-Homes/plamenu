@@ -603,6 +603,7 @@ pub async fn live_poster(
     const CACHE: &str = "public, max-age=30, must-revalidate";
     let file = sqlx::query_scalar!(
         r#"SELECT m.small_file_name AS "file!"
+        -- STUBFILTER: public_native_videos excludes deleted statuses.
         FROM public_native_videos p JOIN media_attachments m ON m.id=p.media_id
         JOIN statuses s ON s.id=p.status_id
         WHERE p.media_id=$1 AND p.uuid || '.jpg'=$2 AND s.visibility IN ('public','unlisted')

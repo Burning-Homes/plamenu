@@ -601,40 +601,31 @@ async fn check_admission(
     delivery_job: &job::DeliveryJob,
     host: Option<&str>,
 ) -> Result<Option<AttemptOutcome>, DeliveryFailure> {
-    // A retraction may have cancelled this job after the claim (job::cancel
-    // deletes the row); a cancelled activity must not go out.
-    let queued = if delivery_job.expires_at.is_some() {
-        job::sendable(&state.pool, delivery_job.id).await
-    } else {
-        job::still_queued(&state.pool, delivery_job.id).await
-    };
-    if !queued.map_err(DeliveryFailure::local)? {
-        tracing::debug!(
-            inbox = %delivery_job.inbox_url,
-            "delivery cancelled after claim; skipping"
-        );
-        return Ok(Some(AttemptOutcome::Skipped));
-    }
-    if let Some(host) = host {
-        match reachability::admit(&state.pool, host, delivery_job.id)
-            .await
-            .map_err(DeliveryFailure::local)?
-        {
-            Admission::Send => {}
-            Admission::Probe => {
-                tracing::debug!(host, job = delivery_job.id, "admitted paced delivery");
-            }
-            Admission::Wait if delivery_job.expires_at.is_none() => {
-                return Ok(Some(AttemptOutcome::Deferred));
-            }
-            Admission::Wait | Admission::Abandoned => {
-                tracing::debug!(
-                    host,
-                    job = delivery_job.id,
-                    "skipped delivery by host policy"
-                );
-                return Ok(Some(AttemptOutcome::Skipped));
-            }
+    let decision = job::admit_queued(&state.pool, delivery_job.id, host)
+        .await
+        .map_err(DeliveryFailure::local)?;
+    match decision {
+        None => {
+            tracing::debug!(
+                inbox = %delivery_job.inbox_url,
+                "delivery cancelled or stale after claim; skipping"
+            );
+            return Ok(Some(AttemptOutcome::Skipped));
+        }
+        Some(Admission::Send) => {}
+        Some(Admission::Probe) => {
+            tracing::debug!(host, job = delivery_job.id, "admitted paced delivery");
+        }
+        Some(Admission::Wait) if delivery_job.expires_at.is_none() => {
+            return Ok(Some(AttemptOutcome::Deferred));
+        }
+        Some(Admission::Wait | Admission::Abandoned) => {
+            tracing::debug!(
+                host,
+                job = delivery_job.id,
+                "skipped delivery by host policy"
+            );
+            return Ok(Some(AttemptOutcome::Skipped));
         }
     }
     Ok(None)

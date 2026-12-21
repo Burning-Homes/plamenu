@@ -54,14 +54,20 @@ pub async fn admit(pool: &PgPool, host: &str, job_id: i64) -> Result<Admission, 
     )
     .fetch_one(pool)
     .await?;
-    match result.as_str() {
-        "send" => Ok(Admission::Send),
-        "probe" => Ok(Admission::Probe),
-        "wait" => Ok(Admission::Wait),
-        "abandoned" => Ok(Admission::Abandoned),
-        other => Err(DbError::Protocol(format!(
-            "unknown delivery decision: {other}"
-        ))),
+    Admission::parse(&result)
+}
+
+impl Admission {
+    pub(crate) fn parse(decision: &str) -> Result<Self, DbError> {
+        match decision {
+            "send" => Ok(Self::Send),
+            "probe" => Ok(Self::Probe),
+            "wait" => Ok(Self::Wait),
+            "abandoned" => Ok(Self::Abandoned),
+            other => Err(DbError::Protocol(format!(
+                "unknown delivery decision: {other}"
+            ))),
+        }
     }
 }
 

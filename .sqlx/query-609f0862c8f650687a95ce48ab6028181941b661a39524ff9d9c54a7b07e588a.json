@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT CASE WHEN $2::text IS NULL THEN 'send'\n                       ELSE admit_delivery($2, j.id) END AS \"decision!\"\n        FROM delivery_jobs j WHERE j.id = $1\n        AND (j.expires_at IS NULL OR j.expires_at > clock_timestamp())\n        AND (j.poster_status_id IS NULL OR EXISTS (\n            -- STUBFILTER: public_native_videos excludes deleted statuses.\n            SELECT FROM public_native_videos p JOIN statuses s ON s.id=p.status_id\n            JOIN native_live_sessions ls ON ls.media_id=p.media_id\n            WHERE p.status_id=j.poster_status_id AND ls.session_id=j.poster_session\n              AND ls.ended_at IS NULL AND s.updated_at=j.poster_revision\n              AND s.visibility IN ('public','unlisted')))",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "decision!",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "609f0862c8f650687a95ce48ab6028181941b661a39524ff9d9c54a7b07e588a"
+}

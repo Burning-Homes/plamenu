@@ -155,6 +155,7 @@ struct ProbeStream {
     codec_type: String,
     codec_name: Option<String>,
     sample_rate: Option<String>,
+    duration_ts: Option<i64>,
     channels: Option<i32>,
     channel_layout: Option<String>,
     pix_fmt: Option<String>,
@@ -186,6 +187,8 @@ pub struct Probe {
     pub audio_codec: Option<String>,
     pub has_artwork: bool,
     pub audio_sample_rate: Option<i32>,
+    /// First audio stream duration in its own time base, before rounding to seconds.
+    pub audio_duration_ts: Option<i64>,
     pub audio_channels: Option<i32>,
     pub audio_layout: Option<String>,
     pub colorspace: Option<String>,
@@ -258,7 +261,7 @@ async fn probe_input(
             "-print_format",
             "json",
             "-show_entries",
-            if tags {"format=format_name,duration,bit_rate:format_tags:stream=codec_type,codec_name,sample_rate,channels,channel_layout,pix_fmt,width,height,avg_frame_rate,r_frame_rate:stream_tags:stream_disposition=attached_pic"} else {"format=format_name,duration,bit_rate:stream=codec_type,codec_name,pix_fmt,width,height,avg_frame_rate,r_frame_rate:stream_disposition=attached_pic"},
+            if tags {"format=format_name,duration,bit_rate:format_tags:stream=codec_type,codec_name,sample_rate,duration_ts,channels,channel_layout,pix_fmt,width,height,avg_frame_rate,r_frame_rate:stream_tags:stream_disposition=attached_pic"} else {"format=format_name,duration,bit_rate:stream=codec_type,codec_name,pix_fmt,width,height,avg_frame_rate,r_frame_rate:stream_disposition=attached_pic"},
             "-show_error",
             "-loglevel",
             "fatal",
@@ -335,6 +338,7 @@ async fn probe_input(
     if let Some(stream) = parsed.streams.iter().find(|s| s.codec_type == "audio") {
         result.audio_codec.clone_from(&stream.codec_name);
         result.audio_sample_rate = stream.sample_rate.as_deref().and_then(|v| v.parse().ok());
+        result.audio_duration_ts = stream.duration_ts;
         result.audio_channels = stream.channels;
         result.audio_layout.clone_from(&stream.channel_layout);
         if tags {

@@ -12,7 +12,7 @@ use serde_json::Value;
 use sqlx::PgPool;
 use sqlx::postgres::PgListener;
 
-use crate::{DbError, id};
+use crate::{DbError, id, reachability::Admission};
 
 /// How long a claimed job stays invisible before a crashed worker's batch
 /// becomes due again.
@@ -563,19 +563,35 @@ pub async fn still_queued(pool: &PgPool, job_id: i64) -> Result<bool, DbError> {
 /// Confirm authority for a queued poster immediately before transport:
 /// deletion, an edit, an ended session, or a restart makes its snapshot stale.
 pub async fn sendable(pool: &PgPool, job_id: i64) -> Result<bool, DbError> {
-    Ok(sqlx::query_scalar!(
-        r#"SELECT EXISTS(SELECT FROM delivery_jobs j WHERE j.id=$1
+    Ok(admit_queued(pool, job_id, None).await?.is_some())
+}
+
+/// Check cancellation, expiry and poster authority before taking a host probe
+/// lease. The target expression runs only for a surviving job, so stale jobs
+/// cannot consume a probe. Without a host this is a read-only freshness check.
+pub async fn admit_queued(
+    pool: &PgPool,
+    job_id: i64,
+    host: Option<&str>,
+) -> Result<Option<Admission>, DbError> {
+    let decision = sqlx::query_scalar!(
+        r#"SELECT CASE WHEN $2::text IS NULL THEN 'send'
+                       ELSE admit_delivery($2, j.id) END AS "decision!"
+        FROM delivery_jobs j WHERE j.id = $1
         AND (j.expires_at IS NULL OR j.expires_at > clock_timestamp())
         AND (j.poster_status_id IS NULL OR EXISTS (
+            -- STUBFILTER: public_native_videos excludes deleted statuses.
             SELECT FROM public_native_videos p JOIN statuses s ON s.id=p.status_id
             JOIN native_live_sessions ls ON ls.media_id=p.media_id
             WHERE p.status_id=j.poster_status_id AND ls.session_id=j.poster_session
               AND ls.ended_at IS NULL AND s.updated_at=j.poster_revision
-              AND s.visibility IN ('public','unlisted')))) AS "sendable!""#,
-        job_id
+              AND s.visibility IN ('public','unlisted')))"#,
+        job_id,
+        host
     )
-    .fetch_one(pool)
-    .await?)
+    .fetch_optional(pool)
+    .await?;
+    decision.as_deref().map(Admission::parse).transpose()
 }
 
 /// A dedicated LISTEN connection for delivery wake-ups. It lives outside the
@@ -821,9 +837,10 @@ mod tests {
             .await
             .unwrap();
         backfill_destination_hosts(&pool).await.unwrap();
-        enqueue_from_instance(&pool, "https://xn--bcher-kva.example/inbox", &json!({}))
-            .await
-            .unwrap();
+        let new_id =
+            enqueue_from_instance(&pool, "https://xn--bcher-kva.example/inbox", &json!({}))
+                .await
+                .unwrap();
         crate::reachability::record_failure(&pool, host, 9, "rate_limited", "429", Some(300))
             .await
             .unwrap();
@@ -833,13 +850,15 @@ mod tests {
             .execute(&pool)
             .await
             .unwrap();
+        // A missing job must not reserve the only available probe.
+        assert!(admit_queued(&pool, 9, Some(host)).await.unwrap().is_none());
         let (first, second) = tokio::join!(
-            crate::reachability::admit(&pool, host, 1),
-            crate::reachability::admit(&pool, host, 2)
+            admit_queued(&pool, 1, Some(host)),
+            admit_queued(&pool, new_id, Some(host))
         );
         assert!(matches!(
             (first.unwrap(), second.unwrap()),
-            (Probe, Wait) | (Wait, Probe)
+            (Some(Probe), Some(Wait)) | (Some(Wait), Some(Probe))
         ));
     }
 

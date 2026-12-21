@@ -3197,11 +3197,10 @@ async fn mention_filing_query_count_is_independent_of_recipient_count(pool: PgPo
     );
 }
 
-/// N+1 close-out, delivery worker: draining a
-/// batch of same-host, same-signer jobs pays the host facts (reachability
-/// row, signature preference) and the signer keys ONCE per batch, plus a
-/// fixed three statements per job: the fresh domain-policy gate and
-/// cancellation re-check, plus the combined success record and job completion.
+/// A same-host, same-signer batch loads signature preferences and signer
+/// keys once. Each job still needs three statements: a fresh domain-policy
+/// check, a combined queue freshness and host admission check, and a combined
+/// success record and job completion.
 /// Before the batch cache every job re-read the host and
 /// signer facts too (~8 per job); if someone uncaches them the marginal cost
 /// here roughly doubles and this fails.
@@ -3209,7 +3208,7 @@ async fn mention_filing_query_count_is_independent_of_recipient_count(pool: PgPo
 async fn delivery_drain_marginal_cost_per_job_is_constant(pool: PgPool) {
     use serde_json::json;
 
-    // Two deliberately fresh reads plus one success/completion statement.
+    // Two fresh policy checks plus one success/completion statement.
     const PER_JOB: usize = 3;
 
     let counter = Arc::new(AtomicUsize::new(0));
