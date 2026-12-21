@@ -14,7 +14,7 @@
 use axum::extract::{Form, Multipart, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::instance_settings::{
     DomainBlocksDisclosure, GroupCreationPolicy, InstanceSettings, RegistrationsMode,
     SettingsUpdate,
@@ -235,7 +235,7 @@ struct SectionCtx<'a> {
 impl SectionCtx<'_> {
     /// A collapsible group that is not a settings form (site images, the
     /// e-mail probe, maintenance jobs — each carries its own small forms).
-    fn panel(&self, key: &str, title: &str, blurb: &str, body: &Markup) -> Markup {
+    fn panel(&self, key: &str, title: &str, blurb: &str, body: &Html) -> Html {
         html! {
             details.admin-section id=(format!("sec-{key}")) open[self.open == Some(key)] {
                 summary.admin-section__summary {
@@ -258,8 +258,8 @@ impl SectionCtx<'_> {
         title: &str,
         blurb: &str,
         save_label: &str,
-        fields: &Markup,
-    ) -> Markup {
+        fields: &Html,
+    ) -> Html {
         let body = html! {
             form.admin-form method="post" action="/web/admin/settings" {
                 input type="hidden" name="csrf" value=(self.csrf);
@@ -274,7 +274,7 @@ impl SectionCtx<'_> {
 
 // ---- Section bodies ------------------------------------------------------
 
-fn branding_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
+fn branding_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Html {
     html! {
         label {
             (locale.text("staff-server-name"))
@@ -310,7 +310,7 @@ fn branding_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings
     }
 }
 
-fn landing_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
+fn landing_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Html {
     html! {
         label {
             span.admin-check {
@@ -337,7 +337,7 @@ fn landing_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings)
 
 /// Who may sign up, plus the age gate — with the auto-close notice (O3) when
 /// the maintenance worker reverted unattended open registration.
-fn registrations_fields(settings: &InstanceSettings, clock: &ViewerClock) -> Markup {
+fn registrations_fields(settings: &InstanceSettings, clock: &ViewerClock) -> Html {
     let mode = settings.registrations_mode();
     html! {
         label {
@@ -376,7 +376,7 @@ fn registrations_fields(settings: &InstanceSettings, clock: &ViewerClock) -> Mar
 }
 
 /// The group creation policy select.
-fn groups_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
+fn groups_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Html {
     let policy = settings.group_creation_policy();
     html! {
         label {
@@ -399,7 +399,7 @@ fn groups_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) 
     }
 }
 
-fn posting_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
+fn posting_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Html {
     html! {
         (limit_field("max_characters", &locale.text("staff-characters-per-post"), settings.max_characters,
             &locale.text("staff-counted-like-mastodon-a-url-weighs-23-a-mention-s")))
@@ -414,7 +414,7 @@ fn posting_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings)
     }
 }
 
-fn webxdc_fields(locale: crate::web::i18n::Locale, limits: plamenu_db::webxdc::Limits) -> Markup {
+fn webxdc_fields(locale: crate::web::i18n::Locale, limits: plamenu_db::webxdc::Limits) -> Html {
     html! {
         p.settings-field__hint { (locale.text("staff-sizes-are-in-mib-package-limits-apply-to-uploads-and")) }
         p { a href="/admin/webxdc" { (locale.text("staff-manage-sessions-and-storage")) } }
@@ -443,7 +443,7 @@ fn webxdc_fields(locale: crate::web::i18n::Locale, limits: plamenu_db::webxdc::L
 fn custom_emoji_fields(
     locale: crate::web::i18n::Locale,
     settings: custom_emoji::CustomEmojiSettings,
-) -> Markup {
+) -> Html {
     html! {
         div.admin-form__grid {
             label {
@@ -472,7 +472,7 @@ fn custom_emoji_fields(
 /// Feed presentation in the built-in web client. Nothing here reaches
 /// `/api/v1/timelines/*` — a third-party client keeps every boost row and does
 /// its own thing with them.
-fn timeline_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
+fn timeline_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Html {
     html! {
         label {
             span.admin-check {
@@ -495,7 +495,7 @@ fn timeline_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings
     }
 }
 
-fn discovery_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
+fn discovery_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Html {
     html! {
         label {
             span.admin-check {
@@ -567,10 +567,7 @@ fn discovery_fields(locale: crate::web::i18n::Locale, settings: &InstanceSetting
 
 /// What a signed-out visitor may browse. Profiles and individual public posts
 /// stay visible regardless of these.
-fn anonymous_access_fields(
-    locale: crate::web::i18n::Locale,
-    settings: &InstanceSettings,
-) -> Markup {
+fn anonymous_access_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Html {
     html! {
         p.settings-field__hint {
             (locale.text("staff-profiles-and-individual-public-posts-are-always-visible-to-signed"))
@@ -650,7 +647,7 @@ fn federation_fields(
     locale: crate::web::i18n::Locale,
     settings: &InstanceSettings,
     config: &crate::config::Config,
-) -> Markup {
+) -> Html {
     // The carve-out only bites under secure mode, which may be on either
     // because it was forced here or because the config file defaults it on.
     let when_secure = if config.authorized_fetch {
@@ -710,7 +707,7 @@ const WHEN_REENCODE: &str =
 /// avatars/headers are always a Mastodon-compatible photo (never AVIF) and
 /// are not configurable here.
 #[allow(clippy::too_many_lines, reason = "one flat form section")]
-fn image_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
+fn image_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Html {
     let full = settings.media_full_processing.as_str();
     let remote_full = settings.media_remote_full_processing.as_str();
     let preview = settings.media_preview_processing.as_str();
@@ -854,7 +851,7 @@ fn full_processing_select(
     name: &str,
     value: &str,
     keep_label: &str,
-) -> Markup {
+) -> Html {
     html! {
         select name=(name) {
             option value="passthrough" selected[value == "passthrough"] {
@@ -870,7 +867,7 @@ fn full_processing_select(
 /// Video/audio transcode parameters, upload caps and the heavy-work
 /// concurrency knob. Remote video is remux-only by design and unaffected by
 /// the encoder settings here.
-fn video_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
+fn video_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Html {
     const PRESETS: &[&str] = &[
         "ultrafast",
         "superfast",
@@ -951,7 +948,7 @@ fn video_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -
     }
 }
 
-fn retention_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
+fn retention_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Html {
     html! {
         p.settings-field__hint {
             (locale.text("staff-only-cached-copies-of-other-servers-content-are-evicted-posts"))
@@ -1044,7 +1041,7 @@ fn translation_fields(
     locale: crate::web::i18n::Locale,
     settings: &InstanceSettings,
     configured: bool,
-) -> Markup {
+) -> Html {
     html! {
         @if !configured {
             p.settings-field__hint {
@@ -1098,7 +1095,7 @@ fn translation_fields(
     }
 }
 
-fn rate_limit_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
+fn rate_limit_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Html {
     html! {
         label {
             span.admin-check {
@@ -1138,7 +1135,7 @@ fn rate_limit_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettin
     }
 }
 
-fn appearance_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Markup {
+fn appearance_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Html {
     html! {
         label {
             (locale.text("staff-custom-css"))
@@ -1153,7 +1150,7 @@ fn appearance_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettin
     }
 }
 
-fn email_fields(locale: crate::web::i18n::Locale, smtp_configured: bool, csrf: &str) -> Markup {
+fn email_fields(locale: crate::web::i18n::Locale, smtp_configured: bool, csrf: &str) -> Html {
     html! {
         @if smtp_configured {
             form.admin-form method="post" action="/web/admin/settings/test-email" {
@@ -1171,7 +1168,7 @@ fn email_fields(locale: crate::web::i18n::Locale, smtp_configured: bool, csrf: &
     }
 }
 
-fn maintenance_fields(locale: crate::web::i18n::Locale, csrf: &str) -> Markup {
+fn maintenance_fields(locale: crate::web::i18n::Locale, csrf: &str) -> Html {
     html! {
         form.admin-form method="post" action="/web/admin/settings/backfill-sizes" {
             input type="hidden" name="csrf" value=(csrf);
@@ -1188,7 +1185,7 @@ fn site_images_fields(
     domain: &str,
     uploads: &[SiteUpload],
     csrf: &str,
-) -> Markup {
+) -> Html {
     html! {
         div.admin-list {
             @for (var, label, hint) in UPLOAD_SLOTS {
@@ -1212,7 +1209,7 @@ fn override_toggle(
     config_default: bool,
     hint: &str,
     when: &str,
-) -> Markup {
+) -> Html {
     let default_word = locale.text(if config_default {
         "staff-enabled"
     } else {
@@ -1242,7 +1239,7 @@ fn disclosure_field(
     value: DomainBlocksDisclosure,
     hint: &str,
     when: &str,
-) -> Markup {
+) -> Html {
     html! {
         label data-show-when=[(!when.is_empty()).then_some(when)] {
             (label)
@@ -1260,7 +1257,7 @@ fn disclosure_field(
     }
 }
 
-fn limit_field(name: &str, label: &str, value: i32, hint: &str) -> Markup {
+fn limit_field(name: &str, label: &str, value: i32, hint: &str) -> Html {
     html! {
         label {
             (label)
@@ -1302,7 +1299,7 @@ fn upload_slot(
     hint: &str,
     upload: Option<&SiteUpload>,
     csrf: &str,
-) -> Markup {
+) -> Html {
     html! {
         article.admin-record {
             div.admin-record__head {
@@ -2379,7 +2376,7 @@ fn flash_banner(
     locale: crate::web::i18n::Locale,
     flash: Option<&str>,
     detail: Option<&str>,
-) -> Markup {
+) -> Html {
     let detail = detail.unwrap_or_default();
     match flash {
         Some("applied") => {

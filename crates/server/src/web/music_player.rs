@@ -12,7 +12,7 @@ use axum::{
     http::{HeaderMap, header},
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -31,13 +31,13 @@ pub struct Page {
     #[serde(default)]
     oldest: bool,
     #[serde(skip)]
-    podcast_preview: Option<Markup>,
+    podcast_preview: Option<Html>,
     #[serde(skip)]
     output: Option<crate::music_outputs::Output>,
     #[serde(skip)]
     device_choices: Vec<(String, String)>,
 }
-fn hidden(user: &WebUser, queue: &Queue, action: &str) -> Markup {
+fn hidden(user: &WebUser, queue: &Queue, action: &str) -> Html {
     html! {input type="hidden" name="csrf" value=(user.csrf);input type="hidden" name="device" value=(queue.device);input type="hidden" name="revision" value=(queue.revision);input type="hidden" name="action" value=(action);}
 }
 pub async fn index(
@@ -145,7 +145,7 @@ fn render(
     collection: Option<&crate::music_collections::Collection>,
     page: &Page,
     devices: &[music_queues::Device],
-) -> Markup {
+) -> Html {
     let selected = queue
         .current_entry_id
         .as_ref()
@@ -241,7 +241,7 @@ fn render(
     }}
 }
 
-fn queue_contents(user: &WebUser, queue: &Queue) -> Markup {
+fn queue_contents(user: &WebUser, queue: &Queue) -> Html {
     let l = user.locale;
     html! {
             details.music-player-queue id="music-player-queue" {summary{(l.text("music-player-queue"))}
@@ -273,7 +273,7 @@ fn queue_contents(user: &WebUser, queue: &Queue) -> Markup {
     }
 }
 
-fn device_picker(page: &Page, device: &str, l: super::i18n::Locale) -> Markup {
+fn device_picker(page: &Page, device: &str, l: super::i18n::Locale) -> Html {
     html! {form.settings-form method="get" action="/music/player" {
         label for="music-player-destination"{(l.text("music-player-destination"))}
         select id="music-player-destination" name="device"{@for (key,name) in &page.device_choices {option value=(key) selected[key==device]{(name)}}}
@@ -334,15 +334,15 @@ pub async fn command(
             .into_response(),
     )
 }
-pub fn link(user: &WebUser, kind: &str, id: i64) -> Markup {
+pub fn link(user: &WebUser, kind: &str, id: i64) -> Html {
     html! {(play_form(user,kind,id)) (queue_link(user,kind,id))}
 }
 
-pub(super) fn queue_link(user: &WebUser, kind: &str, id: i64) -> Markup {
+pub(super) fn queue_link(user: &WebUser, kind: &str, id: i64) -> Html {
     html! {(enqueue_form(user,kind,id))(advanced_queue_link(user,kind,id))}
 }
 
-pub(super) fn enqueue_form(user: &WebUser, kind: &str, id: i64) -> Markup {
+pub(super) fn enqueue_form(user: &WebUser, kind: &str, id: i64) -> Html {
     html! {form.music-enqueue data-error=(user.locale.text("music-play-action-error")) data-success=(user.locale.text("music-queue-added")) method="post" action="/web/music/enqueue" {
         input type="hidden" name="csrf" value=(user.csrf);
         input type="hidden" name=(format!("{kind}_id")) value=(id);
@@ -350,11 +350,11 @@ pub(super) fn enqueue_form(user: &WebUser, kind: &str, id: i64) -> Markup {
     }}
 }
 
-pub(super) fn advanced_queue_link(user: &WebUser, kind: &str, id: i64) -> Markup {
+pub(super) fn advanced_queue_link(user: &WebUser, kind: &str, id: i64) -> Html {
     html! {details {summary{(user.locale.text("music-player-queue-tools"))}p{a.music-player-open href=(format!("/music/player?{kind}_id={id}")) target="plamenu-music-player"{(user.locale.text("music-player-open"))}}}}
 }
 
-pub(super) fn playlist_entry_form(user: &WebUser, collection: i64, entry: &str) -> Markup {
+pub(super) fn playlist_entry_form(user: &WebUser, collection: i64, entry: &str) -> Html {
     html! {form.music-play-now data-error=(user.locale.text("music-play-action-error")) method="post" action="/web/music/play" {
         input type="hidden" name="csrf" value=(user.csrf);
         input type="hidden" name="collection_id" value=(collection);
@@ -364,11 +364,11 @@ pub(super) fn playlist_entry_form(user: &WebUser, collection: i64, entry: &str) 
 }
 
 /// Listening is an explicit mutation; viewing a song never replaces a queue.
-pub(super) fn play_form(user: &WebUser, kind: &str, id: i64) -> Markup {
+pub(super) fn play_form(user: &WebUser, kind: &str, id: i64) -> Html {
     source_play_form(user.locale, &user.csrf, kind, &id.to_string())
 }
 
-pub(super) fn source_play_form(l: super::i18n::Locale, csrf: &str, kind: &str, id: &str) -> Markup {
+pub(super) fn source_play_form(l: super::i18n::Locale, csrf: &str, kind: &str, id: &str) -> Html {
     html! {form.music-play-now data-error=(l.text("music-play-action-error")) method="post" action="/web/music/play" {
         input type="hidden" name="csrf" value=(csrf);
         input type="hidden" name=(format!("{kind}_id")) value=(id);
@@ -483,7 +483,7 @@ async fn play_selection(
     Ok(settings::redirect_to("/music/player?autoplay=true"))
 }
 
-pub(super) fn url_play_form(user: &WebUser, url: &str) -> Markup {
+pub(super) fn url_play_form(user: &WebUser, url: &str) -> Html {
     html! {form.music-play-now data-error=(user.locale.text("music-play-action-error")) method="post" action="/web/music/play"{
         input type="hidden" name="csrf" value=(user.csrf);input type="hidden" name="url" value=(url);
         button type="submit"{(user.locale.text("music-play-now"))}
@@ -592,7 +592,7 @@ async fn selection_sources(
         .collect())
 }
 
-pub(super) fn group_play_form(user: &WebUser, kind: &str, id: i64, after: Option<i64>) -> Markup {
+pub(super) fn group_play_form(user: &WebUser, kind: &str, id: i64, after: Option<i64>) -> Html {
     html! {form.music-play-now data-error=(user.locale.text("music-play-action-error")) method="post" action="/web/music/play"{
         input type="hidden" name="csrf" value=(user.csrf);input type="hidden" name=(format!("{kind}_id")) value=(id);
         @if let Some(after)=after{input type="hidden" name="after" value=(after);}

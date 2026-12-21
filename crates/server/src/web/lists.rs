@@ -15,7 +15,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use fluent_bundle::FluentArgs;
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::account;
 use plamenu_db::list::{self, AddMemberError, List};
 use serde::Deserialize;
@@ -131,7 +131,7 @@ async fn owned_list(state: &AppState, user: &WebUser, list_id: i64) -> Result<Li
 }
 
 /// The `replies_policy` `<select>`, defaulting to `current`.
-fn policy_select(current: &str, locale: Locale) -> Markup {
+fn policy_select(current: &str, locale: Locale) -> Html {
     html! {
         label.settings-field {
             span.settings-field__label { (locale.text("lists-policy-label")) }
@@ -146,7 +146,7 @@ fn policy_select(current: &str, locale: Locale) -> Markup {
 
 /// The lead-in nav for a single list's pages: its title and the tab selector
 /// switching between the timeline, members and settings.
-fn list_tabs(list: &List, current: &str, locale: Locale) -> Markup {
+fn list_tabs(list: &List, current: &str, locale: Locale) -> Html {
     let timeline = format!("/lists/{}", list.id);
     let members = format!("/lists/{}/members", list.id);
     let edit = format!("/lists/{}/edit", list.id);
@@ -242,7 +242,7 @@ pub async fn new_page(
     render_new_page(&user, &query, owned, None)
 }
 
-fn focused_error(message: Option<&str>) -> Markup {
+fn focused_error(message: Option<&str>) -> Html {
     html! {
         @if let Some(message) = message {
             p.settings__error id="form-error" role="alert" tabindex="-1" autofocus { (message) }
@@ -683,7 +683,7 @@ async fn member_error(
 }
 
 /// One member row: the account card plus a Remove button.
-fn member_row(list_id: i64, value: &serde_json::Value, csrf: &str, locale: Locale) -> Markup {
+fn member_row(list_id: i64, value: &serde_json::Value, csrf: &str, locale: Locale) -> Html {
     let account = view::Account(value);
     html! {
         li.relationships-list__item {

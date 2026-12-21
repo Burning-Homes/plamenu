@@ -11,7 +11,7 @@ use axum::extract::{Multipart, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use fluent_bundle::FluentArgs;
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::account::{self, Account};
 use plamenu_db::group::{self, Affiliation, Group, MembershipPolicy, PostingPolicy};
 use plamenu_db::{follow, report, status};
@@ -357,7 +357,7 @@ fn create_form(
     user: &WebUser,
     refusal: Option<Refusal>,
     submitted: Option<&[(String, String)]>,
-) -> Markup {
+) -> Html {
     let pairs = submitted.unwrap_or(&[]);
     let name_invalid = matches!(
         refusal,
@@ -427,7 +427,7 @@ fn create_form(
 /// forum-style Title and Link fields join the regular composer (media, content
 /// warning, poll, language, preview). Rendered only for members the posting
 /// policy allows.
-pub fn post_form(group_id: i64, locale: Locale) -> Markup {
+pub fn post_form(group_id: i64, locale: Locale) -> Html {
     html! {
         a.button.group-post-link href=(format!("/compose?group={group_id}")) {
             (view::icon("compose")) " " (locale.text("groups-new-post"))
@@ -436,7 +436,7 @@ pub fn post_form(group_id: i64, locale: Locale) -> Markup {
 }
 
 /// One group row: the account card linking to the group's page.
-fn group_row(value: &serde_json::Value) -> Markup {
+fn group_row(value: &serde_json::Value) -> Html {
     let account = view::Account(value);
     html! {
         li.relationships-list__item {
@@ -581,7 +581,7 @@ fn manage_tabs(
     approval: bool,
     reports_open: u64,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let base = format!("/groups/{}", group.id);
     // The open-count folds into the label through an explicit `[0]` variant,
     // like the relationships tabs' pending badges.
@@ -636,7 +636,7 @@ async fn manage_shell(
     rank: Affiliation,
     query: &ManageQuery,
     saved_id: &str,
-    body: Markup,
+    body: Html,
 ) -> Response {
     let locale = user.locale;
     let reports_open = report::count_unresolved_for_group(&state.pool, group_account.id)
@@ -1035,12 +1035,7 @@ pub async fn members_page(
 }
 
 /// One member row with a ban form.
-fn member_manage_row(
-    group_id: i64,
-    value: &serde_json::Value,
-    csrf: &str,
-    locale: Locale,
-) -> Markup {
+fn member_manage_row(group_id: i64, value: &serde_json::Value, csrf: &str, locale: Locale) -> Html {
     let account = view::Account(value);
     let account_id = value.get("id").and_then(|v| v.as_str()).unwrap_or_default();
     html! {
@@ -1056,12 +1051,7 @@ fn member_manage_row(
 }
 
 /// One banned-account row with an unban form.
-fn banned_manage_row(
-    group_id: i64,
-    value: &serde_json::Value,
-    csrf: &str,
-    locale: Locale,
-) -> Markup {
+fn banned_manage_row(group_id: i64, value: &serde_json::Value, csrf: &str, locale: Locale) -> Html {
     let account = view::Account(value);
     let account_id = value.get("id").and_then(|v| v.as_str()).unwrap_or_default();
     html! {
@@ -1182,7 +1172,7 @@ pub async fn requests_page(
 }
 
 /// One join-request row with approve and reject forms.
-fn request_row(group_id: i64, value: &serde_json::Value, csrf: &str, locale: Locale) -> Markup {
+fn request_row(group_id: i64, value: &serde_json::Value, csrf: &str, locale: Locale) -> Html {
     let account = view::Account(value);
     let account_id = value.get("id").and_then(|v| v.as_str()).unwrap_or_default();
     html! {
@@ -1350,7 +1340,7 @@ fn moderator_row(
     is_moderator: bool,
     csrf: &str,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let account = view::Account(value);
     let account_id = value.get("id").and_then(|v| v.as_str()).unwrap_or_default();
     html! {
@@ -1519,7 +1509,7 @@ pub async fn reports_page(
             Err(err) => return ApiError::from(err).into_response(),
         };
     let locale = user.locale;
-    let rows: Vec<Markup> = reports
+    let rows: Vec<Html> = reports
         .iter()
         .map(|report| {
             report_row(
@@ -1564,7 +1554,7 @@ fn report_row(
     csrf: &str,
     locale: Locale,
     domain: &str,
-) -> Markup {
+) -> Html {
     let post_count = report.status_ids.len();
     let mut count_args = FluentArgs::new();
     count_args.set("count", post_count);

@@ -11,9 +11,9 @@ use axum::{
     http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 use serde::Deserialize;
-fn response(title: &str, user: &WebUser, body: &Markup) -> Response {
+fn response(title: &str, user: &WebUser, body: &Html) -> Response {
     (
         [
             (header::CACHE_CONTROL, "private, no-store"),
@@ -24,8 +24,8 @@ fn response(title: &str, user: &WebUser, body: &Markup) -> Response {
     )
         .into_response()
 }
-fn description(raw: &str) -> Markup {
-    html! {div.status__content{(maud::PreEscaped(plamenu_ap::text::sanitize_remote_html(raw)))}}
+fn description(raw: &str) -> Html {
+    html! {div.status__content{(maud::Html::from_already_escaped(plamenu_ap::text::sanitize_remote_html(raw)))}}
 }
 pub async fn index(
     State(state): State<AppState>,

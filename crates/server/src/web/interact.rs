@@ -16,7 +16,7 @@
 use axum::extract::{Query, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use fluent_bundle::FluentArgs;
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_ap::acct::Acct;
 use plamenu_db::account;
 use serde::Deserialize;
@@ -85,9 +85,9 @@ async fn interact_page(
     handle: &str,
     errors: &[String],
     locale: Locale,
-) -> Markup {
+) -> Html {
     let bold_handle = |acct: &str| html! { strong { "@" (acct) } };
-    let (lead, back): (Markup, Option<&str>) = match subject {
+    let (lead, back): (Html, Option<&str>) = match subject {
         Subject::Account { acct, path } => (
             locale.markup("interact-lead-account", &[("handle", bold_handle(acct))]),
             Some(path),
@@ -272,7 +272,7 @@ pub(super) fn interact_href(uri: &str) -> String {
 
 /// The anonymous stand-in for the profile follow button: an accent-styled
 /// anchor into the interstitial.
-pub(super) fn follow_via_interact(uri: &str, locale: Locale) -> Markup {
+pub(super) fn follow_via_interact(uri: &str, locale: Locale) -> Html {
     html! {
         a.follow-remote href=(interact_href(uri)) { (locale.text("profile-follow")) }
     }

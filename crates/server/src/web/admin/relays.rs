@@ -6,7 +6,7 @@
 use axum::extract::{Form, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::relay::{self, Relay};
 use plamenu_db::role::permission;
 use serde::Deserialize;
@@ -81,7 +81,7 @@ fn relay_row(
     item: &Relay,
     activity: relay::RelayActivity,
     csrf: &str,
-) -> Markup {
+) -> Html {
     let state_label = match item.state.as_str() {
         "accepted" => &locale.text("staff-enabled"),
         "pending" => &locale.text("staff-waiting-for-approval"),
@@ -237,7 +237,7 @@ pub async fn delete(
 }
 
 /// Relay-specific flash codes, falling through to the shared banner.
-fn flash_banner(locale: crate::web::i18n::Locale, flash: Option<&str>) -> Markup {
+fn flash_banner(locale: crate::web::i18n::Locale, flash: Option<&str>) -> Html {
     match flash {
         Some("duplicate") => html! {
             p.admin-flash.is-error role="alert" { (locale.text("staff-that-relay-is-already-configured")) }

@@ -108,9 +108,9 @@ async fn old_status(pool: &PgPool, account_id: i64, visibility: &str, age_secs: 
     )
     .await
     .unwrap();
-    let now_ms =
-        i64::try_from(time::OffsetDateTime::now_utc().unix_timestamp_nanos() / 1_000_000).unwrap();
-    let old_id = id::id_at(now_ms - age_secs * 1_000) | (created.id & 0xFFFF);
+    // A fresh clock reading can collapse IDs issued in adjacent milliseconds
+    // with the same sequence number. Shift the original timestamp instead.
+    let old_id = created.id - id::id_at(age_secs * 1_000);
     sqlx::query("UPDATE statuses SET id = $1 WHERE id = $2")
         .bind(old_id)
         .bind(created.id)

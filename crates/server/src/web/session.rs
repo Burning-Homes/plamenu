@@ -12,7 +12,7 @@ use axum::extract::{Form, FromRequestParts, Query, State};
 use axum::http::request::Parts;
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{AppendHeaders, IntoResponse, Redirect, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::oauth::{self, App, NewApp};
 use plamenu_db::two_factor;
 use plamenu_db::user;
@@ -765,7 +765,7 @@ async fn chooser_page(
     mascot: Option<&str>,
     signup_open: bool,
     request_locale: Locale,
-) -> Markup {
+) -> Html {
     let locale = session.map_or(request_locale, |user| user.locale);
     let csrf = roster_csrf(headers);
     let content = html! {
@@ -869,7 +869,7 @@ async fn login_page(
     identifier: &str,
     signup_open: bool,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let content = html! {
         section.auth-card {
             @if let Some(src) = mascot {
@@ -924,7 +924,7 @@ async fn login_page(
 
 /// Browser-only presentation of a genuine admission refusal. The outer
 /// middleware retains status, rate-limit headers, and the ordinary HTML CSP.
-pub(crate) fn login_rate_limit_page(locale: Locale) -> Markup {
+pub(crate) fn login_rate_limit_page(locale: Locale) -> Html {
     let title = locale.text("auth-rate-limit-title");
     let content = html! {
         section.auth-card {
@@ -955,7 +955,7 @@ pub(crate) async fn challenge_page(
     error: Option<&str>,
     show_webauthn: bool,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let content = html! {
         section.auth-card {
             h1 { (locale.text("auth-two-factor")) }
@@ -992,7 +992,7 @@ pub(crate) async fn challenge_page(
 
 /// The credential form used when an OAuth request has no reusable account, or
 /// when the user deliberately chooses to sign in as another account.
-fn oauth_credentials(hidden: &[(&str, &str)], locale: Locale) -> Markup {
+fn oauth_credentials(hidden: &[(&str, &str)], locale: Locale) -> Html {
     html! {
         form.auth-form method="post" action="/oauth/authorize" {
             @for (name, value) in hidden {
@@ -1012,7 +1012,7 @@ fn oauth_credentials(hidden: &[(&str, &str)], locale: Locale) -> Markup {
     }
 }
 
-fn oauth_add_account(hidden: &[(&str, &str)], locale: Locale) -> Markup {
+fn oauth_add_account(hidden: &[(&str, &str)], locale: Locale) -> Html {
     html! {
         details.auth-add-account {
             summary { (locale.text("auth-another-account")) }
@@ -1021,7 +1021,7 @@ fn oauth_add_account(hidden: &[(&str, &str)], locale: Locale) -> Markup {
     }
 }
 
-fn oauth_current_account(entry: &ChooserAccount, locale: Locale) -> Markup {
+fn oauth_current_account(entry: &ChooserAccount, locale: Locale) -> Html {
     let account = super::view::Account(&entry.value);
     html! {
         div.account-card.account-card--current {
@@ -1036,7 +1036,7 @@ fn oauth_current_account(entry: &ChooserAccount, locale: Locale) -> Markup {
     }
 }
 
-fn oauth_consent_actions(user: &WebUser, hidden: &[(&str, &str)], locale: Locale) -> Markup {
+fn oauth_consent_actions(user: &WebUser, hidden: &[(&str, &str)], locale: Locale) -> Html {
     html! {
         div.consent-actions {
             form method="post" action="/oauth/authorize" {
@@ -1068,7 +1068,7 @@ fn oauth_switch_accounts(
     accounts: &[ChooserAccount],
     hidden: &[(&str, &str)],
     switch_csrf: Option<&str>,
-) -> Markup {
+) -> Html {
     html! {
         ul.account-chooser {
             @for entry in accounts.iter().filter(|entry| !entry.is_current) {
@@ -1115,7 +1115,7 @@ pub(crate) async fn consent_page(
     scopes: &str,
     hidden: &[(&str, &str)],
     request_locale: Locale,
-) -> Markup {
+) -> Html {
     let locale = session.map_or(request_locale, |user| user.locale);
     let accounts = chooser_accounts(state, headers, session).await;
     let switch_csrf = roster_csrf(headers);
@@ -1178,7 +1178,7 @@ pub(crate) fn oauth_challenge_page(
     error: Option<&str>,
     show_webauthn: bool,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let content = html! {
         section.auth-card {
             h1 { (locale.text("auth-two-factor")) }
@@ -1219,7 +1219,7 @@ pub(crate) fn oauth_challenge_page(
 
 /// The out-of-band success page: shown when a client registered the `oob`
 /// redirect URI, so the code must be displayed for the user to copy by hand.
-pub(crate) fn oob_code_page(code: &str, locale: Locale) -> Markup {
+pub(crate) fn oob_code_page(code: &str, locale: Locale) -> Html {
     let content = html! {
         section.auth-card {
             h1 { (locale.text("consent-oob-title")) }
@@ -1232,7 +1232,7 @@ pub(crate) fn oob_code_page(code: &str, locale: Locale) -> Markup {
 
 /// The terminal page for denying an out-of-band authorization request. Normal
 /// clients receive the standard OAuth error on their registered callback.
-pub(crate) fn oauth_denied_page(locale: Locale) -> Markup {
+pub(crate) fn oauth_denied_page(locale: Locale) -> Html {
     let content = html! {
         section.auth-card {
             h1 { (locale.text("consent-denied-title")) }

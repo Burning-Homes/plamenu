@@ -8,7 +8,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Response};
 use fluent_bundle::FluentArgs;
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::invite::{self, Invite, NewInvite};
 use serde::Deserialize;
 
@@ -121,7 +121,7 @@ fn invite_row(
     invite: &Invite,
     clock: &ViewerClock,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let link = format!("https://{}/invite/{}", state.config.domain, invite.code);
     let usable = invite.valid_for_use();
     html! {

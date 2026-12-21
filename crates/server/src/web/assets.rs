@@ -11,7 +11,7 @@ use std::sync::LazyLock;
 use axum::extract::Path;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 
 const APP_CSS: &str = concat!(
     include_str!("assets/palette.css"),
@@ -372,7 +372,7 @@ pub async fn instance_thumbnail() -> impl IntoResponse {
 pub async fn offline(
     session: super::session::MaybeWebUser,
     requested: super::i18n::Locale,
-) -> Markup {
+) -> Html {
     let locale = session.0.as_ref().map_or(requested, |user| user.locale);
     super::layout::focused_shell_localized(
         &locale.text("ui-assets-you-re-offline"),

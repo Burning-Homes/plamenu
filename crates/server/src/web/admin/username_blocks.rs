@@ -6,7 +6,7 @@
 use axum::extract::{Form, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::role::permission;
 use plamenu_db::username_block::{self, UsernameBlock};
 use serde::Deserialize;
@@ -69,7 +69,7 @@ pub async fn index(
 
 /// The comparison dropdown + approval checkbox, shared by the create form
 /// (`None`) and each row's edit form.
-fn block_options(locale: crate::web::i18n::Locale, block: Option<&UsernameBlock>) -> Markup {
+fn block_options(locale: crate::web::i18n::Locale, block: Option<&UsernameBlock>) -> Html {
     let exact = block.is_none_or(|b| b.exact);
     let allow = block.is_some_and(|b| b.allow_with_approval);
     html! {
@@ -87,7 +87,7 @@ fn block_options(locale: crate::web::i18n::Locale, block: Option<&UsernameBlock>
     }
 }
 
-fn block_row(locale: crate::web::i18n::Locale, block: &UsernameBlock, csrf: &str) -> Markup {
+fn block_row(locale: crate::web::i18n::Locale, block: &UsernameBlock, csrf: &str) -> Html {
     html! {
         article.admin-record {
             form.admin-form method="post" action=(format!("/web/admin/username-blocks/{}/update", block.id)) {

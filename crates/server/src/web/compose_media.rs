@@ -9,7 +9,7 @@ use axum::{
     http::{HeaderMap, header},
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::{id, media};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -164,14 +164,14 @@ pub async fn results(
     State(state): State<AppState>,
     user: WebUser,
     Query(filters): Query<Filters>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     Ok(cards(
         &search(&state, user.current.account.id, &filters).await?,
         user.locale,
     ))
 }
 
-fn cards(items: &[Value], locale: Locale) -> Markup {
+fn cards(items: &[Value], locale: Locale) -> Html {
     html! {
         @for item in items.iter().take(usize::from(PAGE)) {
             @let key=item["key"].as_str().unwrap_or_default();
@@ -205,7 +205,7 @@ fn cards(items: &[Value], locale: Locale) -> Markup {
     }
 }
 
-pub(super) fn picker(items: &[Value], filters: &Filters, open: bool, locale: Locale) -> Markup {
+pub(super) fn picker(items: &[Value], filters: &Filters, open: bool, locale: Locale) -> Html {
     html! {
         details.compose__existing data-upload-library data-offset=(filters.offset) open[open] {
             summary {(locale.text("compose-use-existing"))}

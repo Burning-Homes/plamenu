@@ -5,7 +5,7 @@
 
 use axum::extract::{Path, State};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::login_activity::LoginActivity;
 use plamenu_db::oauth::{self, ActiveSession, AuthorizedApp};
 
@@ -24,7 +24,7 @@ const HISTORY_LIMIT: i64 = 20;
 
 /// The three account-access sections appended to the security page body. Fetched
 /// in one place so the page handler stays a straight render.
-pub(super) async fn account_access(state: &AppState, user: &WebUser) -> Result<Markup, ApiError> {
+pub(super) async fn account_access(state: &AppState, user: &WebUser) -> Result<Html, ApiError> {
     let web_app = ensure_web_app(state).await?;
     let user_id = user.current.user.id;
     let sessions = oauth::list_active_sessions(&state.pool, user_id, web_app.id).await?;
@@ -46,7 +46,7 @@ fn sessions_section(
     sessions: &[ActiveSession],
     clock: &ViewerClock,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let current = user.current.token_id;
     html! {
         section.settings-form__group {
@@ -95,7 +95,7 @@ fn sessions_section(
 
 /// The "Last activity" cell: the newest recorded use, or the sign-in time when
 /// the session hasn't been used past the touch throttle yet.
-fn activity_cell(session: &ActiveSession, clock: &ViewerClock, _locale: Locale) -> Markup {
+fn activity_cell(session: &ActiveSession, clock: &ViewerClock, _locale: Locale) -> Html {
     let when = session.last_used_at.unwrap_or(session.created_at);
     html! { (clock.element(when)) }
 }
@@ -105,7 +105,7 @@ fn apps_section(
     apps: &[AuthorizedApp],
     clock: &ViewerClock,
     locale: Locale,
-) -> Markup {
+) -> Html {
     html! {
         section.settings-form__group {
             h3 { (locale.text("security-apps-title")) }
@@ -163,7 +163,7 @@ fn apps_section(
     }
 }
 
-pub(super) fn scopes_badges(scopes: &str) -> Markup {
+pub(super) fn scopes_badges(scopes: &str) -> Html {
     html! {
         @for scope in scopes.split_whitespace() {
             span.admin-badge { (scope) }
@@ -172,7 +172,7 @@ pub(super) fn scopes_badges(scopes: &str) -> Markup {
     }
 }
 
-fn history_section(history: &[LoginActivity], clock: &ViewerClock, locale: Locale) -> Markup {
+fn history_section(history: &[LoginActivity], clock: &ViewerClock, locale: Locale) -> Html {
     html! {
         section.settings-form__group {
             h3 { (locale.text("security-history-title")) }

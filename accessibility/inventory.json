@@ -13,11 +13,12 @@
     "accessibility/fixtures/video-catalogue.sql": "e11bd0d71820da677cf8bfac49420708d61c3a51ca49e8f8386876b109707b4a",
     "accessibility/fixtures.mjs": "1e182ba0fdf9afdd9ff99c6583e60fd169b7f2975fb836a8c639f36e1433e4e6",
     "accessibility/gate-evidence.mjs": "5cb1f3601f26437e7b1929532bc31ae8e417b1dcee9a4c32afa1d938adf46ab0",
+    "accessibility/inventory-reporter.mjs": "ffee025ffd91e1f413271409603d0fe3ab7cca187ed6df8f0f08ac2e68bc3016",
     "accessibility/live-segment-observer.mjs": "141635c83e603ad01546185969cf7e9fc7ec47d345040299be9a1cb9e9044ae9",
     "accessibility/origin-file-observer.mjs": "d1abe97ac260c82c81a74e5fc192b5d76153916468359be596cb7ef39226e3e7",
     "accessibility/p2p-wire-fault.mjs": "81bbb48f1f78b16419de95573ef09304a7b6e8c4026e3ab0532844abb160a44f",
-    "accessibility/package-lock.json": "e986aa276686a9b55e66acddfa80e6fb8b473b65c84578475d44c2e443b2fdf1",
-    "accessibility/package.json": "155c38374b42a185562b3df481d6f7c87baaf2ca269953c2bdacd9a2cb5416a2",
+    "accessibility/package-lock.json": "1f5b20cec751cd15d682c396d7884230bf33725fbfeb0b0ed6eb399dde4ff082",
+    "accessibility/package.json": "f8f09c1120a5e47796f29dc9c2c9a274df2fe7e17cae9f5e9267752aeeb35634",
     "accessibility/peertube-session.mjs": "95e16aab2cd561c34dcc96ecd8a08ed6c165ca6a457f31c43173a91ec435970d",
     "accessibility/peertube-watch.mjs": "a63c7a4bd31ffba7867d85e0a70341de8b400b4bd171e0fd3d7bcea55312e5cc",
     "accessibility/playwright.config.mjs": "aea10cf7b90df90e548f46d5a87806b8fea24e9df3badedf5f441c50c3730cc8",
@@ -147,7 +148,7 @@
     "scripts/accessibility-container.sh": "8fe1d5bfacf4df7145c65353d12bfbc53590284c7d011e8bc38d2dd3d6f49782",
     "scripts/browser_fixture.py": "fe41fe5ef3feca9d9968091717ca716e505d56cad9553826a05a67a4ff16c590",
     "scripts/cold_rendition_fixture.py": "39417de0204b0ff80cf4eeff84ffe5ce630ce62711c707acfcbe50d2f15315f1",
-    "scripts/run-accessibility-tests.py": "79578a426fe4a21321dec9df796ac717f391c53a5953360b323f75237ddff4d5"
+    "scripts/run-accessibility-tests.py": "307eedc75cbda7a7bd92e582470135adace800691c7c6465b5699388d18fa8a7"
   },
   "tests": [
     {"id": "01f1ae893533a2b6b83e-1cdd16fe85f517579723", "file": "migration-recovery-journey.spec.mjs", "title": "Alias and migration refusals retain the handle and focus the explanation", "project": "chromium-desktop"},

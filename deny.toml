@@ -6,10 +6,6 @@ yanked = "deny"
 unmaintained = "all"
 unsound = "all"
 unused-ignored-advisory = "warn"
-ignore = [
-  # rsa: timing side-channel risk in RSA private-key operations, including federation signing.
-  "RUSTSEC-2023-0071",
-]
 
 [licenses]
 confidence-threshold = 0.93
@@ -39,29 +35,17 @@ highlight = "all"
 
 # Exact versions keep new duplicates visible to the check.
 skip = [
-  # Older RustCrypto APIs used by WebAuthn, RSA, and X.509 dependencies.
-  "argon2@0.5.3",
-  "blake2@0.10.6",
+  # Older RustCrypto APIs required by ALTCHA, Axum and Tungstenite.
   "block-buffer@0.10.4",
-  "const-oid@0.9.6",
   "cpufeatures@0.2.17",
   "crypto-common@0.1.7",
-  "der@0.7.10",
   "digest@0.10.7",
   "hmac@0.12.1",
-  "password-hash@0.5.0",
-  "pem-rfc7468@0.7.0",
-  "pkcs8@0.10.2",
-  "sha1@0.10.6",
+  "sha1@0.10.7",
   "sha2@0.10.9",
-  "signature@2.2.0",
-  "spki@0.7.3",
 
   # ALTCHA still uses PBKDF2 0.12. WebAuthn's crypto-glue uses 0.13.
   "pbkdf2@0.12.2",
-  # Federation uses stable RSA 0.9 and PKCS#1 0.7. WebAuthn uses RSA 0.10-rc.
-  "rsa@0.9.10",
-  "pkcs1@0.7.5",
   # Tungstenite uses rand 0.9, alongside consumers of the newer RNG API.
   "rand_chacha@0.9.0",
 
@@ -70,9 +54,7 @@ skip = [
   "base64@0.22.1",
   "cssparser@0.36.0",
   "html5ever@0.36.1",
-  "html5ever@0.39.0",
   "markup5ever@0.36.1",
-  "markup5ever@0.39.0",
   "nom@7.1.3",
   "phf@0.13.1",
   "phf_codegen@0.13.1",
@@ -84,19 +66,20 @@ skip = [
   "thiserror@1.0.69",
   "thiserror-impl@1.0.69",
   "tower-http@0.6.11",
-  "web_atoms@0.2.5",
+  "web_atoms@0.2.6",
 
-  # RNG, collection, and WASI dependencies using different API generations.
-  "getrandom@0.2.17",
+  # png uses miniz_oxide 0.8 directly and flate2 uses 0.9.
+  "miniz_oxide@0.8.9",
+  # asn1-rs-derive still needs syn 2 and synstructure 0.13.
+  "syn@2.0.119",
+  "synstructure@0.13.2",
+
+  # RNG, collection, and platform dependencies using different API generations.
   "getrandom@0.3.4",
   "hashbrown@0.16.1",
   "r-efi@5.3.0",
-  "rand@0.8.6",
-  "rand@0.9.4",
-  "rand_chacha@0.3.1",
-  "rand_core@0.6.4",
+  "rand@0.9.5",
   "rand_core@0.9.5",
-  "wit-bindgen@0.51.0",
 ]
 
 # Windows bindings span multiple API generations.

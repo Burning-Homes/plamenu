@@ -27,7 +27,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, Uri};
 use axum::response::{IntoResponse, Response};
 use fluent_bundle::FluentArgs;
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::account::{self, Account};
 use plamenu_db::collection::{self, Collection};
 use serde::Deserialize;
@@ -253,7 +253,7 @@ async fn collections_featuring(
 
 /// One "featuring you" row: a link to the collection's public page, the owner's
 /// handle, and a "Remove me" button that revokes the membership.
-fn featuring_row(entry: &Featuring, csrf: &str, locale: Locale) -> Markup {
+fn featuring_row(entry: &Featuring, csrf: &str, locale: Locale) -> Html {
     let public = format!("{}/collections/{}", entry.owner_path, entry.collection.id);
     let leave_action = format!("/web/collections/{}/leave", entry.collection.id);
     let leave_message = locale.text("collections-leave-confirm");
@@ -315,7 +315,7 @@ pub async fn leave_action(
 /// The create/edit attribute fields — name, description, optional hashtag, and
 /// the sensitive/discoverable flags — shared by the create form and the manage
 /// page. `existing` pre-fills for an edit.
-fn collection_fieldset(legend: &str, existing: Option<&Collection>, locale: Locale) -> Markup {
+fn collection_fieldset(legend: &str, existing: Option<&Collection>, locale: Locale) -> Html {
     let name = existing.map_or_default(|c| c.name.as_str());
     let description = existing.map_or_default(|c| c.description.as_str());
     let sensitive = existing.is_some_and(|c| c.sensitive);
@@ -573,7 +573,7 @@ async fn render_items(
 }
 
 /// One member row in the owner's management list.
-fn member_row(collection_id: i64, member: &Member, csrf: &str, locale: Locale) -> Markup {
+fn member_row(collection_id: i64, member: &Member, csrf: &str, locale: Locale) -> Html {
     let unresolved = locale.text("collections-unresolved");
     html! {
         li.relationships-list__item {
@@ -1026,7 +1026,7 @@ pub async fn profile_section(
     account: &Account,
     viewer_id: Option<i64>,
     locale: Locale,
-) -> Result<Markup, ApiError> {
+) -> Result<Option<Html>, ApiError> {
     let only_discoverable = viewer_id != Some(account.id);
     let collections = collection::owned_by(
         &state.pool,
@@ -1037,10 +1037,10 @@ pub async fn profile_section(
     )
     .await?;
     if collections.is_empty() {
-        return Ok(html! {});
+        return Ok(None);
     }
     let base = account_profile_path(&state.config.domain, account);
-    Ok(html! {
+    Ok(Some(html! {
         section.profile-featured {
             h2.profile-featured__title { (locale.text("profile-collections")) }
             ul.list-index {
@@ -1054,7 +1054,7 @@ pub async fn profile_section(
                 }
             }
         }
-    })
+    }))
 }
 
 // ---- Shared helpers ----------------------------------------------------

@@ -8,8 +8,7 @@ import unittest
 from pathlib import Path
 
 from websockets.exceptions import ConnectionClosed, WebSocketException
-from websockets.server import ServerProtocol
-from websockets.sync.server import ServerConnection
+from websockets.sync.server import serve
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "e2e"))
@@ -42,37 +41,29 @@ class OpeningSocket:
 
 class TrackerOpeningTests(unittest.TestCase):
     def fixture(self, *, fail_write=False):
-        listener = socket.socket()
-        listener.bind(("127.0.0.1", 0))
-        listener.listen(1)
-        self.addCleanup(listener.close)
         errors = []
 
-        def serve():
-            raw, _ = listener.accept()
-            connection = ServerConnection(raw, ServerProtocol(), close_timeout=0.5)
+        def echo(connection):
             try:
-                connection.handshake(timeout=1)
                 connection.send(connection.recv(timeout=1))
             except (ConnectionClosed, EOFError):
                 pass
             except (OSError, WebSocketException) as error:
                 errors.append(error)
-            finally:
-                connection.close_socket()
-                connection.recv_events_thread.join(timeout=1)
 
-        worker = threading.Thread(target=serve, daemon=True)
+        server = serve(echo, "127.0.0.1", 0, open_timeout=1, close_timeout=0.5)
+        worker = threading.Thread(target=server.serve_forever, daemon=True)
         worker.start()
-        raw = socket.create_connection(listener.getsockname(), timeout=1)
+        self.addCleanup(worker.join, 2)
+        self.addCleanup(server.shutdown)
+        raw = socket.create_connection(server.socket.getsockname(), timeout=1)
         raw.settimeout(None)
         wrapped = OpeningSocket(raw, fail_write=fail_write)
         self.addCleanup(wrapped.close)
-        self.addCleanup(worker.join, 2)
-        return wrapped, worker, errors
+        return wrapped, server, worker, errors
 
     def test_real_opening_echo_and_receiver_follow_completed_first_write(self):
-        wrapped, worker, errors = self.fixture()
+        wrapped, server, worker, errors = self.fixture()
         with tracker.connect(
             "ws://owned.local/tracker/socket",
             sock=wrapped,
@@ -82,6 +73,7 @@ class TrackerOpeningTests(unittest.TestCase):
             self.assertEqual(connection.response.status_code, 101)
             connection.send("actual text frame")
             self.assertEqual(connection.recv(timeout=1), "actual text frame")
+        server.shutdown()
         worker.join(timeout=2)
         self.assertFalse(worker.is_alive())
         self.assertFalse(errors)
@@ -89,7 +81,7 @@ class TrackerOpeningTests(unittest.TestCase):
         self.assertFalse(connection.recv_events_thread.is_alive())
 
     def test_failed_opening_write_releases_receiver_without_retry(self):
-        wrapped, worker, _ = self.fixture(fail_write=True)
+        wrapped, server, worker, _ = self.fixture(fail_write=True)
         began = time.monotonic()
         with self.assertRaises(ConnectionClosed):
             tracker.connect(
@@ -100,16 +92,14 @@ class TrackerOpeningTests(unittest.TestCase):
             )
         self.assertLess(time.monotonic() - began, 1)
         self.assertEqual(wrapped.send_calls, 1)
+        server.shutdown()
         worker.join(timeout=2)
         self.assertFalse(worker.is_alive())
 
     def test_invalid_opening_headers_release_receiver_before_any_write(self):
-        wrapped, worker, _ = self.fixture()
+        wrapped, server, worker, _ = self.fixture()
         began = time.monotonic()
-        with (
-            self.assertLogs("websockets.client", level="ERROR"),
-            self.assertRaises(ConnectionClosed) as raised,
-        ):
+        with self.assertRaises(TypeError):
             tracker.connect(
                 "ws://owned.local/tracker/socket",
                 sock=wrapped,
@@ -118,8 +108,8 @@ class TrackerOpeningTests(unittest.TestCase):
                 close_timeout=0.5,
             )
         self.assertLess(time.monotonic() - began, 1)
-        self.assertIsInstance(raised.exception.__cause__, TypeError)
         self.assertFalse(wrapped.write_finished.is_set())
+        server.shutdown()
         worker.join(timeout=2)
         self.assertFalse(worker.is_alive())
 

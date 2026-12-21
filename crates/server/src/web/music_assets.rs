@@ -15,7 +15,7 @@ use axum::{
     http::{HeaderMap, header},
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::{account, music::Metadata};
 use serde::Deserialize;
 #[derive(Default, Deserialize)]
@@ -26,7 +26,7 @@ pub struct QueryParams {
     pub upload: Option<bool>,
     pub reused: Option<bool>,
 }
-fn response(title: &str, user: Option<&WebUser>, body: &Markup) -> Response {
+fn response(title: &str, user: Option<&WebUser>, body: &Html) -> Response {
     (
         [
             (header::CACHE_CONTROL, "private, no-store"),
@@ -36,7 +36,7 @@ fn response(title: &str, user: Option<&WebUser>, body: &Markup) -> Response {
     )
         .into_response()
 }
-fn upload_form(user: &WebUser, fields: &[(String, String)]) -> Markup {
+fn upload_form(user: &WebUser, fields: &[(String, String)]) -> Html {
     let l = user.locale;
     let title = settings::field(fields, "title").unwrap_or_default();
     let artist = settings::field(fields, "artist").unwrap_or_default();
@@ -67,7 +67,7 @@ fn upload_form(user: &WebUser, fields: &[(String, String)]) -> Markup {
     }
 }
 
-fn upload_page(user: &WebUser, fields: &[(String, String)], rejected: bool) -> Markup {
+fn upload_page(user: &WebUser, fields: &[(String, String)], rejected: bool) -> Html {
     let l = user.locale;
     html! {section.column.music-library {
         h1 {(l.text("music-upload-audio"))}
@@ -133,7 +133,7 @@ pub async fn index(
         &body,
     ))
 }
-fn editor(asset: &Asset, user: &WebUser) -> Markup {
+fn editor(asset: &Asset, user: &WebUser) -> Html {
     let l = user.locale;
     html! {details{summary{(l.text("music-assets-edit"))}
         form.settings-form method="post" action=(format!("/web/music/assets/{}/edit",asset.id)){
@@ -180,7 +180,7 @@ async fn credits(
     state: &AppState,
     asset: &music_assets::Asset,
     viewer: Option<i64>,
-) -> Result<maud::Markup, ApiError> {
+) -> Result<maud::Html, ApiError> {
     let readable_album = if let Some(id) = asset.album_id {
         match crate::music_entities::get(state, crate::music_entities::Kind::Album, id, viewer)
             .await

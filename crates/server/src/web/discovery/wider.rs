@@ -1,5 +1,5 @@
 use super::{
-    ApiError, AppState, Form, IntoResponse, Markup, PageQuery, Redirect, Response, State, WebUser,
+    ApiError, AppState, Form, Html, IntoResponse, PageQuery, Redirect, Response, State, WebUser,
     browse, csrf_rejection, db, html, server_name,
 };
 use crate::discovery::wider as service;
@@ -30,7 +30,7 @@ pub(super) async fn controls(
     user: &WebUser,
     q: &PageQuery,
     community: bool,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let l = user.locale;
     let term = service::term(q.q.as_deref().unwrap_or_default())?;
     let candidates = if term.is_empty() {
@@ -78,7 +78,7 @@ pub(super) async fn controls(
 
 pub(super) struct Report {
     pub entries: Vec<db::Entry>,
-    pub markup: Markup,
+    pub markup: Html,
 }
 
 pub(super) async fn report(

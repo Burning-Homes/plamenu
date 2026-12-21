@@ -12,9 +12,9 @@ use axum::{
     http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 
-pub(super) fn fields(category: &str, licence: &str, locale: Locale) -> Markup {
+pub(super) fn fields(category: &str, licence: &str, locale: Locale) -> Html {
     let selected = licence
         .parse::<i32>()
         .ok()

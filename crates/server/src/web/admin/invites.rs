@@ -6,7 +6,7 @@
 use axum::extract::{Form, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::invite::{self, AdminInvite};
 use plamenu_db::role::permission;
 use serde::Deserialize;
@@ -76,7 +76,7 @@ pub async fn index(
     .into_response())
 }
 
-fn invite_row(locale: crate::web::i18n::Locale, row: &AdminInvite, csrf: &str) -> Markup {
+fn invite_row(locale: crate::web::i18n::Locale, row: &AdminInvite, csrf: &str) -> Html {
     let invite = &row.invite;
     let uses = match invite.max_uses {
         Some(max) => format!("{} / {max}", invite.uses),

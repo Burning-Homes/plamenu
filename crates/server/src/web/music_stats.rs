@@ -10,8 +10,8 @@ use axum::{
     http::header,
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
-fn ranked(l: super::i18n::Locale, key: &str, rows: &[TopEntry]) -> Markup {
+use maud::{Html, html};
+fn ranked(l: super::i18n::Locale, key: &str, rows: &[TopEntry]) -> Html {
     let max = rows.iter().map(|e| e.play_count).max().unwrap_or(1);
     html! {section.music-stats-card{h2{(l.text(key))}
         @if rows.is_empty(){p{(l.text("music-stats-empty"))}}
@@ -48,7 +48,7 @@ fn histogram(
     clock: &super::clock::ViewerClock,
     key: &str,
     rows: &[Bucket],
-) -> Markup {
+) -> Html {
     let max = rows.iter().map(|e| e.count).max().unwrap_or(1).max(1);
     html! {section.music-stats-card{h2{(l.text(key))}
         table{caption.visually-hidden{(l.text(key))}thead{tr{th scope="col"{(l.text("music-stats-period"))}th scope="col"{(l.text("music-stats-count"))}}}
@@ -60,7 +60,7 @@ fn genre_timeline(
     l: super::i18n::Locale,
     clock: &super::clock::ViewerClock,
     report: &music_stats::Report,
-) -> Markup {
+) -> Html {
     html! {section.music-stats-card{h2{(l.text("music-stats-genres-timeline"))}
         table{caption.visually-hidden{(l.text("music-stats-genres-timeline"))}
             thead{tr{th scope="col"{(l.text("music-stats-period"))}th scope="col"{(l.text("music-genre"))}th scope="col"{(l.text("music-stats-count"))}}}

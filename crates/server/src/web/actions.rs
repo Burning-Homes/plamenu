@@ -11,7 +11,7 @@ use axum::extract::{Form, FromRequest, Multipart, Path, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use fluent_bundle::FluentArgs;
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::account::{self, Account};
 use plamenu_db::{conversation, media, poll, status, user};
 use serde::Deserialize;
@@ -1081,7 +1081,7 @@ async fn build_compose_preview_card(
     fields: &ComposeFields,
     media_ids: &[i64],
     has_local_media: bool,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let limits = state.settings_cache.get(&state.pool).await?;
     let (text, spoiler_text, sensitive) = actions::apply_spoiler_rules(
         fields.status.trim(),
@@ -1189,7 +1189,7 @@ async fn render_composer_response(
     user: &WebUser,
     fields: &ComposeFields,
     media_ids: &[i64],
-    preview: Option<Markup>,
+    preview: Option<Html>,
     error: Option<&str>,
 ) -> Response {
     let media = match crate::entities::preview_media_json(
@@ -1914,7 +1914,7 @@ async fn build_edit_preview_card(
     state: &AppState,
     user: &WebUser,
     mut prepared: actions::PreparedStatusEdit,
-) -> Result<(Markup, Vec<Value>), ApiError> {
+) -> Result<(Html, Vec<Value>), ApiError> {
     let current = crate::entities::render_status(
         &state.pool,
         &state.config.domain,
@@ -2074,7 +2074,7 @@ struct EditPreviewPage<'a> {
     pairs: &'a [(String, String)],
     sensitive: bool,
     media: Option<&'a [Value]>,
-    preview: Option<Markup>,
+    preview: Option<Html>,
     error: Option<&'a str>,
 }
 

@@ -7,7 +7,7 @@
 use axum::extract::{Form, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::role::permission;
 use plamenu_db::terms_of_service::{self, TermsOfService};
 use serde::Deserialize;
@@ -116,7 +116,7 @@ fn version_row(
     locale: crate::web::i18n::Locale,
     version: &TermsOfService,
     current: Option<&TermsOfService>,
-) -> Markup {
+) -> Html {
     html! {
         article.admin-record {
             div.admin-record__head {

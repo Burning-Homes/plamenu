@@ -15,7 +15,7 @@ use axum::{
     http::{HeaderMap, header},
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 use serde::Deserialize;
 #[derive(Default, Deserialize)]
 pub struct Page {
@@ -25,7 +25,7 @@ pub struct Page {
     pub max_id: Option<i64>,
     pub after: Option<i64>,
 }
-fn response(title: &str, user: Option<&WebUser>, body: &Markup) -> Response {
+fn response(title: &str, user: Option<&WebUser>, body: &Html) -> Response {
     (
         [
             (header::CACHE_CONTROL, "private, no-store"),
@@ -35,7 +35,7 @@ fn response(title: &str, user: Option<&WebUser>, body: &Markup) -> Response {
     )
         .into_response()
 }
-fn fields(l: super::i18n::Locale, item: Option<&Collection>, playlist_only: bool) -> Markup {
+fn fields(l: super::i18n::Locale, item: Option<&Collection>, playlist_only: bool) -> Html {
     html! {
         label for="music-collection-name"{(l.text("music-collection-name"))}
         input id="music-collection-name" name="name" required maxlength="200" value=(item.map_or("",|v|v.name.as_str()));
@@ -124,7 +124,7 @@ pub async fn index(
         &body,
     ))
 }
-pub(super) fn playlist_link(user: &WebUser, kind: &str, id: i64) -> Markup {
+pub(super) fn playlist_link(user: &WebUser, kind: &str, id: i64) -> Html {
     html! {a.button.button--quiet href=(format!("/music/collections/add?{kind}_id={id}")){(user.locale.text("music-playlist-add"))}}
 }
 
@@ -216,7 +216,7 @@ pub async fn choose_playlist(
     Ok(response(&l.text("music-playlist-add"), Some(&user), &body))
 }
 
-fn sharing_form(user: &WebUser, item: &Collection) -> Markup {
+fn sharing_form(user: &WebUser, item: &Collection) -> Html {
     let l = user.locale;
     let id = item.id;
     html! {
@@ -232,7 +232,7 @@ fn sharing_form(user: &WebUser, item: &Collection) -> Markup {
             }
     }
 }
-fn grant_form(user: &WebUser, item: &Collection) -> Markup {
+fn grant_form(user: &WebUser, item: &Collection) -> Html {
     let l = user.locale;
     let id = item.id;
     html! {
@@ -252,7 +252,7 @@ async fn saved_control(
     state: &AppState,
     user: Option<&WebUser>,
     item: &Collection,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let id = item.id;
     let own = user.is_some_and(|user| user.current.account.id == item.owner_id);
     super::music_saved::control(
@@ -397,7 +397,7 @@ pub async fn show(
 fn feed_response(
     title: &str,
     user: Option<&WebUser>,
-    body: &Markup,
+    body: &Html,
     id: i64,
     locale: super::i18n::Locale,
 ) -> Response {

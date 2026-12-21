@@ -6,7 +6,7 @@ use axum::{
     http::{HeaderValue, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::{account, media, status, video_captions, video_chapters};
 
 use super::{
@@ -152,7 +152,7 @@ pub(super) fn editor(
     csrf: &str,
     published: bool,
     locale: crate::web::i18n::Locale,
-) -> Markup {
+) -> Html {
     let action = if published {
         format!("/web/videos/{media_id}/chapters")
     } else {

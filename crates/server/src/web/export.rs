@@ -15,7 +15,7 @@ use axum::extract::{Path, State};
 use axum::http::{HeaderMap, HeaderValue, header};
 use axum::response::{IntoResponse, Response};
 use fluent_bundle::FluentArgs;
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_ap::urls::LocalStatusUrls;
 use plamenu_db::archive::{self, AccountArchive};
 use plamenu_db::export::{
@@ -82,7 +82,7 @@ const FILES: &[ExportFile] = &[
 
 /// The "Export" half of the Import &amp; export page — a list of CSV downloads.
 /// Rendered by [`crate::web::import::page`], which owns the combined page.
-pub(super) fn download_list(locale: Locale) -> Markup {
+pub(super) fn download_list(locale: Locale) -> Html {
     html! {
         section.settings-form__group {
             h3.settings__subtitle { (locale.text("export-heading")) }
@@ -115,7 +115,7 @@ pub(super) fn archive_section(
     csrf: &str,
     clock: &ViewerClock,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let mut retention = FluentArgs::new();
     retention.set("days", RETENTION_DAYS);
     let mut cooldown = FluentArgs::new();

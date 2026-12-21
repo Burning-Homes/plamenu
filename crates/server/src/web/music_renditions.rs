@@ -19,7 +19,7 @@ pub struct Options {
     job: Option<i64>,
     token: Option<String>,
 }
-fn response(title: &str, user: Option<&WebUser>, body: &maud::Markup, shared: bool) -> Response {
+fn response(title: &str, user: Option<&WebUser>, body: &maud::Html, shared: bool) -> Response {
     let mut response = (
         [
             (header::CACHE_CONTROL, "private, no-store"),

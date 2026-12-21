@@ -14,7 +14,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use fluent_bundle::FluentArgs;
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::custom_filter::{
     self, ACTIONS, CustomFilter, CustomFilterKeyword, KEYWORD_LENGTH_LIMIT, KeywordChange,
     MAX_FILTERS_PER_ACCOUNT, MAX_KEYWORDS_PER_FILTER, NewKeyword, TITLE_LENGTH_LIMIT,
@@ -107,7 +107,7 @@ fn filter_fields(
     filter: Option<&CustomFilter>,
     locale: Locale,
     submitted: Option<&[(String, String)]>,
-) -> Markup {
+) -> Html {
     let pairs = submitted.unwrap_or(&[]);
     let title = field(pairs, "title").unwrap_or_else(|| filter.map_or("", |f| f.title.as_str()));
     let action =
@@ -238,7 +238,7 @@ pub async fn index(
 // ---- Create ------------------------------------------------------------
 
 /// `GET /settings/filters/new`.
-pub async fn new_page(user: WebUser, Query(query): Query<FiltersQuery>) -> Markup {
+pub async fn new_page(user: WebUser, Query(query): Query<FiltersQuery>) -> Html {
     new_filter_page(&user, query.error.as_deref(), None)
 }
 
@@ -246,7 +246,7 @@ fn new_filter_page(
     user: &WebUser,
     error: Option<&str>,
     submitted: Option<&[(String, String)]>,
-) -> Markup {
+) -> Html {
     let pairs = submitted.unwrap_or(&[]);
     let locale = user.locale;
     let body = html! {
@@ -413,7 +413,7 @@ fn keyword_fields(
     keywords: &[CustomFilterKeyword],
     locale: Locale,
     submitted: Option<&[(String, String)]>,
-) -> Markup {
+) -> Html {
     let pairs = submitted.unwrap_or(&[]);
     html! {
         fieldset.settings-form__group {

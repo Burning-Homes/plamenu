@@ -8,7 +8,7 @@
 use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::{featured_tag, tag};
 
 use super::session::{WebUser, csrf_rejection};
@@ -31,7 +31,7 @@ fn redirect_error(message: &str) -> Response {
 
 /// One "feature this tag" button, used for both the suggestions and (implicitly)
 /// the add form — a POST carrying the tag name.
-fn feature_button(csrf: &str, name: &str, label: &Markup) -> Markup {
+fn feature_button(csrf: &str, name: &str, label: &Html) -> Html {
     html! {
         form method="post" action="/web/settings/featured-tags" {
             input type="hidden" name="csrf" value=(csrf);

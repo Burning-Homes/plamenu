@@ -27,7 +27,7 @@ use axum::http::HeaderMap;
 use axum::response::{IntoResponse, Response};
 use base64::Engine;
 use fluent_bundle::FluentArgs;
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::webauthn_credential::{self, WebauthnCredential};
 use plamenu_db::{DbError, two_factor};
 use serde::{Deserialize, Serialize};
@@ -128,7 +128,7 @@ struct RegistrationState {
 /// the shim, so its form starts `hidden` and is revealed by the JS — and its
 /// status wording rides along as `data-*` attributes, since the shim has no
 /// catalog of its own.
-pub(crate) fn keys_section(user: &WebUser, creds: &[WebauthnCredential]) -> Markup {
+pub(crate) fn keys_section(user: &WebUser, creds: &[WebauthnCredential]) -> Html {
     let locale = user.locale;
     html! {
         fieldset.settings-form__group {
@@ -201,7 +201,7 @@ fn oob_code_template(locale: Locale) -> String {
     locale.plain_with("webauthn-oob-code", &args)
 }
 
-pub(crate) fn sign_in_actions(locale: Locale, submit_label: &str) -> Markup {
+pub(crate) fn sign_in_actions(locale: Locale, submit_label: &str) -> Html {
     html! {
         div.auth-methods {
             button type="submit" { (locale.text(submit_label)) }
@@ -220,7 +220,7 @@ pub(crate) fn login_prompt(
     challenge_token: Option<&str>,
     endpoints: Option<(&str, &str)>,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let (options_url, finish_url) = match endpoints {
         Some((options, finish)) => (Some(options), Some(finish)),
         None => (None, None),

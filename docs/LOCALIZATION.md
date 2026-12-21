@@ -78,7 +78,7 @@ returned string. `Locale::plain` and `plain_with` remove Fluent's directional
 isolation characters for mail and text passed to JavaScript through `data-*`
 attributes.
 
-For a sentence containing links or styled text, pass rendered Maud `Markup`
+For a sentence containing links or styled text, pass rendered Maud `Html`
 to `Locale::markup`. `markup_with` also accepts Fluent variables, such as a
 numeric plural selector. These helpers return trusted HTML: render user text
 through Maud before including it, and never pass it as a raw string variable.

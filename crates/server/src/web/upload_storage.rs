@@ -11,7 +11,7 @@ use axum::{
     extract::{Form, Query, State},
     response::{IntoResponse, Redirect, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::role::permission;
 use serde::Deserialize;
 
@@ -79,14 +79,7 @@ impl Browse {
     }
 }
 
-fn pagination(
-    q: &Browse,
-    base: &str,
-    field: &str,
-    page: u32,
-    more: bool,
-    locale: Locale,
-) -> Markup {
+fn pagination(q: &Browse, base: &str, field: &str, page: u32, more: bool, locale: Locale) -> Html {
     html! {
         @if page>0 || more {
             nav.upload-pages aria-label=(locale.text("upload-pages")){
@@ -103,7 +96,7 @@ async fn balance(
     q: &Browse,
     base: &str,
     locale: Locale,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let categories:Vec<(String,i64,i64)>=sqlx::query_as("SELECT category,coalesce(sum(bytes),0)::bigint,
         count(*) FILTER(WHERE bytes IS NULL) FROM storage_files WHERE $1::bigint IS NULL OR owner_id=$1 OR ($1=0 AND owner_id IS NULL)
         GROUP BY category ORDER BY sum(bytes) DESC NULLS LAST,category")
@@ -162,7 +155,7 @@ async fn files(
     base: &str,
     personal: bool,
     csrf: Option<&str>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let rows: Vec<FileRow> = sqlx::query_as("WITH page AS (SELECT f.* FROM storage_files f
         WHERE ($1::bigint IS NULL OR f.owner_id=$1 OR ($1=0 AND f.owner_id IS NULL) OR ($2 AND f.uploader_id=$1)) AND ($3='' OR f.category=$3)
         ORDER BY CASE WHEN $4='name' THEN lower(f.label) END,
@@ -225,7 +218,7 @@ pub async fn personal(
     State(state): State<AppState>,
     user: WebUser,
     Query(q): Query<Browse>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let owner = Some(user.current.account.id);
     let base = "/settings/storage";
     let body = html! {
@@ -244,7 +237,7 @@ async fn accounts(
     locale: crate::web::i18n::Locale,
     state: &AppState,
     q: &Browse,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let rows:Vec<(i64,String,i64)>=sqlx::query_as("SELECT a.id,a.username,coalesce(b.bytes,0)::bigint
         FROM users u JOIN accounts a ON a.id=u.account_id LEFT JOIN storage_balances b ON b.account_id=a.id
         ORDER BY CASE WHEN $1='name' THEN lower(a.username) END,coalesce(b.bytes,0) DESC,a.id LIMIT $2 OFFSET $3")

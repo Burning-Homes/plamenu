@@ -13,7 +13,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, header},
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::{account, id, media, video_draft};
 use tokio::io::AsyncWriteExt;
 
@@ -49,7 +49,7 @@ async fn owned_preview(
         .find(|m| m.account_id == owner && m.status_id.is_none()))
 }
 
-fn poster_picker(draft: &Draft, locale: Locale) -> Markup {
+fn poster_picker(draft: &Draft, locale: Locale) -> Html {
     html! {
         div.settings-field {
             div.video-field__heading { label.settings-field__label for="video-poster-time" { (locale.text("videos-poster-time")) } (super::video_workspace::help(locale,"videos-poster-time",&html! {p id="video-poster-time-hint" {(locale.text("videos-poster-time-hint"))}})) }
@@ -64,7 +64,7 @@ fn poster_picker(draft: &Draft, locale: Locale) -> Markup {
     }
 }
 
-fn review_poster(media_id: i64, time: &str, alt: Option<&str>, locale: Locale) -> Markup {
+fn review_poster(media_id: i64, time: &str, alt: Option<&str>, locale: Locale) -> Html {
     let default_alt = locale.text("videos-poster-preview");
     html! {
         figure.video-publish__poster {
@@ -83,7 +83,7 @@ pub(super) fn replace_poster_form(
     csrf: &str,
     locale: Locale,
     published: bool,
-) -> Markup {
+) -> Html {
     html! {
         section id="video-poster-replace" {
             h2 { (locale.text("videos-replace-poster")) }
@@ -116,7 +116,7 @@ pub(super) fn new_channel_form(
     name: &str,
     display_name: &str,
     return_to: &str,
-) -> Markup {
+) -> Html {
     let standalone = return_to == "/videos/channels";
     let form = html! {
             form.settings-form method="post" action="/web/video-channels" {
@@ -156,7 +156,7 @@ pub async fn new_channel(user: WebUser) -> Response {
     channel_page(&user, "", "", None)
 }
 
-pub(super) fn composer_intro(locale: Locale, hint: &str, error: Option<&str>) -> Markup {
+pub(super) fn composer_intro(locale: Locale, hint: &str, error: Option<&str>) -> Html {
     html! {
         @if let Some(message) = error { p.compose__error role="alert" { (message) } }
         div.compose__hint {
@@ -165,7 +165,7 @@ pub(super) fn composer_intro(locale: Locale, hint: &str, error: Option<&str>) ->
     }
 }
 
-pub(super) fn composer_title(locale: Locale, title: &str) -> Markup {
+pub(super) fn composer_title(locale: Locale, title: &str) -> Html {
     html! {
         label.settings-field.compose__field {
             span.settings-field__label.compose__legend { (locale.text("videos-name")) span.video-form__required aria-hidden="true" { " *" } }
@@ -179,7 +179,7 @@ pub(super) fn composer_channel(
     channels: &[account::Account],
     selected: &str,
     locked: bool,
-) -> Markup {
+) -> Html {
     html! {
         @if channels.is_empty() { input type="hidden" name="channel" value="default"; }
         @else {
@@ -196,7 +196,7 @@ pub(super) fn composer_channel(
     }
 }
 
-pub(super) fn composer_visibility(locale: Locale, selected: &str) -> Markup {
+pub(super) fn composer_visibility(locale: Locale, selected: &str) -> Html {
     html! {
         label.settings-field.compose__field {
             span.settings-field__label.compose__legend { (locale.text("videos-visibility")) }
@@ -214,7 +214,7 @@ pub(super) async fn page(
     user: &WebUser,
     draft: &Draft,
     error: Option<&str>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let owned =
         plamenu_db::video_channel_access::available(&state.pool, user.current.account.id).await?;
     let ids = owned.iter().map(|c| c.account_id).collect::<Vec<_>>();

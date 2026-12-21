@@ -5,7 +5,7 @@ use axum::{
     http::StatusCode,
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::account::Account;
 
 #[derive(Default)]
@@ -45,7 +45,7 @@ pub(super) async fn read(multipart: &mut Multipart) -> Result<Form, Response> {
     Ok(form)
 }
 
-pub(super) fn fields(account: &Account, locale: Locale) -> Markup {
+pub(super) fn fields(account: &Account, locale: Locale) -> Html {
     html! {
         @for (name, description, label, hint, alt_label, value) in [
             ("avatar","avatar_description","settings-profile-avatar","settings-profile-avatar-hint","settings-profile-avatar-description",&account.avatar_description),

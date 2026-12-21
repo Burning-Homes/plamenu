@@ -32,7 +32,7 @@ from plamenu_e2e.lifecycle import owns_listener, serve_in_thread, stop_process
 
 BROWSER_IMAGE = (
     "mcr.microsoft.com/playwright@"
-    "sha256:eff16c30e6f3f4af0a03fa4b706120d5e9b0891c344a27d64559aff5900a4a27"
+    "sha256:6e51ecafc37cbc4a35e851b5610767561f89e7f0de7d2e91032b74a24f854199"
 )
 CADDY_IMAGE = (
     "caddy@sha256:77c07d5ebfa5be9fd6c820d2094ae662c9e7eeb9bf98346b7f639900263ee2a2"

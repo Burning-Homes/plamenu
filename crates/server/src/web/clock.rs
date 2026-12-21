@@ -24,7 +24,7 @@
 //! Jiff so nonexistent or ambiguous local times can be rejected before publishing.
 
 use fluent_bundle::FluentArgs;
-use maud::{Markup, html};
+use maud::{Html, html};
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -97,9 +97,9 @@ impl ViewerClock {
         &self.zone
     }
 
-    fn zoned(&self, at: OffsetDateTime) -> Option<jiff::Zoned> {
+    fn zoned(&self, at: OffsetDateTime) -> Option<jiff::ZonedDateTime> {
         let instant = jiff::Timestamp::from_second(at.unix_timestamp()).ok()?;
-        Some(instant.to_zoned(self.zone.clone()))
+        Some(instant.to_zoned_datetime(self.zone.clone()))
     }
 
     fn month_abbr(&self, month: i8) -> String {
@@ -235,7 +235,7 @@ impl ViewerClock {
     /// `app.js` may replace the body with a relative label ("3h"); because the
     /// server always sets `title` here, it never has to synthesise one.
     #[must_use]
-    pub fn element(&self, at: OffsetDateTime) -> Markup {
+    pub fn element(&self, at: OffsetDateTime) -> Html {
         self.time_element(at, &self.stamp(at), false)
     }
 
@@ -244,13 +244,13 @@ impl ViewerClock {
     /// shows forever without scripting. The tooltip still carries both full
     /// readings, so the coarse body is never the only thing on offer.
     #[must_use]
-    pub fn element_relative(&self, at: OffsetDateTime, label: &str) -> Markup {
+    pub fn element_relative(&self, at: OffsetDateTime, label: &str) -> Html {
         self.time_element(at, label, false)
     }
 
     /// [`ViewerClock::element_relative`] from RFC 3339 text.
     #[must_use]
-    pub fn element_relative_iso(&self, iso: &str, label: &str) -> Markup {
+    pub fn element_relative_iso(&self, iso: &str, label: &str) -> Html {
         if let Some(at) = parse_iso(iso) {
             self.element_relative(at, label)
         } else {
@@ -258,7 +258,7 @@ impl ViewerClock {
         }
     }
 
-    fn time_element(&self, at: OffsetDateTime, body: &str, absolute: bool) -> Markup {
+    fn time_element(&self, at: OffsetDateTime, body: &str, absolute: bool) -> Html {
         html! {
             time datetime=(rfc3339(at)) title=(self.tooltip(at)) data-absolute[absolute] {
                 (body)
@@ -268,7 +268,7 @@ impl ViewerClock {
 
     /// [`ViewerClock::element`] from RFC 3339 text.
     #[must_use]
-    pub fn element_iso(&self, iso: &str) -> Markup {
+    pub fn element_iso(&self, iso: &str) -> Html {
         if let Some(at) = parse_iso(iso) {
             self.element(at)
         } else {
@@ -280,13 +280,13 @@ impl ViewerClock {
     /// tells `app.js` not to swap in a relative label. For surfaces where the
     /// exact reading is the point (edit history, scheduled queues).
     #[must_use]
-    pub fn element_absolute(&self, at: OffsetDateTime) -> Markup {
+    pub fn element_absolute(&self, at: OffsetDateTime) -> Html {
         self.time_element(at, &self.stamp(at), true)
     }
 
     /// [`ViewerClock::element_absolute`] from RFC 3339 text.
     #[must_use]
-    pub fn element_absolute_iso(&self, iso: &str) -> Markup {
+    pub fn element_absolute_iso(&self, iso: &str) -> Html {
         if let Some(at) = parse_iso(iso) {
             self.element_absolute(at)
         } else {
@@ -299,7 +299,7 @@ impl ViewerClock {
     /// which is how a viewer near midnight can tell why a row landed on the
     /// day it did.
     #[must_use]
-    pub fn element_date(&self, at: OffsetDateTime) -> Markup {
+    pub fn element_date(&self, at: OffsetDateTime) -> Html {
         self.time_element(at, &self.date(at), true)
     }
 
@@ -330,7 +330,7 @@ impl ViewerClock {
     }
 
     /// "Jul 3, 2026, 14:05" from an already-zoned value.
-    fn wall_clock(&self, zoned: &jiff::Zoned) -> String {
+    fn wall_clock(&self, zoned: &jiff::ZonedDateTime) -> String {
         let mut args = FluentArgs::new();
         args.set("month", self.month_abbr(zoned.month()));
         args.set("day", zoned.day());
@@ -347,7 +347,7 @@ impl ViewerClock {
 /// Deliberately *not* for timelines — the per-timestamp tooltip already covers
 /// those, and a persistent chip there is clutter.
 #[must_use]
-pub fn zone_chip(clock: &ViewerClock) -> Markup {
+pub fn zone_chip(clock: &ViewerClock) -> Html {
     let locale = clock.locale();
     let mut args = FluentArgs::new();
     args.set("zone", clock.label());
@@ -401,10 +401,13 @@ pub fn event_zone_options(start: &str) -> Vec<(&'static str, String)> {
         .iter()
         .map(|&name| {
             let zone = time_zones::tz(name);
-            let seconds = zone.to_ambiguous_zoned(local).compatible().map_or_else(
-                |_| time_zones::current_offset_seconds(&zone),
-                |z| z.offset().seconds(),
-            );
+            let seconds = zone
+                .to_ambiguous_zoned_datetime(local)
+                .compatible()
+                .map_or_else(
+                    |_| time_zones::current_offset_seconds(&zone),
+                    |z| z.offset().seconds(),
+                );
             (
                 name,
                 format!("({}) {name}", time_zones::offset_label(seconds)),
@@ -426,7 +429,7 @@ pub(super) fn event_instant(
         .parse::<jiff::civil::DateTime>()
         .map_err(|_| invalid())?;
     let instant = time_zones::tz(zone)
-        .to_ambiguous_zoned(local)
+        .to_ambiguous_zoned_datetime(local)
         .unambiguous()
         .map_err(|_| {
             crate::error::ApiError::Unprocessable(locale.text("compose-event-clock-change"))
@@ -466,7 +469,7 @@ pub fn parse_datetime_local(value: &str) -> Option<time::PrimitiveDateTime> {
 }
 
 /// "14:05".
-fn clock_of(zoned: &jiff::Zoned) -> String {
+fn clock_of(zoned: &jiff::ZonedDateTime) -> String {
     format!("{:02}:{:02}", zoned.hour(), zoned.minute())
 }
 

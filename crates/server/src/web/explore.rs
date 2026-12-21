@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use axum::extract::{Query, State};
 use axum::response::{IntoResponse, Response};
 use fluent_bundle::FluentArgs;
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::{preview_card_trend, status_trend, tag, tag_trend};
 use serde::Deserialize;
 use serde_json::Value;
@@ -44,7 +44,7 @@ enum Section {
 }
 
 /// The section selector, shared by all three pages.
-fn section_tabs(active: Section, locale: Locale) -> Markup {
+fn section_tabs(active: Section, locale: Locale) -> Html {
     let posts = locale.text("explore-tab-posts");
     let hashtags = locale.text("explore-tab-hashtags");
     let news = locale.text("explore-tab-links");
@@ -73,7 +73,7 @@ pub(super) fn more_link(
     limit: i64,
     offset: i64,
     locale: Locale,
-) -> Markup {
+) -> Html {
     if fetched < usize::try_from(limit).unwrap_or(usize::MAX) {
         return html! {};
     }
@@ -89,7 +89,7 @@ pub(super) fn more_link(
 
 /// The explanation shown on the three trend tabs when the operator has trends
 /// disabled.
-fn trends_disabled(locale: Locale) -> Markup {
+fn trends_disabled(locale: Locale) -> Html {
     html! { p.empty { (locale.text("explore-disabled")) } }
 }
 
@@ -111,9 +111,9 @@ async fn shell(
     state: &AppState,
     session: Option<&WebUser>,
     active: Section,
-    content: &Markup,
+    content: &Html,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let body = html! {
         section.column {
             (section_tabs(active, locale))

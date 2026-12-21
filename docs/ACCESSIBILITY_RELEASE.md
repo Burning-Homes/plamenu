@@ -92,10 +92,10 @@ continues to cover physical hardware and assistive technology outside the runtim
 
 ### Diagnose recording and fullscreen support
 
-The pinned Playwright 1.63.0 Linux image's WebKit 26.6 does not expose
-`MediaRecorder` in either headless WPE or headed GTK. Both runtimes omit the
-recorder feature; attempting `--features=+MediaRecorder` in WPE reports that
-the feature is unavailable. Installing a microphone or switching to Xvfb does
+In the Playwright 1.63.0 Linux image, WebKit 26.6 did not expose
+`MediaRecorder` in either headless WPE or headed GTK. Both runtimes omitted the
+recorder feature. WPE reported it as unavailable even with
+`--features=+MediaRecorder`. Installing a microphone or switching to Xvfb does
 not supply this API. The image already includes GStreamer base/good/bad/libav
 plugins, FFmpeg and a private PulseAudio sink. A different WebKit build must
 demonstrate actual recording before removing the nine publisher exclusions in

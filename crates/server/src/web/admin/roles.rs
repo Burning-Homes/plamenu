@@ -8,7 +8,7 @@
 use axum::extract::{Form, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::role::{self, Role, permission};
 use serde::Deserialize;
 
@@ -302,7 +302,7 @@ pub async fn show(
     .into_response())
 }
 
-fn role_summary(locale: crate::web::i18n::Locale, target: &Role) -> Markup {
+fn role_summary(locale: crate::web::i18n::Locale, target: &Role) -> Html {
     html! {
         ul {
             li { (locale.text("staff-position")) " " (target.position) }
@@ -313,7 +313,7 @@ fn role_summary(locale: crate::web::i18n::Locale, target: &Role) -> Markup {
     }
 }
 
-fn role_form(admin: &WebAdmin, target: Option<&Role>, limit: Option<i64>) -> Markup {
+fn role_form(admin: &WebAdmin, target: Option<&Role>, limit: Option<i64>) -> Html {
     let csrf = admin.user.csrf.as_str();
     let grantable = grantable(admin);
     let action = target.map_or_else(

@@ -8,7 +8,7 @@ use std::net::IpAddr;
 use axum::extract::{Form, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::instance_policy::{
     self, CanonicalEmailBlock, DomainAllow, DomainBlock, DomainBlockUpdate, EmailDomainBlock,
     IpBlock, IpBlockUpdate, Page,
@@ -136,7 +136,7 @@ fn domain_blocks_section(
     locale: crate::web::i18n::Locale,
     csrf: &str,
     blocks: &[DomainBlock],
-) -> Markup {
+) -> Html {
     html! {
         section.admin-list {
             h3 { (locale.text("staff-domain-blocks")) }
@@ -173,7 +173,7 @@ fn domain_blocks_section(
 pub(super) fn domain_block_fields(
     locale: crate::web::i18n::Locale,
     block: Option<&DomainBlock>,
-) -> Markup {
+) -> Html {
     let severity = block.map_or("silence", |b| b.severity.as_str());
     let private_comment = block
         .and_then(|b| b.private_comment.as_deref())
@@ -210,7 +210,7 @@ pub(super) fn domain_block_fields(
     }
 }
 
-fn domain_allows_section(csrf: &str, allows: &[DomainAllow], clock: &ViewerClock) -> Markup {
+fn domain_allows_section(csrf: &str, allows: &[DomainAllow], clock: &ViewerClock) -> Html {
     html! {
         section.admin-list {
             h3 { (clock.locale().text("staff-domain-allows")) }
@@ -242,7 +242,7 @@ fn email_blocks_section(
     locale: crate::web::i18n::Locale,
     csrf: &str,
     blocks: &[EmailDomainBlock],
-) -> Markup {
+) -> Html {
     html! {
         section.admin-list {
             h3 { (locale.text("staff-e-mail-domain-blocks")) }
@@ -274,7 +274,7 @@ fn email_blocks_section(
     }
 }
 
-fn ip_blocks_section(csrf: &str, blocks: &[IpBlock], clock: &ViewerClock) -> Markup {
+fn ip_blocks_section(csrf: &str, blocks: &[IpBlock], clock: &ViewerClock) -> Html {
     html! {
         section.admin-list {
             h3 { (clock.locale().text("staff-ip-blocks")) }
@@ -315,7 +315,7 @@ fn ip_blocks_section(csrf: &str, blocks: &[IpBlock], clock: &ViewerClock) -> Mar
     }
 }
 
-fn ip_block_fields(locale: crate::web::i18n::Locale, block: Option<&IpBlock>) -> Markup {
+fn ip_block_fields(locale: crate::web::i18n::Locale, block: Option<&IpBlock>) -> Html {
     let ip = block.map_or("", |b| b.ip.as_str());
     let severity = block.map_or("sign_up_block", |b| b.severity.as_str());
     let comment = block.map_or("", |b| b.comment.as_str());
@@ -347,7 +347,7 @@ fn canonical_blocks_section(
     blocks: &[CanonicalEmailBlock],
     test: Option<&CanonicalTest>,
     clock: &ViewerClock,
-) -> Markup {
+) -> Html {
     html! {
         section.admin-list {
             h3 { (clock.locale().text("staff-canonical-e-mail-blocks")) }
@@ -902,7 +902,7 @@ async fn log_policy(
     Ok(())
 }
 
-fn delete_form(locale: crate::web::i18n::Locale, action: &str, csrf: &str) -> Markup {
+fn delete_form(locale: crate::web::i18n::Locale, action: &str, csrf: &str) -> Html {
     html! {
         form method="post" action=(action) {
             input type="hidden" name="csrf" value=(csrf);
@@ -987,7 +987,7 @@ fn policy_label(locale: crate::web::i18n::Locale, value: &str) -> String {
     }
 }
 
-pub(super) fn policy_badge(locale: crate::web::i18n::Locale, label: &str) -> Markup {
+pub(super) fn policy_badge(locale: crate::web::i18n::Locale, label: &str) -> Html {
     html! {span.admin-badge {(policy_label(locale,label))}}
 }
 

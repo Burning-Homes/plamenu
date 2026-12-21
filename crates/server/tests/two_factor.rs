@@ -26,7 +26,7 @@ const PASSWORD: &str = "correct horse battery";
 const SECRET_BYTES: &[u8] = b"12345678901234567890";
 
 fn secret_b32() -> String {
-    base32::encode(base32::Alphabet::Rfc4648 { padding: false }, SECRET_BYTES)
+    base32::RFC4648_NOPAD.encode(SECRET_BYTES)
 }
 
 fn now_epoch() -> u64 {
@@ -250,8 +250,7 @@ async fn enrol_totp_shows_qr_and_hands_back_recovery_codes(pool: PgPool) {
     assert!(code_error.body.contains("autocomplete=\"one-time-code\" required aria-invalid=\"true\" aria-describedby=\"form-error\""));
     assert_eq!(code_error.body.matches("aria-invalid=\"true\"").count(), 1);
     let secret = between(&provisional.body, "<code>", "</code>");
-    let secret_bytes =
-        base32::decode(base32::Alphabet::Rfc4648 { padding: false }, secret).unwrap();
+    let secret_bytes = base32::RFC4648_NOPAD.decode(secret).unwrap();
     let csrf = csrf(&provisional.body);
 
     // A wrong code does not enable it.

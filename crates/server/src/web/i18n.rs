@@ -14,7 +14,7 @@ use axum::http::header;
 use axum::http::request::Parts;
 use fluent_bundle::concurrent::FluentBundle;
 use fluent_bundle::{FluentArgs, FluentResource};
-use maud::{Markup, PreEscaped};
+use maud::Html;
 use unic_langid::LanguageIdentifier;
 
 use crate::state::AppState;
@@ -168,10 +168,10 @@ impl Locale {
     /// Formats a catalog message that interpolates pre-rendered markup — an
     /// in-sentence link, typically — so the whole sentence stays one
     /// translatable unit instead of being assembled from fragments here.
-    /// Values are `Markup`, which is maud's proof that they are already
+    /// Values are `Html`, which is maud's proof that they are already
     /// escaped; never hand this raw user input.
     #[must_use]
-    pub fn markup(self, id: &str, parts: &[(&str, Markup)]) -> Markup {
+    pub fn markup(self, id: &str, parts: &[(&str, Html)]) -> Html {
         self.markup_with(id, &FluentArgs::new(), parts)
     }
 
@@ -179,18 +179,18 @@ impl Locale {
     /// the markup parts — for a sentence whose plural form is selected by a
     /// number while the displayed value is pre-styled markup.
     #[must_use]
-    pub fn markup_with(self, id: &str, args: &FluentArgs<'_>, parts: &[(&str, Markup)]) -> Markup {
+    pub fn markup_with(self, id: &str, args: &FluentArgs<'_>, parts: &[(&str, Html)]) -> Html {
         let mut merged = FluentArgs::new();
         for (name, value) in args.iter() {
             merged.set(name.to_owned(), value.clone());
         }
         for (name, value) in parts {
-            merged.set(*name, value.0.as_str());
+            merged.set(*name, value.clone().into_string());
         }
         // Fluent brackets interpolated values in directional isolates. They
         // are harmless in text but would land inside the markup, so drop them:
         // the interpolated elements already delimit themselves.
-        PreEscaped(strip_isolates(&self.text_with(id, &merged)))
+        Html::from_already_escaped(strip_isolates(&self.text_with(id, &merged)))
     }
 
     fn format(self, id: &str, args: Option<&FluentArgs<'_>>) -> String {

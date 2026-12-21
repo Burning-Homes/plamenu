@@ -265,7 +265,7 @@ fn scan_form(
     l: super::i18n::Locale,
     prefix: &str,
     options: &crate::music_local::options::Options,
-) -> maud::Markup {
+) -> maud::Html {
     html! {details.music-folder-scan-options{summary{(l.text("music-folders-scan-options"))}
         input type="hidden" name="scan_options" value="true";
         label{input type="checkbox" name="recursive" value="true" checked[options.recursive];(l.text("music-folders-recursive"))}

@@ -5,7 +5,7 @@ use axum::Json;
 use axum::extract::{DefaultBodyLimit, Form, FromRequest, Multipart, Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::account;
 use plamenu_db::role::permission;
 use plamenu_db::webxdc::{self, Guest, Membership, Session};
@@ -136,7 +136,7 @@ fn session_card(
     session: &Session,
     membership: &Membership,
     meta: &webxdc::SessionListMeta,
-) -> Markup {
+) -> Html {
     let href = local_url(state, session);
     html! {
         article.webxdc-session-card {
@@ -313,7 +313,7 @@ fn create_app_picker(
     form: &CreateForm,
     limits: webxdc::Limits,
     apps: &[webxdc::LibraryApp],
-) -> Markup {
+) -> Html {
     let selected_app = form
         .version_id
         .and_then(|version| apps.iter().find(|app| app.version_id == version));
@@ -739,7 +739,7 @@ struct LibraryUploadForm {
     bundle: axum::body::Bytes,
 }
 
-fn library_card(user: &WebUser, app: &webxdc::LibraryApp) -> Markup {
+fn library_card(user: &WebUser, app: &webxdc::LibraryApp) -> Html {
     let personal = app.owner_account_id.is_some();
     html! {
         article.webxdc-library-card {
@@ -2099,7 +2099,7 @@ pub async fn realtime(
         }))
 }
 
-fn privacy_details(locale: crate::web::i18n::Locale) -> Markup {
+fn privacy_details(locale: crate::web::i18n::Locale) -> Html {
     html! {
         details.webxdc-details {
             summary { (locale.text("ui-webxdc-app-privacy")) }

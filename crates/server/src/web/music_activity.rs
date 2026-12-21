@@ -11,8 +11,8 @@ use axum::{
     http::{HeaderMap, header},
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
-pub(super) fn link(l: Locale, kind: &str, id: i64) -> Markup {
+use maud::{Html, html};
+pub(super) fn link(l: Locale, kind: &str, id: i64) -> Html {
     html! {p{a href=(format!("/music/{kind}/{id}/activities")){(l.text("music-activities-title"))}}}
 }
 pub async fn show(

@@ -6,7 +6,7 @@
 use axum::body::Bytes;
 use axum::extract::{Query, State};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::statuses_cleanup::{self, ALLOWED_MIN_STATUS_AGE, CleanupPolicy, PolicyUpdate};
 
 use super::session::{WebUser, csrf_rejection};
@@ -37,7 +37,7 @@ pub async fn page(
     State(state): State<AppState>,
     user: WebUser,
     Query(query): Query<SettingsQuery>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let account_id = user.current.account.id;
     let policy = statuses_cleanup::get(&state.pool, account_id)
         .await?

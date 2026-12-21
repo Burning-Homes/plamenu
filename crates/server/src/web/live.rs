@@ -10,7 +10,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, header},
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::{account, native_live};
 use serde::Deserialize;
 
@@ -122,7 +122,7 @@ fn playback_fields(pairs: &[(String, String)]) -> Result<native_live::PlaybackOp
     Ok(options)
 }
 
-fn playback_controls(locale: Locale, selected: native_live::PlaybackOptions) -> Markup {
+fn playback_controls(locale: Locale, selected: native_live::PlaybackOptions) -> Html {
     html! {
         label.settings-field {
             span.settings-field__label { (locale.text("videos-live-dvr-window")) }
@@ -154,7 +154,7 @@ fn playback_controls(locale: Locale, selected: native_live::PlaybackOptions) -> 
     }
 }
 
-fn quality_controls(locale: Locale, selected: native_live::StudioOptions) -> Markup {
+fn quality_controls(locale: Locale, selected: native_live::StudioOptions) -> Html {
     html! {
                                 label.settings-field {
                                     span.settings-field__label { (locale.text("studio-quality")) }
@@ -174,7 +174,7 @@ fn quality_controls(locale: Locale, selected: native_live::StudioOptions) -> Mar
     }
 }
 
-fn playback_summary(locale: Locale, selected: native_live::PlaybackOptions) -> Markup {
+fn playback_summary(locale: Locale, selected: native_live::PlaybackOptions) -> Html {
     let rewind = match selected.dvr_window_seconds / 60 {
         5 => "videos-live-dvr-5",
         10 => "videos-live-dvr-10",
@@ -190,7 +190,7 @@ fn playback_summary(locale: Locale, selected: native_live::PlaybackOptions) -> M
     html! {span.video-form__summary-value {(locale.text(rewind)) " · " (locale.text(latency))}}
 }
 
-fn schedule_form(user: &WebUser, id: i64, starts: &[time::OffsetDateTime]) -> Markup {
+fn schedule_form(user: &WebUser, id: i64, starts: &[time::OffsetDateTime]) -> Html {
     let locale = user.locale;
     let additional = starts
         .iter()
@@ -231,7 +231,7 @@ pub(super) async fn creation_form(
     user: &WebUser,
     pairs: &[(String, String)],
     error: Option<&str>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let owned =
         plamenu_db::video_channel_access::available(&state.pool, user.current.account.id).await?;
     let ids = owned
@@ -355,7 +355,7 @@ pub(super) async fn creation_form(
     ))
 }
 
-fn schedule_picker(locale: Locale) -> Markup {
+fn schedule_picker(locale: Locale) -> Html {
     html! {
         div hidden data-live-schedule-picker {
             label.settings-field {
@@ -453,7 +453,7 @@ pub async fn rewind_page(
     Ok(layout::shell(&locale.text("status-live-rewind"), session.as_ref(), &body).into_response())
 }
 
-fn encoder_settings(state: &AppState, user: &WebUser, id: i64, key: Option<&str>) -> Markup {
+fn encoder_settings(state: &AppState, user: &WebUser, id: i64, key: Option<&str>) -> Html {
     let locale = user.locale;
     let bind = state.config.live_ingest_bind;
     let encoder_addr = |addr: std::net::SocketAddr| {
@@ -751,7 +751,7 @@ async fn update_playback_inner(
     Ok(redirect_to(&format!("/videos/live/{id}")))
 }
 
-fn calendar_settings(locale: Locale, calendar_url: &str) -> Markup {
+fn calendar_settings(locale: Locale, calendar_url: &str) -> Html {
     html! {
                     section.video-form__section-body aria-labelledby="live-calendar-heading" {
                     h3 id="live-calendar-heading" { (locale.text("videos-live-calendar-heading")) }
@@ -964,7 +964,7 @@ async fn manage_inner(
     Ok(response)
 }
 
-fn browser_publisher(locale: Locale, user: &WebUser, id: i64) -> Markup {
+fn browser_publisher(locale: Locale, user: &WebUser, id: i64) -> Html {
     html! {
         section.live-browser-publisher hidden data-live-browser
             data-status-id=(id) data-csrf=(user.csrf)
@@ -1032,7 +1032,7 @@ fn browser_publisher(locale: Locale, user: &WebUser, id: i64) -> Markup {
     }
 }
 
-fn browser_capture_controls(locale: Locale) -> Markup {
+fn browser_capture_controls(locale: Locale) -> Html {
     html! {
         fieldset.live-browser-publisher__devices hidden data-live-devices {
             legend.visually-hidden { (locale.text("videos-live-browser-devices")) }

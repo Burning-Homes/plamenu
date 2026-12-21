@@ -7,11 +7,11 @@ dependencies = [
     "pytest>=8",
     "requests>=2.32",
     "psycopg[binary]>=3.2",
-    "websockets>=14",
+    "websockets>=17.4",
     "cryptography>=49.0.0",
     # Pinned: the client-library compatibility test (test_mastodon_py_client)
     # asserts Plamenu works with this exact release.
-    "mastodon-py==2.2.1",
+    "mastodon-py==2.4.0",
 ]
 
 [tool.uv]

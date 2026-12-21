@@ -13,7 +13,7 @@ use axum::body::Bytes;
 use axum::extract::{Form, Path, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::announcement;
 use serde_json::Value;
 
@@ -31,7 +31,7 @@ use crate::state::AppState;
 /// forms, like status reactions), the progressively enhanced reaction picker
 /// and — while
 /// unread — the dismiss verb.
-fn card(ann: &Value, user: &WebUser, return_to: &str, clock: &ViewerClock) -> Markup {
+fn card(ann: &Value, user: &WebUser, return_to: &str, clock: &ViewerClock) -> Html {
     let id = ann.get("id").and_then(Value::as_str).unwrap_or_default();
     let base = format!("/web/announcements/{id}");
     let content = ann
@@ -95,7 +95,7 @@ fn card(ann: &Value, user: &WebUser, return_to: &str, clock: &ViewerClock) -> Ma
 /// link to the full listing when any announcement exists at all. Renders
 /// nothing when the instance has never published one — the common case, kept
 /// to one cheap query.
-pub(super) async fn home_banner(state: &AppState, user: &WebUser) -> Result<Markup, ApiError> {
+pub(super) async fn home_banner(state: &AppState, user: &WebUser) -> Result<Html, ApiError> {
     let all = api::announcements_json(state, user.current.account.id).await?;
     if all.is_empty() {
         return Ok(html! {});

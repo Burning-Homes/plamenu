@@ -1,4 +1,4 @@
-"""Client-library compatibility: Mastodon.py (pinned 2.2.1) driving Plamenu.
+"""Client compatibility with the Mastodon.py version pinned in pyproject.toml.
 
 Two credential paths, both ending in real API traffic through the library:
 

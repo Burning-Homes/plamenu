@@ -5,7 +5,7 @@
 
 use axum::extract::{Query, State};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::admin_action_log::{self, AdminActionLog, LogFilter};
 use plamenu_db::role::permission;
 use serde::Deserialize;
@@ -136,7 +136,7 @@ pub async fn index(
     .into_response())
 }
 
-fn log_row(log: &AdminActionLog, clock: &ViewerClock) -> Markup {
+fn log_row(log: &AdminActionLog, clock: &ViewerClock) -> Html {
     html! {
         article.admin-record {
             div.admin-record__head {

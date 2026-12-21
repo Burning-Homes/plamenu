@@ -8,7 +8,7 @@
 use axum::extract::{Form, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::role::permission;
 use plamenu_db::{preview_card_provider, preview_card_trend, status_trend, tag, tag_trend};
 use serde::Deserialize;
@@ -160,7 +160,7 @@ pub async fn index(
 }
 
 /// The paired approve/reject forms for one reviewable item.
-fn review_forms(locale: crate::web::i18n::Locale, kind: &str, id: i64, csrf: &str) -> Markup {
+fn review_forms(locale: crate::web::i18n::Locale, kind: &str, id: i64, csrf: &str) -> Html {
     html! {
         div.admin-actions {
             form method="post" action=(format!("/web/admin/trends/{kind}/{id}/review")) {
@@ -177,7 +177,7 @@ fn review_forms(locale: crate::web::i18n::Locale, kind: &str, id: i64, csrf: &st
     }
 }
 
-fn trendable_badge(locale: crate::web::i18n::Locale, trendable: Option<bool>) -> Markup {
+fn trendable_badge(locale: crate::web::i18n::Locale, trendable: Option<bool>) -> Html {
     html! {
         @match trendable {
             Some(true) => span.admin-badge.is-active { (locale.text("staff-approved")) }

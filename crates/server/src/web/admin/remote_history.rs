@@ -197,7 +197,7 @@ pub async fn index(
     .into_response())
 }
 
-fn stat(label: &str, value: &str) -> maud::Markup {
+fn stat(label: &str, value: &str) -> maud::Html {
     html! {
         div.admin-stat {
             span.admin-stat__value { (value) }

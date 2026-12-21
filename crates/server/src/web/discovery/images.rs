@@ -1,7 +1,7 @@
 //! Avatars already known to normal resolution; no discovery media downloads.
 use std::collections::HashMap;
 
-use super::{ApiError, AppState, Markup, WebUser, db, html};
+use super::{ApiError, AppState, Html, WebUser, db, html};
 
 pub(super) struct Images {
     avatars: HashMap<String, String>,
@@ -41,7 +41,7 @@ impl Images {
         })
     }
 
-    pub(super) fn handle(&self, actor: &str, community: bool) -> Markup {
+    pub(super) fn handle(&self, actor: &str, community: bool) -> Html {
         let Some((username, domain)) = self.labels.get(actor).and_then(|h| h.rsplit_once('@'))
         else {
             // The original-profile link remains available while canonical metadata
@@ -98,7 +98,7 @@ pub(super) async fn avatars(
     Ok(images)
 }
 
-pub(super) fn avatar(image: Option<&str>, fallback: &Markup) -> Markup {
+pub(super) fn avatar(image: Option<&str>, fallback: &Html) -> Html {
     html! {
         span.discovery-avatar aria-hidden="true" {
             (fallback)

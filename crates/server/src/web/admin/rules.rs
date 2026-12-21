@@ -6,7 +6,7 @@
 use axum::extract::{Form, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::role::permission;
 use plamenu_db::rule::{self, Rule};
 use serde::Deserialize;
@@ -69,7 +69,7 @@ pub async fn index(
     .into_response())
 }
 
-fn rule_row(locale: crate::web::i18n::Locale, item: &Rule, csrf: &str) -> Markup {
+fn rule_row(locale: crate::web::i18n::Locale, item: &Rule, csrf: &str) -> Html {
     html! {
         article.admin-record {
             form.admin-form method="post" action=(format!("/web/admin/rules/{}/update", item.id)) {

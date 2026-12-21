@@ -5,7 +5,7 @@ use axum::{
     extract::{Path, Query, State},
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 use serde::Deserialize;
 
 #[derive(Default, Deserialize)]
@@ -53,7 +53,7 @@ struct Entry {
 
 /// Native disclosure remains keyboard/touch usable without scripts. JS adds
 /// hover preview, light dismissal and focus restoration to the same control.
-pub(super) fn help(locale: Locale, title: &str, content: &Markup) -> Markup {
+pub(super) fn help(locale: Locale, title: &str, content: &Html) -> Html {
     html! { details.video-help data-video-help {
         summary aria-label=(format!("{}: {}",locale.text("studio-help"),locale.text(title))) {
             svg aria-hidden="true" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.5" {
@@ -73,7 +73,7 @@ pub(super) fn language_field(
     required: bool,
     scope: &str,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let selected = (!selected.is_empty()).then_some(selected);
     html! { div.settings-field {
         span.settings-field__label {(locale.text(key))}
@@ -84,20 +84,20 @@ pub(super) fn language_field(
     }}
 }
 
-pub(super) fn navigation(active: &str, locale: Locale) -> Markup {
+pub(super) fn navigation(active: &str, locale: Locale) -> Html {
     html! { nav.video-workspace__nav aria-label=(locale.text("studio-navigation")) {
         @for (href,key) in [("/videos","studio-library"),("/videos/channels","studio-channels"),("/videos/playlists?mine=true","studio-playlists"),("/videos/sources","studio-sources")] {
             a href=(href) aria-current=[(href==active).then_some("page")] {(locale.text(key))}
         }
     }}
 }
-pub(super) fn video_navigation(media_id: i64, status_id: i64, locale: Locale) -> Markup {
+pub(super) fn video_navigation(media_id: i64, status_id: i64, locale: Locale) -> Html {
     html! { nav.video-workspace__nav aria-label=(locale.text("studio-navigation")) {
         a href=(format!("/videos/{media_id}/manage")) {(locale.text("studio-manage"))}
         a href=(format!("/web/statuses/{status_id}")) {(locale.text("studio-view"))}
     }}
 }
-pub(super) fn primary_actions(locale: Locale) -> Markup {
+pub(super) fn primary_actions(locale: Locale) -> Html {
     html! { nav.video-workspace__actions aria-label=(locale.text("studio-create")) {
         a.video-workspace__primary href="/videos/upload" {(view::icon("upload")) (locale.text("studio-upload"))}
         a href="/videos/live/new" {(locale.text("videos-live-start"))}

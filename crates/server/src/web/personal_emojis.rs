@@ -6,7 +6,7 @@ use axum::Json;
 use axum::extract::{Form, Multipart, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::custom_emoji::{self, ManagedCustomEmoji, PersonalCreateOutcome};
 use plamenu_db::role::permission;
 use plamenu_db::{account, poll, reaction, status};
@@ -68,7 +68,7 @@ pub async fn index(
     State(state): State<AppState>,
     user: WebUser,
     Query(query): Query<IndexQuery>,
-) -> Result<Markup, Response> {
+) -> Result<Html, Response> {
     let emojis = custom_emoji::list_personal(&state.pool, user.current.account.id)
         .await
         .map_err(api_err)?;
@@ -142,7 +142,7 @@ pub async fn index(
     ))
 }
 
-fn personal_row(state: &AppState, user: &WebUser, emoji: &ManagedCustomEmoji) -> Markup {
+fn personal_row(state: &AppState, user: &WebUser, emoji: &ManagedCustomEmoji) -> Html {
     let image = crate::emoji::client_image_url(&state.config.domain, &emoji.as_emoji(), false);
     let edit_form_id = format!("personal-emoji-edit-{}", emoji.id);
     html! {
@@ -513,7 +513,7 @@ pub async fn borrow_account(
     user: WebUser,
     Path(id): Path<i64>,
     Query(query): Query<BorrowQuery>,
-) -> Result<Markup, Response> {
+) -> Result<Html, Response> {
     require_add(&user)?;
     let source = account::find_by_id(&state.pool, id)
         .await
@@ -553,7 +553,7 @@ pub async fn borrow_status(
     user: WebUser,
     Path(id): Path<i64>,
     Query(query): Query<BorrowQuery>,
-) -> Result<Markup, Response> {
+) -> Result<Html, Response> {
     require_add(&user)?;
     let mut item = status::find_by_id(&state.pool, id)
         .await
@@ -647,7 +647,7 @@ async fn borrow_page(
     current: &str,
     error: Option<&str>,
     emojis: Vec<plamenu_db::custom_emoji::CustomEmoji>,
-) -> Result<Markup, Response> {
+) -> Result<Html, Response> {
     let ids: Vec<i64> = emojis.iter().map(|e| e.id).collect();
     let mut positions = HashMap::new();
     for (position, id) in ids.iter().enumerate() {

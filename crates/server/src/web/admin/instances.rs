@@ -7,7 +7,7 @@
 
 use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::instance_policy::{self, DomainAllow, DomainBlock, KnownInstanceFilter};
 use plamenu_db::role::permission;
 use plamenu_db::{job, reachability};
@@ -219,7 +219,7 @@ fn policy_section(
     csrf: &str,
     block: Option<&DomainBlock>,
     allow: Option<&DomainAllow>,
-) -> Markup {
+) -> Html {
     let return_to = detail_path(domain);
     html! {
         section.admin-list {
@@ -291,7 +291,7 @@ fn delivery_section(
     unreachable: &[reachability::HostReachability],
     backlogs: &[job::QueueHost],
     clock: &ViewerClock,
-) -> Markup {
+) -> Html {
     html! {
         section.admin-list #delivery-health {
             h3 { (clock.locale().text("staff-delivery-health")) }
@@ -375,7 +375,7 @@ fn delivery_section(
 }
 
 /// The delivery-health readout from the circuit breaker's state row.
-fn delivery_health(row: Option<&reachability::HostReachability>, clock: &ViewerClock) -> Markup {
+fn delivery_health(row: Option<&reachability::HostReachability>, clock: &ViewerClock) -> Html {
     match row {
         Some(r) if r.abandoned_at.is_some() => html! {
             span.admin-badge.is-disabled { (clock.locale().text("staff-abandoned")) }
@@ -410,7 +410,7 @@ fn policy_verdict_badge(
     locale: crate::web::i18n::Locale,
     block_severity: Option<&str>,
     allowed: bool,
-) -> Markup {
+) -> Html {
     html! {
         @match block_severity {
             Some("suspend") => span.admin-badge.is-disabled { (locale.text("staff-suspended")) },

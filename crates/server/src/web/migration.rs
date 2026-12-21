@@ -38,7 +38,7 @@ fn redirect_error(path: &str, message: &str, acct: Option<&str>) -> Response {
     redirect_to(&format!("{path}?{query}"))
 }
 
-fn form_error(query: &MigrationQuery) -> maud::Markup {
+fn form_error(query: &MigrationQuery) -> maud::Html {
     if let (Some(message), Some(_)) = (&query.error, &query.acct) {
         html! {
             p.settings__error id="migration-error" role="alert" tabindex="-1" autofocus {

@@ -12,8 +12,8 @@ use axum::{
     http::{HeaderMap, header},
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
-fn response(title: &str, user: &WebUser, body: &Markup) -> Response {
+use maud::{Html, html};
+fn response(title: &str, user: &WebUser, body: &Html) -> Response {
     (
         [
             (header::CACHE_CONTROL, "private, no-store"),
@@ -23,7 +23,7 @@ fn response(title: &str, user: &WebUser, body: &Markup) -> Response {
     )
         .into_response()
 }
-pub(super) fn form(user: &WebUser, reference: &Reference, saved: bool, back: &str) -> Markup {
+pub(super) fn form(user: &WebUser, reference: &Reference, saved: bool, back: &str) -> Html {
     source_form(user.locale, &user.csrf, reference, saved, back)
 }
 pub(super) fn source_form(
@@ -32,7 +32,7 @@ pub(super) fn source_form(
     reference: &Reference,
     saved: bool,
     back: &str,
-) -> Markup {
+) -> Html {
     html! {form.music-saved-form method="post" action="/web/music/saved" {
         input type="hidden" name="csrf" value=(csrf);
         input type="hidden" name="kind" value=(reference.kind.text());
@@ -48,7 +48,7 @@ pub(super) async fn control(
     reference: Reference,
     owned: bool,
     back: &str,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let Some(user) = user else {
         return Ok(html! {});
     };
@@ -58,7 +58,7 @@ pub(super) async fn control(
         @if owned{details.music-share-options {summary{(user.locale.text("music-share-options"))}p{(user.locale.text("music-share-options-hint"))}a href=(format!("/music/shares/new?kind={}&id={}",reference.kind.text(),reference.id)){(user.locale.text("music-shares-create"))}}}
     })
 }
-fn membership(user: &WebUser, item: &music_mine::Item) -> Markup {
+fn membership(user: &WebUser, item: &music_mine::Item) -> Html {
     let l = user.locale;
     html! {p.music-membership{
         span.music-membership__kind {(super::music_browse::kind_label(l,item.source["resource_kind"].as_str().unwrap_or(item.reference.kind.text())))} " · "

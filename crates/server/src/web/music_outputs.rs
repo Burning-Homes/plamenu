@@ -15,7 +15,7 @@ use axum::{
     http::{HeaderMap, header},
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 #[derive(Default, serde::Deserialize)]
 pub struct Page {
     #[serde(default)]
@@ -25,7 +25,7 @@ pub struct Page {
     #[serde(default)]
     pub q: String,
 }
-fn response(title: &str, user: Option<&WebUser>, body: &Markup) -> Response {
+fn response(title: &str, user: Option<&WebUser>, body: &Html) -> Response {
     (
         [
             (header::CACHE_CONTROL, "private, no-store"),
@@ -36,7 +36,7 @@ fn response(title: &str, user: Option<&WebUser>, body: &Markup) -> Response {
     )
         .into_response()
 }
-fn fields(l: super::i18n::Locale, row: Option<&Output>) -> Markup {
+fn fields(l: super::i18n::Locale, row: Option<&Output>) -> Html {
     html! {
         label for="stream-name"{(l.text("music-stream-name"))} input id="stream-name" name="name" required maxlength="200" value=(row.map_or("",|row|row.name.as_str()));
         label for="stream-mount"{(l.text("music-stream-mount"))} input id="stream-mount" name="mount" required maxlength="64" pattern="[A-Za-z0-9][A-Za-z0-9._-]{0,63}" value=(row.map_or("",|row|row.mount.as_str()));
@@ -84,7 +84,7 @@ pub async fn index(
     };
     let title = l.text("music-streams-title");
     let remote = if page.mine {
-        html! {}
+        None
     } else {
         super::music_browse::remote_section(
             &state,
@@ -102,13 +102,13 @@ pub async fn index(
         @if page.mine{a href="/music/streams"{(l.text("music-stations-all"))}}
         form.music-library-filter method="get" action="/music/streams"{input type="hidden" name="mine" value=(page.mine);label.visually-hidden for="stream-search"{(l.text("music-stations-search"))}input id="stream-search" placeholder=(l.text("music-stations-search")) type="search" name="q" maxlength="200" value=(page.q);button{(l.text("music-search-submit"))}}
         @if page.mine && let Some(user)=&user {details{summary{(l.text("music-stream-create"))}form.settings-form method="post" action="/web/music/streams/create"{input type="hidden" name="csrf" value=(user.csrf);(fields(l,None))button{(l.text("music-stream-create"))}}}}
-        @if rows.is_empty() && remote.0.is_empty(){p{(l.text("music-streams-empty"))}}
+        @if rows.is_empty() && remote.is_none(){p{(l.text("music-streams-empty"))}}
         ul.music-cover-grid{@for row in &rows{li{a href=(format!("/music/streams/{}",row.id)){
             span.music-cover-placeholder aria-hidden="true"{(super::view::icon("music"))}
             span.music-cover-title{(row.name)}
             span.music-cover-artist{(l.text(if row.enabled && row.transport=="playing"{"music-stream-playing"}else{"music-stream-paused"}))}
         }}}}
-        (remote) @if page.mine{(sites)}
+        @if let Some(remote) = remote { (remote) } @if page.mine{(sites)}
         @if let Some(before)=before{a href=(format!("/music/streams?mine={}&before={before}&{}",page.mine,serde_urlencoded::to_string([("q",page.q.as_str())]).unwrap_or_default())){(l.text("music-older"))}}
     }};
     Ok(response(&title, user.as_ref(), &body))
@@ -133,7 +133,7 @@ pub async fn show(
     }};
     Ok(response(&row.name, user.as_ref(), &body))
 }
-pub(super) fn owner_controls(user: &WebUser, row: &Output) -> Markup {
+pub(super) fn owner_controls(user: &WebUser, row: &Output) -> Html {
     let l = user.locale;
     let id = row.id;
     html! {p{a href=(format!("/music/player?device={}",row.device)){(l.text("music-stream-queue"))}}

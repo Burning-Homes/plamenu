@@ -1,5 +1,5 @@
 use super::{
-    ApiError, AppState, Form, IntoResponse, Markup, PageQuery, Path, Query, Redirect, Response,
+    ApiError, AppState, Form, Html, IntoResponse, PageQuery, Path, Query, Redirect, Response,
     State, WebUser, csrf_rejection, db, html, layout, pager, server_name, tabs, view,
 };
 use crate::discovery::{policy::Use, videos as service};
@@ -23,7 +23,7 @@ pub(super) fn card(
     user: &WebUser,
     back: &str,
     images: &super::images::Images,
-) -> Markup {
+) -> Html {
     let l = user.locale;
     let Some(details) = images.cards.videos.get(&entry.id) else {
         return html! {};

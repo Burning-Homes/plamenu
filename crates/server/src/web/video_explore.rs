@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use axum::extract::{Query, State};
 use axum::response::{IntoResponse, Response};
 use fluent_bundle::FluentArgs;
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::{account, follow, status, video};
 use serde::Deserialize;
 use serde_json::Value;
@@ -60,9 +60,9 @@ fn follow_form(
     user: &WebUser,
     back: &str,
     locale: Locale,
-) -> Markup {
+) -> Html {
     if channel_id == user.current.account.id {
-        return Markup::default();
+        return Html::default();
     }
     let (verb, label) = match edge {
         Some(edge) if edge.pending => ("unfollow", locale.text("profile-cancel-request")),
@@ -93,7 +93,7 @@ fn video_media(entity: &Value) -> Option<&Value> {
         })
 }
 
-fn poster(media: Option<&Value>, sensitive: bool, locale: Locale) -> Markup {
+fn poster(media: Option<&Value>, sensitive: bool, locale: Locale) -> Html {
     if sensitive {
         return html! { span.video-explore__placeholder { (locale.text("videos-explore-sensitive")) } };
     }

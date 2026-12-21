@@ -24,9 +24,12 @@ fn acceptor(config: &Tls) -> Result<TlsAcceptor, AnyError> {
         return Err("Private worker TLS certificate chain is empty".into());
     }
     let key = PrivateKeyDer::from_pem_file(&config.key)?;
-    let mut tls = tokio_rustls::rustls::ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(certs, key)?;
+    let mut tls = tokio_rustls::rustls::ServerConfig::builder_with_provider(Arc::new(
+        tokio_rustls::rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()?
+    .with_no_client_auth()
+    .with_single_cert(certs, key)?;
     tls.alpn_protocols = vec![b"http/1.1".to_vec()];
     Ok(TlsAcceptor::from(Arc::new(tls)))
 }

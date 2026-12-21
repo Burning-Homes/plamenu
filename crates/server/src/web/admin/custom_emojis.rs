@@ -8,7 +8,7 @@ use axum::extract::{Form, Multipart, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use futures_util::stream::{self, StreamExt};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::custom_emoji::{self, CustomEmoji};
 use plamenu_db::role::permission;
 use plamenu_db::{account, poll, reaction, status};
@@ -126,7 +126,7 @@ pub async fn index(
     .into_response())
 }
 
-fn personal_controls(admin: &WebAdmin) -> Markup {
+fn personal_controls(admin: &WebAdmin) -> Html {
     html! {
         section.admin-form.admin-emoji-overview {
             div.admin-record__head {
@@ -148,9 +148,9 @@ fn personal_controls(admin: &WebAdmin) -> Markup {
     }
 }
 
-fn borrow_result_banner(locale: crate::web::i18n::Locale, query: &IndexQuery) -> Markup {
+fn borrow_result_banner(locale: crate::web::i18n::Locale, query: &IndexQuery) -> Html {
     let Some(borrowed) = query.borrowed else {
-        return Markup::default();
+        return Html::default();
     };
     let skipped = query.skipped.unwrap_or_default();
     let failed = query.failed.unwrap_or_default();
@@ -475,7 +475,7 @@ fn emoji_row(
     domain: &str,
     emoji: &CustomEmoji,
     csrf: &str,
-) -> Markup {
+) -> Html {
     let edit_form_id = format!("instance-emoji-edit-{}", emoji.id);
     html! {
         article.admin-record.admin-emoji {
@@ -1015,7 +1015,7 @@ fn personal_moderation_row(
     admin: &WebAdmin,
     owner: &plamenu_db::account::Account,
     emoji: &plamenu_db::custom_emoji::ManagedCustomEmoji,
-) -> Markup {
+) -> Html {
     let edit_form_id = format!("personal-moderation-edit-{}", emoji.id);
     html! {
         article.admin-record.admin-emoji {
@@ -1403,7 +1403,7 @@ pub async fn trending(
     .into_response())
 }
 
-fn trending_row(domain: &str, admin: &WebAdmin, row: &custom_emoji::TrendingCustomEmoji) -> Markup {
+fn trending_row(domain: &str, admin: &WebAdmin, row: &custom_emoji::TrendingCustomEmoji) -> Html {
     let image = row.image_file_name.as_ref().map_or_else(
         || crate::entities::media_proxy_url(domain, "emoji", row.emoji_id, false, false),
         |file| format!("https://{domain}/media/{file}"),

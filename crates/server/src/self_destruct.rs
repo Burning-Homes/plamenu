@@ -109,7 +109,7 @@ fn exempt(path: &str) -> bool {
 }
 
 /// The HTML shown for gated web requests (Mastodon's `errors/self_destruct`).
-fn gone_page() -> maud::Markup {
+fn gone_page() -> maud::Html {
     crate::web::layout::focused_shell(
         "This server is shutting down",
         &html! {

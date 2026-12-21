@@ -8,7 +8,7 @@ use axum::extract::{Form, Query, State};
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Json, Response};
 use fluent_bundle::FluentArgs;
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::instance_settings::{self, RegistrationsMode};
 use serde::Deserialize;
 
@@ -84,7 +84,7 @@ pub async fn signup_form(
     .into_response())
 }
 
-async fn closed_page(state: &AppState, locale: Locale) -> Markup {
+async fn closed_page(state: &AppState, locale: Locale) -> Html {
     let content = html! {
         section.auth-card {
             h1 { (locale.text("signup-closed-title")) }
@@ -104,7 +104,7 @@ async fn closed_page(state: &AppState, locale: Locale) -> Markup {
 /// The sign-up form's zone picker (G4). Without it every account starts on
 /// UTC and most people never find the preference; the same inventory backs the
 /// settings dropdown, so a zone offered here is offered there.
-fn time_zone_field(current: &str, locale: Locale) -> Markup {
+fn time_zone_field(current: &str, locale: Locale) -> Html {
     html! {
         label {
             (locale.text("signup-time-zone"))
@@ -163,7 +163,7 @@ fn birth_date_field(
     current: &str,
     errors: &[SignupError],
     locale: Locale,
-) -> Markup {
+) -> Html {
     html! {
         label {
             (locale.text("signup-date-of-birth"))
@@ -182,7 +182,7 @@ fn signup_identity_fields(
     values: &FormValues,
     errors: &[SignupError],
     locale: Locale,
-) -> Markup {
+) -> Html {
     html! {
         label {
             (locale.text("signup-username"))
@@ -219,7 +219,7 @@ async fn signup_page(
     errors: &[SignupError],
     signed_in: bool,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let mut minimum_age_args = fluent_bundle::FluentArgs::new();
     minimum_age_args.set("years", min_age);
     let minimum_age_help = locale.text_with("signup-minimum-age", &minimum_age_args);
@@ -583,7 +583,7 @@ fn validation_message(attribute: &str, code: &str, locale: Locale) -> Option<Str
 
 /// Sign-up done but the account sits in the admin approval queue (and no
 /// confirmation mail is involved).
-async fn pending_approval_page(state: &AppState, locale: Locale) -> Markup {
+async fn pending_approval_page(state: &AppState, locale: Locale) -> Html {
     let content = html! {
         section.auth-card {
             h1 { (locale.text("signup-pending-title")) }
@@ -599,7 +599,7 @@ async fn pending_approval_page(state: &AppState, locale: Locale) -> Markup {
     )
 }
 
-async fn check_inbox_page(state: &AppState, email: &str, locale: Locale) -> Markup {
+async fn check_inbox_page(state: &AppState, email: &str, locale: Locale) -> Html {
     let content = html! {
         section.auth-card {
             h1 { (locale.text("signup-inbox-title")) }
@@ -659,7 +659,7 @@ enum ConfirmOutcome {
     Invalid,
 }
 
-async fn confirmation_page(state: &AppState, outcome: ConfirmOutcome, locale: Locale) -> Markup {
+async fn confirmation_page(state: &AppState, outcome: ConfirmOutcome, locale: Locale) -> Html {
     let content = html! {
         section.auth-card {
             @match outcome {

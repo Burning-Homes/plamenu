@@ -5,7 +5,7 @@
 //! the asset links. Keeping it the single entry point means the chrome, the
 //! stylesheet version and the responsive structure live in exactly one place.
 
-use maud::{DOCTYPE, Markup, PreEscaped, html};
+use maud::{DOCTYPE, Html, html};
 
 use super::assets::ASSET_VERSION;
 use super::i18n::Locale;
@@ -83,14 +83,14 @@ pub struct PageMeta {
 }
 
 impl PageMeta {
-    fn og(property: &str, content: &str) -> Markup {
+    fn og(property: &str, content: &str) -> Html {
         html! { meta property=(property) content=(content); }
     }
 
     /// The head tags for this metadata. Tag-for-tag what Mastodon's
     /// `_og` partials and `opengraph` helper emit, so preview scrapers that
     /// already understand Mastodon pages understand ours.
-    fn render(&self, locale: Locale) -> Markup {
+    fn render(&self, locale: Locale) -> Html {
         html! {
             @if self.noindex {
                 meta name="robots" content="noindex, noarchive";
@@ -161,15 +161,15 @@ impl PageMeta {
 pub(crate) const BOOTSTRAP_SCRIPT: &str = "document.documentElement.className='js'";
 
 /// head so the metadata and cache-busting live in one place.
-pub(super) fn browser_messages(locale: Locale) -> Markup {
+pub(super) fn browser_messages(locale: Locale) -> Html {
     html! {script defer src={ "/assets/interface/" (locale.tag()) "?v=" (*ASSET_VERSION) } {}}
 }
 
-fn head(title: &str, meta: &PageMeta, locale: Locale) -> Markup {
+fn head(title: &str, meta: &PageMeta, locale: Locale) -> Html {
     html! {
         head {
             // Kept to this one statement — see `BOOTSTRAP_SCRIPT`.
-            script { (PreEscaped(BOOTSTRAP_SCRIPT)) }
+            script { (Html::from_already_escaped_const(BOOTSTRAP_SCRIPT)) }
             meta charset="utf-8";
             meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover";
             meta name="color-scheme" content="light dark";
@@ -203,7 +203,7 @@ fn head(title: &str, meta: &PageMeta, locale: Locale) -> Markup {
 }
 
 /// Inert localized labels shared by the full-page and embedded media viewer.
-fn lightbox_labels(locale: Locale) -> Markup {
+fn lightbox_labels(locale: Locale) -> Html {
     html! {
         template id="lightbox-labels"
             data-title=(locale.text("lightbox-title"))
@@ -253,7 +253,7 @@ impl AnonNav {
 /// Wraps `content` in the full page chrome for an **always signed-in** page
 /// (home, notifications, compose, settings, admin). `user` drives the account
 /// block; the anonymous-access flags are irrelevant here.
-pub fn shell(title: &str, user: Option<&WebUser>, content: &Markup) -> Markup {
+pub fn shell(title: &str, user: Option<&WebUser>, content: &Html) -> Html {
     render(title, user, AnonNav::all(), content, &PageMeta::default())
 }
 
@@ -261,10 +261,10 @@ pub fn shell(title: &str, user: Option<&WebUser>, content: &Markup) -> Markup {
 pub fn shell_with_metadata(
     title: &str,
     user: Option<&WebUser>,
-    content: &Markup,
+    content: &Html,
     meta: &PageMeta,
     locale: Locale,
-) -> Markup {
+) -> Html {
     render_with_locale(title, user, AnonNav::all(), content, meta, locale)
 }
 
@@ -277,9 +277,9 @@ pub fn shell_visitor_localized(
     title: &str,
     user: Option<&WebUser>,
     anon: AnonNav,
-    content: &Markup,
+    content: &Html,
     locale: Locale,
-) -> Markup {
+) -> Html {
     render_with_locale(title, user, anon, content, &PageMeta::default(), locale)
 }
 
@@ -291,10 +291,10 @@ pub fn shell_visitor_subject_localized(
     title: &str,
     user: Option<&WebUser>,
     anon: AnonNav,
-    content: &Markup,
+    content: &Html,
     meta: &PageMeta,
     locale: Locale,
-) -> Markup {
+) -> Html {
     render_with_locale(title, user, anon, content, meta, locale)
 }
 
@@ -302,9 +302,9 @@ fn render(
     title: &str,
     user: Option<&WebUser>,
     anon: AnonNav,
-    content: &Markup,
+    content: &Html,
     meta: &PageMeta,
-) -> Markup {
+) -> Html {
     let locale = user.map_or_else(Locale::current, |user| user.locale);
     render_with_locale(title, user, anon, content, meta, locale)
 }
@@ -313,10 +313,10 @@ fn render_with_locale(
     title: &str,
     user: Option<&WebUser>,
     anon: AnonNav,
-    content: &Markup,
+    content: &Html,
     meta: &PageMeta,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let live_notifications = user.is_some_and(|user| user.live_notifications);
     let notification_sound = user.is_some_and(|user| user.notification_sound);
     let notification_volume = user.map_or(0, |user| user.notification_volume);
@@ -361,12 +361,12 @@ fn render_with_locale(
 /// Used for self-contained flows that are typically opened in a popup or
 /// embedded frame — the OAuth consent screen — where app navigation would be
 /// a distraction (or an escape hatch out of the flow).
-pub fn focused_shell(title: &str, content: &Markup) -> Markup {
+pub fn focused_shell(title: &str, content: &Html) -> Html {
     focused_shell_localized(title, content, Locale::current())
 }
 
 /// [`focused_shell`] with an explicitly negotiated locale.
-pub fn focused_shell_localized(title: &str, content: &Markup, locale: Locale) -> Markup {
+pub fn focused_shell_localized(title: &str, content: &Html, locale: Locale) -> Html {
     focused_shell_p2p(title, content, locale, None, None, false)
 }
 
@@ -374,12 +374,12 @@ pub fn focused_shell_localized(title: &str, content: &Markup, locale: Locale) ->
 /// CSRF, private content or any authenticated mutation capability.
 pub fn focused_shell_p2p(
     title: &str,
-    content: &Markup,
+    content: &Html,
     locale: Locale,
     p2p: Option<bool>,
     configured: Option<bool>,
     locked: bool,
-) -> Markup {
+) -> Html {
     html! {
         (DOCTYPE)
         // `no-js` is swapped to `js` synchronously below so JS-only affordances
@@ -413,7 +413,7 @@ fn audio_labels(locale: Locale) -> String {
 }
 
 /// A single navigation entry: an icon plus a label.
-fn nav_link(href: &str, name: &str, label: &str) -> Markup {
+fn nav_link(href: &str, name: &str, label: &str) -> Html {
     html! {
         a.nav-link href=(href) aria-label=(label) title=(label) {
             (icon(name))
@@ -425,7 +425,7 @@ fn nav_link(href: &str, name: &str, label: &str) -> Markup {
 /// An icon wearing a dot while something unread awaits. The notifications
 /// bell, the Private-mentions at-sign and the drawer burger all share the one
 /// indicator so they never disagree.
-fn dotted_icon(name: &str, unread: bool) -> Markup {
+fn dotted_icon(name: &str, unread: bool) -> Html {
     html! {
         span.bell {
             (icon(name))
@@ -437,13 +437,13 @@ fn dotted_icon(name: &str, unread: bool) -> Markup {
 /// The notifications bell, wearing a dot while unread notifications await.
 /// Shared by the sidebar/drawer nav entry and the mobile tab bar so the two
 /// indicators never disagree.
-fn bell_icon(unread: bool) -> Markup {
+fn bell_icon(unread: bool) -> Html {
     dotted_icon("bell", unread)
 }
 
 /// The signed-in primary navigation links. Shared verbatim by the desktop
 /// sidebar and the mobile drawer so the two menus never drift apart.
-fn primary_nav(user: &WebUser) -> Markup {
+fn primary_nav(user: &WebUser) -> Html {
     let locale = user.locale;
     html! {
         (nav_link("/", "home", &locale.text("nav-home")))
@@ -488,7 +488,7 @@ fn primary_nav(user: &WebUser) -> Markup {
 /// surface follows its own anonymous-access flag, so a link only appears when
 /// the page behind it actually opens. Rules and Staff are always-public
 /// pages, so they always appear.
-fn anon_primary_nav(anon: AnonNav, locale: Locale) -> Markup {
+fn anon_primary_nav(anon: AnonNav, locale: Locale) -> Html {
     html! {
         (nav_link("/", "home", &locale.text("nav-home")))
         @if anon.feeds { (nav_link("/public", "feeds", &locale.text("nav-live-feeds"))) }
@@ -516,7 +516,7 @@ fn avatar_src(user: &WebUser) -> String {
 
 /// The account row — avatar, profile link plus the sign-out form. Shared by the
 /// desktop sidebar and the mobile drawer.
-fn account_block(user: &WebUser) -> Markup {
+fn account_block(user: &WebUser) -> Html {
     let locale = user.locale;
     html! {
         div.account {
@@ -540,7 +540,7 @@ fn account_block(user: &WebUser) -> Markup {
 
 /// The desktop sidebar: brand, primary navigation, a compose button and the
 /// account block.
-fn sidebar(user: Option<&WebUser>, anon: AnonNav, locale: Locale) -> Markup {
+fn sidebar(user: Option<&WebUser>, anon: AnonNav, locale: Locale) -> Html {
     html! {
         aside.sidebar {
             a.brand href="/" {
@@ -570,7 +570,7 @@ fn sidebar(user: Option<&WebUser>, anon: AnonNav, locale: Locale) -> Markup {
 /// previously overloaded with every link; the drawer keeps it to five. Signed
 /// out it works the same way, just smaller: Home plus the burger, with every
 /// other destination living in the drawer.
-fn tabbar(user: Option<&WebUser>, anon: AnonNav, locale: Locale) -> Markup {
+fn tabbar(user: Option<&WebUser>, anon: AnonNav, locale: Locale) -> Html {
     html! {
         nav.tabbar aria-label=(locale.text("nav-primary")) {
             a.tabbar__link href="/" title=(locale.text("nav-home")) { (icon("home")) }
@@ -594,7 +594,7 @@ fn tabbar(user: Option<&WebUser>, anon: AnonNav, locale: Locale) -> Markup {
 /// panel closes it on an outside tap (see `app.js`); it also closes on
 /// Escape. The panel scrolls on its own so a growing menu never overflows the
 /// viewport.
-fn drawer(user: Option<&WebUser>, anon: AnonNav, locale: Locale) -> Markup {
+fn drawer(user: Option<&WebUser>, anon: AnonNav, locale: Locale) -> Html {
     // The burger carries the private-mentions dot: that nav entry lives
     // inside the drawer, so without it a phone user never learns a DM
     // arrived (notifications have their own tab slot).

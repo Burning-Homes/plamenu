@@ -8,7 +8,7 @@
 
 use axum::extract::{Query, State};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_ap::acct::Acct;
 use plamenu_db::role::permission;
 use plamenu_federation::FederationError;
@@ -105,7 +105,7 @@ pub async fn index(
 /// page exists to show the *underlying* failure, and the pre-flight refusal
 /// alone says nothing about it. The probe records its outcome like any fetch,
 /// so a success also clears the suppression.
-async fn fetch_section(locale: crate::web::i18n::Locale, state: &AppState, url: &str) -> Markup {
+async fn fetch_section(locale: crate::web::i18n::Locale, state: &AppState, url: &str) -> Html {
     let suppression = match state.federation.fetch_object_following(url).await {
         Ok(object) => return fetched_json(locale, url, &object, None),
         Err(FederationError::FetchSuppressed(key)) => key,
@@ -141,7 +141,7 @@ fn fetched_json(
     url: &str,
     object: &serde_json::Value,
     cleared_suppression: Option<&str>,
-) -> Markup {
+) -> Html {
     let pretty = serde_json::to_string_pretty(object).unwrap_or_else(|_| object.to_string());
     html! {
         @if let Some(key) = cleared_suppression {
@@ -156,11 +156,7 @@ fn fetched_json(
 }
 
 /// The `WebFinger` probe outcome: the resolved pick plus every candidate.
-async fn webfinger_outcome(
-    locale: crate::web::i18n::Locale,
-    state: &AppState,
-    raw: &str,
-) -> Markup {
+async fn webfinger_outcome(locale: crate::web::i18n::Locale, state: &AppState, raw: &str) -> Html {
     let parsed: Acct = match raw.parse() {
         Ok(parsed) => parsed,
         Err(error) => {

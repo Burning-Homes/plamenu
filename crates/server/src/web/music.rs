@@ -15,7 +15,7 @@ use axum::{
 use maud::html;
 use serde::Deserialize;
 
-pub(super) fn total_duration(l: Locale, seconds: f64) -> maud::Markup {
+pub(super) fn total_duration(l: Locale, seconds: f64) -> maud::Html {
     let mut args = fluent_bundle::FluentArgs::new();
     args.set("seconds", seconds);
     html! {p.music-total-duration data-seconds=(seconds){(l.text_with("music-total-duration", &args))}}
@@ -36,10 +36,10 @@ pub(super) fn term_links(
     l: Locale,
     kind: crate::music_feeds::Term,
     values: &[String],
-) -> maud::Markup {
+) -> maud::Html {
     html! {span.music-term-links{@for (index,value) in values.iter().enumerate(){@if index>0{" · "}a href=(format!("/music/{}/{}",kind.path(),crate::music_feeds::term_segment(value))){(value)}}span.visually-hidden{(l.text(if matches!(kind,crate::music_feeds::Term::Tag){"music-entity-tags"}else{"music-entity-genres"}))}}}
 }
-pub(super) fn workspace_navigation(l: Locale, signed_in: bool, selected: &str) -> maud::Markup {
+pub(super) fn workspace_navigation(l: Locale, signed_in: bool, selected: &str) -> maud::Html {
     let library_selected = matches!(selected, "mine" | "favourites" | "history" | "collections");
     let tools_selected = matches!(
         selected,
@@ -71,7 +71,7 @@ pub(super) fn workspace_navigation(l: Locale, signed_in: bool, selected: &str) -
 }
 
 /// Shared browse categories preserve the search when switching resource types.
-pub(super) fn browse_navigation(l: Locale, selected: &str, query: &str) -> maud::Markup {
+pub(super) fn browse_navigation(l: Locale, selected: &str, query: &str) -> maud::Html {
     html! {nav.music-browse-types aria-label=(l.text("music-browse-types")) {
         @for (path,label,key) in [
             ("/music", "music-mine-tracks", "tracks"),
@@ -143,7 +143,7 @@ pub(super) async fn subscription(
     user: Option<&super::session::WebUser>,
     target: &str,
     back: &str,
-) -> Result<maud::Markup, ApiError> {
+) -> Result<maud::Html, ApiError> {
     let Some(user) = user else {
         return Ok(html! {});
     };
@@ -265,7 +265,7 @@ fn subscriptions_view(
     l: Locale,
     user: Option<&super::session::WebUser>,
     subscriptions: &[crate::music_follows::Subscription],
-) -> maud::Markup {
+) -> maud::Html {
     html! {
         @if let Some(user)=&user {
             details {

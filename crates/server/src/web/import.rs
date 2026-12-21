@@ -12,7 +12,7 @@ use axum::body::Bytes;
 use axum::extract::{Multipart, Path, Query, State};
 use axum::response::{IntoResponse, Response};
 use fluent_bundle::FluentArgs;
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::bulk_import::{
     self as store, BulkImport, BulkImportRow, ImportAdmission, MAX_GLOBAL_PENDING_IMPORT_ROWS,
 };
@@ -70,7 +70,7 @@ pub async fn page(
     State(state): State<AppState>,
     user: WebUser,
     Query(query): Query<ImportQuery>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let account_id = user.current.account.id;
     let recent = store::recent_for_account(&state.pool, account_id, RECENT_LIMIT).await?;
     let archives = plamenu_db::archive::recent_for_account(
@@ -138,12 +138,7 @@ pub async fn page(
 }
 
 /// The upload form: pick a type and mode, choose a CSV.
-fn import_form(
-    user: &WebUser,
-    locale: Locale,
-    selected_type: ImportType,
-    overwrite: bool,
-) -> Markup {
+fn import_form(user: &WebUser, locale: Locale, selected_type: ImportType, overwrite: bool) -> Html {
     html! {
         form.settings-form__group method="post" action="/web/settings/import"
             enctype="multipart/form-data" {
@@ -181,7 +176,7 @@ fn import_form(
 }
 
 /// The recent-imports list with per-import status and a failures download.
-fn recent_imports(imports: &[BulkImport], locale: Locale) -> Markup {
+fn recent_imports(imports: &[BulkImport], locale: Locale) -> Html {
     html! {
         @if !imports.is_empty() {
             section.settings-form__group {
@@ -207,7 +202,7 @@ fn recent_imports(imports: &[BulkImport], locale: Locale) -> Markup {
 }
 
 /// The links/forms for one import: review (unconfirmed) or failures download.
-fn import_actions(import: &BulkImport, locale: Locale) -> Markup {
+fn import_actions(import: &BulkImport, locale: Locale) -> Html {
     html! {
         div.export-list__actions {
             @if import.state == "unconfirmed" {

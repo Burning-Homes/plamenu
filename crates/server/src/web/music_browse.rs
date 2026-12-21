@@ -1,7 +1,7 @@
 //! The listening hub brings readable native and remote music together.
 use super::{i18n::Locale, session::WebUser};
 use crate::{AppState, error::ApiError};
-use maud::{Markup, html};
+use maud::{Html, html};
 
 pub(super) async fn available(
     state: &AppState,
@@ -10,7 +10,7 @@ pub(super) async fn available(
     query: &str,
     tracks_before: Option<i64>,
     remote_before: Option<i64>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     // Keep the landing page scannable; explicit searches retain full pages.
     let limit = if query.trim().is_empty() { 6 } else { 60 };
     let mut tracks = crate::music_assets::catalogue(
@@ -90,23 +90,26 @@ pub(super) async fn remote_section(
     query: &str,
     before: Option<i64>,
     kind: &str,
-) -> Result<Markup, ApiError> {
+) -> Result<Option<Html>, ApiError> {
     let path = match kind {
         "album" => "/music/albums",
         "artist" => "/music/artists",
         _ => "/music/streams",
     };
     let Some(user) = user else {
-        return Ok(html! {});
+        return Ok(None);
     };
     let mut items =
         crate::music_remote::catalogue_section(state, user.current.account.id, query, before, kind)
             .await?;
+    if items.is_empty() {
+        return Ok(None);
+    }
     let more = items.len() > 60;
     items.truncate(60);
     let next = items.last().map(|item| item.id);
-    Ok(html! {
-        @if !items.is_empty(){ul.music-cover-grid{@for item in &items{li{
+    Ok(Some(html! {
+        ul.music-cover-grid{@for item in &items{li{
             a href=(format!("/music/remote/{}",item.id)) aria-label=(item.name) {
                 @if let Some(image)=item.artwork_url(){img src=(image) alt="" width="160" height="160" loading="lazy";}
                 @else {span.music-cover-placeholder aria-hidden="true"{(super::view::icon("music"))}}
@@ -114,9 +117,9 @@ pub(super) async fn remote_section(
                 span.music-cover-artist{(item.details.artist)}
             }
             @if matches!(item.kind.as_str(),"track"|"audio"){(super::music_player::play_form(user,"remote",item.id))}
-        }}}}
+        }}}
         @if more && let Some(next)=next{a rel="next" href=(format!("{path}?remote_before={next}&{}",serde_urlencoded::to_string([("q",query)]).unwrap_or_default())){(l.text("music-more-remote"))}}
-    })
+    }))
 }
 
 pub(super) async fn source_sites(
@@ -124,7 +127,7 @@ pub(super) async fn source_sites(
     user: Option<&WebUser>,
     l: Locale,
     kind: &str,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let Some(user) = user else {
         return Ok(html! {});
     };

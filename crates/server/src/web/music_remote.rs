@@ -8,7 +8,7 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use maud::html;
-pub(super) fn lookup(user: &WebUser) -> maud::Markup {
+pub(super) fn lookup(user: &WebUser) -> maud::Html {
     let l = user.locale;
     html! {details{summary{(l.text("music-remote-import"))}form method="post" action="/web/music/remote/import"{
         input type="hidden" name="csrf" value=(user.csrf);
@@ -112,7 +112,7 @@ pub async fn show(
     let body = html! {section.column.music-library{
         h1{(resource.name)}(super::music::workspace_navigation(l,true,"mine"))
         @if let Some(image)=resource.artwork_url() {img.music-artwork src=(image) alt="" loading="lazy" width="256" height="256";}
-        @if !resource.summary.is_empty(){details{summary{(l.text("music-about-audio"))}div{(maud::PreEscaped(resource.summary))}}}
+        @if !resource.summary.is_empty(){details{summary{(l.text("music-about-audio"))}div{(maud::Html::from_already_escaped(resource.summary))}}}
         @if !resource.details.artist.is_empty(){p{(resource.details.artist)}}
         @if playable {(super::music_player::play_form(&user,"remote",id))}
 
@@ -158,7 +158,7 @@ fn metadata(
     l: super::i18n::Locale,
     detail: &music_remote::details::Details,
     kind: &str,
-) -> maud::Markup {
+) -> maud::Html {
     html! {
         dl.music-metadata {
             @for (label,value) in [("music-artist",&detail.artist),("music-album",&detail.album),("music-genre",&detail.genre)] {
@@ -184,7 +184,7 @@ async fn collection_controls(
     before: Option<i64>,
     offset: Option<usize>,
     playable: bool,
-) -> Result<maud::Markup, ApiError> {
+) -> Result<maud::Html, ApiError> {
     let collections: Vec<crate::music_collections::Collection> = sqlx::query_as(
         "SELECT * FROM music_collections WHERE owner_id=$1 ORDER BY lower(name),id LIMIT 100",
     )

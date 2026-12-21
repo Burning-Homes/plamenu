@@ -11,7 +11,7 @@ pub const PERIOD_SECONDS: u64 = 30;
 /// Accepted clock drift, in timesteps either side of "now".
 const DRIFT_STEPS: i64 = 1;
 
-const BASE32: base32::Alphabet = base32::Alphabet::Rfc4648 { padding: false };
+const BASE32: base32::Encoding = base32::RFC4648_NOPAD;
 
 /// A fresh 160-bit secret as unpadded base32 (32 chars) — what the otpauth
 /// URI carries and authenticator apps accept as the manual entry key.
@@ -19,7 +19,7 @@ const BASE32: base32::Alphabet = base32::Alphabet::Rfc4648 { padding: false };
 pub fn generate_secret() -> String {
     let mut bytes = [0u8; 20];
     getrandom::fill(&mut bytes).expect("system randomness available");
-    base32::encode(BASE32, &bytes)
+    BASE32.encode(&bytes)
 }
 
 /// The 6-digit code for one timestep.
@@ -43,7 +43,7 @@ pub fn code_for(secret: &[u8], timestep: u64) -> String {
 /// matched timestep so the caller can consume it (replay protection).
 #[must_use]
 pub fn verify(secret_base32: &str, code: &str, now_epoch: u64) -> Option<i64> {
-    let secret = base32::decode(BASE32, secret_base32.trim())?;
+    let secret = BASE32.decode(secret_base32.trim()).ok()?;
     let code: String = code.chars().filter(|c| !c.is_whitespace()).collect();
     if code.len() != 6 {
         return None;
@@ -118,7 +118,7 @@ mod tests {
 
     #[test]
     fn verify_accepts_one_step_of_drift() {
-        let secret_b32 = base32::encode(BASE32, b"12345678901234567890");
+        let secret_b32 = BASE32.encode(b"12345678901234567890");
         // T=59 is timestep 1; its code must pass at steps 0..=2 and fail
         // beyond.
         assert_eq!(verify(&secret_b32, "287082", 59), Some(1));
@@ -135,7 +135,7 @@ mod tests {
     fn secrets_are_32_base32_chars() {
         let secret = generate_secret();
         assert_eq!(secret.len(), 32);
-        assert!(base32::decode(BASE32, &secret).is_some_and(|b| b.len() == 20));
+        assert!(BASE32.decode(&secret).is_ok_and(|b| b.len() == 20));
         assert_ne!(secret, generate_secret());
     }
 

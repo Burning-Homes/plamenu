@@ -6,7 +6,7 @@
 use axum::extract::{Form, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::announcement::{self, Announcement, AnnouncementUpdate, NewAnnouncement};
 use plamenu_db::role::permission;
 use plamenu_db::tz;
@@ -64,7 +64,7 @@ pub async fn index(
     .into_response())
 }
 
-fn announcement_row(ann: &Announcement, csrf: &str, clock: &ViewerClock) -> Markup {
+fn announcement_row(ann: &Announcement, csrf: &str, clock: &ViewerClock) -> Html {
     html! {
         article.admin-record {
             div.admin-record__head {
@@ -93,7 +93,7 @@ fn announcement_row(ann: &Announcement, csrf: &str, clock: &ViewerClock) -> Mark
     }
 }
 
-fn announcement_fields(ann: Option<&Announcement>, clock: &ViewerClock) -> Markup {
+fn announcement_fields(ann: Option<&Announcement>, clock: &ViewerClock) -> Html {
     let text = ann.map_or("", |a| a.text.as_str());
     // Echoed back as the wall-clock reading the admin typed, not the stored
     // instant: a value that round-trips through the form must not drift.
@@ -149,7 +149,7 @@ fn announcement_fields(ann: Option<&Announcement>, clock: &ViewerClock) -> Marku
     }
 }
 
-fn op_form(id: i64, csrf: &str, op: &str, label: &str) -> Markup {
+fn op_form(id: i64, csrf: &str, op: &str, label: &str) -> Html {
     html! {
         form method="post" action=(format!("/web/admin/announcements/{id}/op")) {
             input type="hidden" name="csrf" value=(csrf);
@@ -390,7 +390,7 @@ fn parse_status_ids(raw: &str) -> Option<Vec<i64>> {
         .ok()
 }
 
-fn state_badge(locale: crate::web::i18n::Locale, ann: &Announcement) -> Markup {
+fn state_badge(locale: crate::web::i18n::Locale, ann: &Announcement) -> Html {
     let (label, class) = if ann.published {
         (&locale.text("staff-published"), "is-active")
     } else if ann.scheduled_at.is_some() {

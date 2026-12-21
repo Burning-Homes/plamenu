@@ -13,9 +13,9 @@ use http::HeaderMap;
 use rsa::pkcs1::DecodeRsaPublicKey;
 use rsa::pkcs1v15::{Signature, SigningKey, VerifyingKey};
 use rsa::pkcs8::{DecodePrivateKey, DecodePublicKey};
-use rsa::sha2::Sha256;
 use rsa::signature::{SignatureEncoding, Signer, Verifier};
-use rsa::{RsaPrivateKey, RsaPublicKey};
+use rsa::{PrivateKey, PublicKey};
+use sha2::Sha256;
 use thiserror::Error;
 
 use crate::digest;
@@ -197,7 +197,7 @@ pub struct SignedGetHeaders {
 
 impl RequestSigner {
     pub fn from_pkcs8_pem(private_key_pem: &str, key_id: String) -> Result<Self, SignatureError> {
-        let key = RsaPrivateKey::from_pkcs8_pem(private_key_pem)
+        let key = PrivateKey::from_pkcs8_pem(private_key_pem)
             .map_err(|_| SignatureError::BadPrivateKey)?;
         Ok(Self {
             key_id,
@@ -462,8 +462,8 @@ impl PreparedVerification {
         // endings. Normalize both before parsing, like OpenSSL would.
         let normalized = public_key_pem.replace('\r', "");
         let trimmed = normalized.trim();
-        let key = RsaPublicKey::from_public_key_pem(trimmed)
-            .or_else(|_| RsaPublicKey::from_pkcs1_pem(trimmed))
+        let key = PublicKey::from_public_key_pem(trimmed)
+            .or_else(|_| PublicKey::from_pkcs1_pem(trimmed))
             .map_err(|_| SignatureError::BadPublicKey)?;
         let signature = Signature::try_from(self.params.signature.as_slice())
             .map_err(|_| SignatureError::Invalid)?;
@@ -696,7 +696,7 @@ mod tests {
         let prepared =
             PreparedVerification::from_request("POST", path, &headers, b"body", now).unwrap();
 
-        let key = RsaPublicKey::from_public_key_pem(pair.public_pem.trim()).unwrap();
+        let key = PublicKey::from_public_key_pem(pair.public_pem.trim()).unwrap();
         let pkcs1_pem = key.to_pkcs1_pem(rsa::pkcs8::LineEnding::LF).unwrap();
         assert!(pkcs1_pem.starts_with("-----BEGIN RSA PUBLIC KEY-----"));
         prepared

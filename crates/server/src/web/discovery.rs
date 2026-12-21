@@ -5,7 +5,7 @@ use axum::{
     http::HeaderMap,
     response::{IntoResponse, Redirect, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::{account_domain_block, discovery_store as db};
 use serde::Deserialize;
 
@@ -84,7 +84,7 @@ pub(super) fn server_name(origin: &str) -> String {
         .unwrap_or_else(|| origin.to_owned())
 }
 
-fn card(entry: &db::Entry, user: &WebUser, back: &str, images: &images::Images) -> Markup {
+fn card(entry: &db::Entry, user: &WebUser, back: &str, images: &images::Images) -> Html {
     let l = user.locale;
     let community = entry.kind == "community";
     let name = entry.title.as_deref().unwrap_or_default();
@@ -127,7 +127,7 @@ fn card(entry: &db::Entry, user: &WebUser, back: &str, images: &images::Images) 
     }
 }
 
-fn pager(user: &WebUser, next: Option<&str>) -> Markup {
+fn pager(user: &WebUser, next: Option<&str>) -> Html {
     let l = user.locale;
     html! {
         div.discovery-pagination {
@@ -141,7 +141,7 @@ fn pager(user: &WebUser, next: Option<&str>) -> Markup {
     }
 }
 
-async fn sources(state: &AppState, user: &WebUser, after: i64) -> Result<Markup, ApiError> {
+async fn sources(state: &AppState, user: &WebUser, after: i64) -> Result<Html, ApiError> {
     let l = user.locale;
     let domains = account_domain_block::all_domains(&state.pool, user.current.account.id).await?;
     let candidates = db::browse_sources(&state.pool, after).await?;
@@ -205,7 +205,7 @@ async fn sources(state: &AppState, user: &WebUser, after: i64) -> Result<Markup,
     })
 }
 
-fn tabs(user: &WebUser, selected: &str) -> Markup {
+fn tabs(user: &WebUser, selected: &str) -> Html {
     let l = user.locale;
     html! {nav.discovery-tabs aria-label=(l.text("discovery-tabs")) {
         @for (href,label,name) in [("/discover","discovery-people","people"),("/discover/posts","discovery-posts","posts"),("/discover/communities","discovery-communities","communities"),("/discover/videos","discovery-videos","videos"),("/discover?sources=true","discovery-servers","servers"),("/discover/topics","discovery-topics","topics")] {
@@ -506,7 +506,7 @@ impl PageQuery {
         serde_urlencoded::to_string(values).unwrap_or_default()
     }
 }
-fn discovery_controls(user: &WebUser, q: &PageQuery, base: &str, kind: &str) -> Markup {
+fn discovery_controls(user: &WebUser, q: &PageQuery, base: &str, kind: &str) -> Html {
     let l = user.locale;
     html! {
         form.discovery-filter-bar method="get" action=(base) {
@@ -593,7 +593,7 @@ async fn page_receipt(
     user: &WebUser,
     entries: &[db::Entry],
     record_page: bool,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     // DOMParser parses fetched HTML with scripting disabled: omit receipts
     // there so parsing an automatic next page cannot mark its cards seen.
     if !record_page || entries.is_empty() {
@@ -709,7 +709,7 @@ pub(super) async fn search_cards(
     user: &WebUser,
     entries: &[db::Entry],
     term: &str,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let back = format!(
         "/search?{}",
         serde_urlencoded::to_string([("q", term)]).unwrap_or_default()

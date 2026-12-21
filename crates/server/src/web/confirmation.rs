@@ -39,7 +39,7 @@ fn review_content(
     message: &str,
     back: &str,
     pairs: &[(String, String)],
-) -> maud::Markup {
+) -> maud::Html {
     html! {
         section.auth-card.confirmation-card {
             h1 { (locale.text("confirmation-title")) }

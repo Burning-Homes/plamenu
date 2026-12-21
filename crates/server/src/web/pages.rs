@@ -9,7 +9,7 @@ use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::response::{IntoResponse, Redirect, Response};
 use fluent_bundle::FluentArgs;
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::account::{self, Account};
 use plamenu_db::status::{self, Status, StatusSearch};
 use plamenu_db::user::{self, ReadingExpandMedia, TimelineOrder, UserSettings};
@@ -272,11 +272,11 @@ pub struct PublicPage {
 
 /// A "Load older posts" link when the page came back full, keyset-paginated on
 /// the last id — the no-JS equivalent of infinite scroll.
-pub(super) fn older_link(base: &str, statuses: &[Status], limit: i64) -> Markup {
+pub(super) fn older_link(base: &str, statuses: &[Status], limit: i64) -> Html {
     older_link_localized(base, statuses, limit, Locale::default())
 }
 
-fn older_link_localized(base: &str, statuses: &[Status], limit: i64, locale: Locale) -> Markup {
+fn older_link_localized(base: &str, statuses: &[Status], limit: i64, locale: Locale) -> Html {
     if statuses.len() < usize::try_from(limit).unwrap_or(usize::MAX) {
         return html! {};
     }
@@ -427,7 +427,7 @@ fn older_link_rows(
     fetched: usize,
     limit: i64,
     locale: Locale,
-) -> Markup {
+) -> Html {
     if fetched < usize::try_from(limit).unwrap_or(usize::MAX) {
         return html! {};
     }
@@ -450,7 +450,7 @@ pub async fn bookmarks(
     State(state): State<AppState>,
     user: WebUser,
     Query(page): Query<BookmarkPage>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let viewer_id = user.current.account.id;
     let settings = settings_for(&user, &state).await?;
     let folders = if settings.bookmark_folders_enabled {
@@ -534,7 +534,7 @@ pub async fn favourites(
     State(state): State<AppState>,
     user: WebUser,
     Query(page): Query<Page>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let viewer_id = user.current.account.id;
     let settings = settings_for(&user, &state).await?;
     let entries = favourite::list(&state.pool, viewer_id, page.max_id, None, None, LIMIT).await?;
@@ -1260,7 +1260,7 @@ fn remote_history_panel(
     return_to: &str,
     clock: &ViewerClock,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let state_key = match snapshot.state.as_str() {
         "queued" => "profile-history-queued",
         "fetching" => "profile-history-fetching",
@@ -1336,7 +1336,7 @@ async fn group_post_form_for(
     tab: &ProfileTab,
     first_page: bool,
     facts: Option<&CommunityFacts>,
-) -> Result<Option<Markup>, ApiError> {
+) -> Result<Option<Html>, ApiError> {
     let Some(user) = session else { return Ok(None) };
     if !account.is_group() || !first_page || !matches!(tab, ProfileTab::Activity { .. }) {
         return Ok(None);
@@ -1471,11 +1471,7 @@ async fn community_facts(
 /// The community panel: NSFW marking, who may post, and the moderator roster.
 /// Rendered for every group profile, so a consumed community reads the way a
 /// hosted one does.
-fn community_panel(
-    locale: crate::web::i18n::Locale,
-    facts: &CommunityFacts,
-    hosted: bool,
-) -> Markup {
+fn community_panel(locale: crate::web::i18n::Locale, facts: &CommunityFacts, hosted: bool) -> Html {
     let posting_note = match (facts.posting, facts.hosted()) {
         (plamenu_db::group::PostingPolicy::Mods, _) => Some("community-posting-moderators"),
         (plamenu_db::group::PostingPolicy::Members, true) => {
@@ -1527,7 +1523,7 @@ async fn event_attendees_for(
     session: Option<&WebUser>,
     item: &plamenu_db::status::Status,
     csrf: &str,
-) -> Result<Option<Markup>, ApiError> {
+) -> Result<Option<Html>, ApiError> {
     let Some(user) = session else { return Ok(None) };
     let Some(event) = plamenu_db::status_event::find(&state.pool, item.id).await? else {
         return Ok(None);
@@ -1587,11 +1583,11 @@ fn tab_content(
     path: &str,
     base: &str,
     feed: &TabFeed,
-    featured: Option<&Markup>,
+    featured: Option<&Html>,
     featured_tags: &[plamenu_db::featured_tag::FeaturedTag],
     ctx: &view::Ctx,
     sort: GroupSort,
-) -> Markup {
+) -> Html {
     html! {
         @match tab {
             ProfileTab::Activity { .. } => {
@@ -1634,16 +1630,16 @@ async fn featured_content(
     account: &Account,
     viewer_id: Option<i64>,
     locale: Locale,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let featured = featured_accounts(state, account.id, viewer_id).await?;
     let collections =
         super::collections::profile_section(state, account, viewer_id, locale).await?;
-    if featured.is_empty() && collections.0.is_empty() {
+    if featured.is_empty() && collections.is_none() {
         return Ok(html! { p.empty { (locale.text("profile-nothing-featured")) } });
     }
     Ok(html! {
         (featured_section(&featured, locale))
-        (collections)
+        @if let Some(collections) = collections { (collections) }
     })
 }
 
@@ -1856,7 +1852,7 @@ async fn tab_feed(
 /// Featured where the owner's settings allow them. With both extras off
 /// there's only one section, so no strip at all (Mastodon renders a bare
 /// rule there).
-fn section_tabs(account: &Account, path: &str, tab: &ProfileTab, locale: Locale) -> Markup {
+fn section_tabs(account: &Account, path: &str, tab: &ProfileTab, locale: Locale) -> Html {
     // Featured is a person-only concept (endorsed accounts + collections), so a
     // group only ever offers Activity and Media.
     let show_featured = account.show_featured && !account.is_group();
@@ -1893,7 +1889,7 @@ fn section_tabs(account: &Account, path: &str, tab: &ProfileTab, locale: Locale)
 /// The Activity tab's reply/boost filter as a second selector — the four
 /// states of Mastodon's "Show replies" / "Show boosts" toggles, as plain
 /// links carrying the query flags.
-fn activity_filter(path: &str, replies: bool, boosts: bool, locale: Locale) -> Markup {
+fn activity_filter(path: &str, replies: bool, boosts: bool, locale: Locale) -> Html {
     let all = format!("{path}?replies=1");
     let posts_replies = format!("{path}?replies=1&boosts=0");
     let posts = format!("{path}?boosts=0");
@@ -1919,7 +1915,7 @@ fn activity_filter(path: &str, replies: bool, boosts: bool, locale: Locale) -> M
 /// The group page's sort selector: New / Hot / Top, with Top's time
 /// window as a second strip once Top is active — Lemmy's sorts on the same
 /// `tab_strip` control every profile selector uses.
-fn group_sort_selector(path: &str, sort: GroupSort, locale: Locale) -> Markup {
+fn group_sort_selector(path: &str, sort: GroupSort, locale: Locale) -> Html {
     use plamenu_db::group::TopWindow;
     let hot = GroupSort::Hot(0).href(path);
     let top = GroupSort::Top(TopWindow::Week, 0).href(path);
@@ -1981,7 +1977,7 @@ fn group_sort_selector(path: &str, sort: GroupSort, locale: Locale) -> Markup {
 
 /// The ranked sorts' pager: rank orders don't keyset, so Top/Hot page by
 /// number — a full page implies more may follow.
-fn next_page_link(base: &str, sort: GroupSort, fetched: usize, locale: Locale) -> Markup {
+fn next_page_link(base: &str, sort: GroupSort, fetched: usize, locale: Locale) -> Html {
     if fetched < usize::try_from(LIMIT).unwrap_or(usize::MAX) {
         return html! {};
     }
@@ -1996,7 +1992,7 @@ fn featured_tags_strip(
     path: &str,
     tags: &[plamenu_db::featured_tag::FeaturedTag],
     locale: Locale,
-) -> Markup {
+) -> Html {
     html! {
         @if !tags.is_empty() {
             nav aria-label=(locale.text("profile-featured-hashtags")) {
@@ -2063,7 +2059,7 @@ async fn silenced_stub_page(
 
 /// The banner shown above a silenced account's profile to a logged-in viewer,
 /// who otherwise sees the profile in full.
-fn silenced_notice(locale: Locale) -> Markup {
+fn silenced_notice(locale: Locale) -> Html {
     html! {
         div.profile-silenced-banner role="note" {
             (locale.text("profile-silenced-member"))
@@ -2108,7 +2104,7 @@ async fn featured_accounts(
 /// The endorsed accounts as compact cards on the Featured tab — Mastodon's
 /// "Profiles" heading there. Renders nothing when the profile features
 /// nobody.
-fn featured_section(featured: &[Value], locale: Locale) -> Markup {
+fn featured_section(featured: &[Value], locale: Locale) -> Html {
     html! {
         @if !featured.is_empty() {
             section.profile-featured {
@@ -2163,7 +2159,7 @@ fn moderation_badges(
     relation: Option<&Value>,
     sanctions: &Sanctions,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let flag = |key: &str| relation.and_then(|r| r.get(key)).and_then(Value::as_bool) == Some(true);
     let muting = flag("muting");
     let blocking = flag("blocking");
@@ -2242,7 +2238,7 @@ fn moderation_badges(
 /// The badges beside the display name: kind (Group/Bot), locked, and the
 /// account's publicly highlighted server roles — the same `roles` array
 /// 3rd-party clients render, coloured by each role's configured colour.
-fn identity_badges(account: &view::Account, locale: Locale) -> Markup {
+fn identity_badges(account: &view::Account, locale: Locale) -> Html {
     html! {
         @if account.video_channel() {
             span.profile__badge title=(locale.text("profile-video-channel")) {
@@ -2284,7 +2280,7 @@ fn profile_header(
     manage_group_href: Option<&str>,
     clock: &ViewerClock,
     locale: Locale,
-) -> Markup {
+) -> Html {
     // Signed-in viewers get external links in the bio/fields routed through the
     // in-app resolver (remote group descriptions link to sibling communities).
     let resolve_links = user.is_some();
@@ -2400,7 +2396,7 @@ fn profile_header(
     }
 }
 
-fn profile_banner(account: &view::Account<'_>) -> Markup {
+fn profile_banner(account: &view::Account<'_>) -> Html {
     html! {
         @if let Some(header) = account.header() {
             img.profile__header src=(header) alt=(account.header_description());
@@ -2423,7 +2419,7 @@ fn profile_menu(
     user: Option<&WebUser>,
     relation: Option<&Value>,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let url = account.url();
     let acct = account.display_acct();
     let return_to = account.profile_path();
@@ -2545,7 +2541,7 @@ fn profile_domain_form(
     confirm: Option<&str>,
     csrf: &str,
     return_to: &str,
-) -> Markup {
+) -> Html {
     let form_action = confirm.map_or(action, |_| view::CONFIRM_PATH);
     html! {
         form.status__menu-form method="post" action=(form_action) data-confirm=[confirm]
@@ -2562,7 +2558,7 @@ fn profile_domain_form(
 /// The follow / unfollow / cancel-request button, driven by the relationship
 /// entity. The per-follow settings (M32) render separately below the action
 /// cluster (`follow_settings_form`), so this stays a single button.
-fn follow_button(account: &view::Account, csrf: &str, relation: &Value, locale: Locale) -> Markup {
+fn follow_button(account: &view::Account, csrf: &str, relation: &Value, locale: Locale) -> Html {
     let following = relation.get("following").and_then(Value::as_bool) == Some(true);
     let requested = relation.get("requested").and_then(Value::as_bool) == Some(true);
     let (verb, label) = if following {
@@ -2602,7 +2598,7 @@ fn follow_settings_form(
     relation: &Value,
     posted_languages: &[String],
     locale: Locale,
-) -> Markup {
+) -> Html {
     let notifying = relation.get("notifying").and_then(Value::as_bool) == Some(true);
     let showing_reblogs = relation.get("showing_reblogs").and_then(Value::as_bool) == Some(true);
     let showing_replies = relation.get("showing_replies").and_then(Value::as_bool) == Some(true);
@@ -2672,7 +2668,7 @@ fn account_note_form(
     csrf: &str,
     relation: &Value,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let note = relation
         .get("note")
         .and_then(Value::as_str)
@@ -2936,7 +2932,7 @@ async fn status_region_fragment(
     user: &WebUser,
     id: i64,
     return_to: Option<&str>,
-    render: impl for<'a> FnOnce(&view::Status<'a>, &view::Ctx<'a>) -> Option<Markup>,
+    render: impl for<'a> FnOnce(&view::Status<'a>, &view::Ctx<'a>) -> Option<Html>,
 ) -> Result<Response, ApiError> {
     let viewer_id = user.current.account.id;
     let Some(status) = status::find_by_id(&state.pool, id).await? else {
@@ -3068,7 +3064,7 @@ async fn engagement_accounts(
     state: &AppState,
     ids: &[i64],
     viewer: Option<i64>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let accounts = render_accounts_by_ids(&state.pool, &state.config.domain, ids, viewer).await?;
     Ok(html! {
         @if accounts.is_empty() {
@@ -3306,7 +3302,7 @@ pub(crate) struct EditComposerEcho<'a> {
     pub content_type: &'a str,
     pub quote_policy: Option<&'a str>,
     pub media: Option<&'a [Value]>,
-    pub preview: Option<Markup>,
+    pub preview: Option<Html>,
     pub error: Option<&'a str>,
 }
 
@@ -3317,7 +3313,7 @@ pub(crate) async fn render_edit_composer(
     user: &WebUser,
     stored: &Status,
     echo: EditComposerEcho<'_>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let entity = render_status(
         &state.pool,
         &state.config.domain,
@@ -3605,7 +3601,7 @@ fn report_form(
     candidates: &[Status],
     lead_id: Option<i64>,
     local_domain: &str,
-) -> Markup {
+) -> Html {
     let locale = user.locale;
     let categories = report_categories(!rules.is_empty());
     // From a post the report leads with that post pre-checked; from a profile
@@ -3702,7 +3698,7 @@ fn report_form(
 
 /// The post-submission view: Mastodon's "thanks for reporting" step, with its
 /// take-action-while-we-review mute/block shortcuts.
-fn report_done(user: &WebUser, target: &Account, acct: &str, back: &str) -> Markup {
+fn report_done(user: &WebUser, target: &Account, acct: &str, back: &str) -> Html {
     let locale = user.locale;
     let mut args = FluentArgs::new();
     args.set("account", acct);
@@ -4538,7 +4534,7 @@ pub async fn conversations(
     State(state): State<AppState>,
     user: WebUser,
     Query(page): Query<Page>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let viewer_id = user.current.account.id;
     let rows =
         plamenu_db::conversation::list(&state.pool, viewer_id, page.max_id, None, None, LIMIT)
@@ -5044,7 +5040,7 @@ pub async fn compose_page(
     State(state): State<AppState>,
     user: WebUser,
     Query(query): Query<ComposeQuery>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let viewer_id = user.current.account.id;
     // Resolve the reply/quote target so the composer can show what it's
     // attached to; an unviewable or missing target just drops the context.
@@ -5315,7 +5311,7 @@ pub(crate) struct ComposerEcho<'a> {
     pub media: &'a [Value],
     /// The rendered preview card (a `Preview` submit); `None` on an error-only
     /// re-render.
-    pub preview: Option<Markup>,
+    pub preview: Option<Html>,
     pub error: Option<&'a str>,
 }
 
@@ -5326,7 +5322,7 @@ pub(crate) async fn render_preview_card(
     state: &AppState,
     user: &WebUser,
     preview: &Value,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let viewer = user.current.account.id.to_string();
     let ctx = view::Ctx {
         csrf: None,
@@ -5349,7 +5345,7 @@ pub(crate) async fn render_composer(
     state: &AppState,
     user: &WebUser,
     echo: ComposerEcho<'_>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let enabled = user::posting_languages(&state.pool, user.current.user.id).await?;
     let languages = languages::enabled(enabled.as_deref());
     let limits = compose_limits(state).await?;
@@ -5561,7 +5557,7 @@ pub async fn terms_of_service(
                         p.muted { (effective) }
                     }
                     div.static-page__text {
-                        (maud::PreEscaped(crate::routes::api::markdown_html(
+                        (maud::Html::from_already_escaped(crate::routes::api::markdown_html(
                             &tos.text.replace("%{domain}", &state.config.account_domain),
                         )))
                     }

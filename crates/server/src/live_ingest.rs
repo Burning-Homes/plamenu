@@ -1019,10 +1019,14 @@ fn rtmps_acceptor(config: &LiveRtmpsConfig) -> io::Result<TlsAcceptor> {
     }
     let key = PrivateKeyDer::from_pem_file(&config.key)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-    let tls = tokio_rustls::rustls::ServerConfig::builder()
-        .with_no_client_auth()
-        .with_single_cert(certs, key)
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    let tls = tokio_rustls::rustls::ServerConfig::builder_with_provider(Arc::new(
+        tokio_rustls::rustls::crypto::aws_lc_rs::default_provider(),
+    ))
+    .with_safe_default_protocol_versions()
+    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?
+    .with_no_client_auth()
+    .with_single_cert(certs, key)
+    .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
     Ok(TlsAcceptor::from(Arc::new(tls)))
 }
 

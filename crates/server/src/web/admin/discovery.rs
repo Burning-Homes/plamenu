@@ -6,7 +6,7 @@ use axum::{
     extract::{Path, Query, State},
     response::{IntoResponse, Redirect, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::{discovery_store as db, role::permission};
 use serde::Deserialize;
 
@@ -42,14 +42,14 @@ pub struct PageQuery {
     refused: Option<usize>,
 }
 
-fn checkbox(admin: &WebAdmin, name: &str, label: &str, checked: bool) -> Markup {
+fn checkbox(admin: &WebAdmin, name: &str, label: &str, checked: bool) -> Html {
     html! {label.admin-check {
         input type="checkbox" name=(name) value="1" checked[checked];
         span {(admin.user.locale.text(label))}
     }}
 }
 
-fn mechanisms(admin: &WebAdmin, s: &db::Settings, names: &[&str]) -> Markup {
+fn mechanisms(admin: &WebAdmin, s: &db::Settings, names: &[&str]) -> Html {
     html! {div.discovery-options {
         @for name in names {
             (checkbox(admin,name,&format!("discovery-mechanism-{}",name.replace('_',"-")),
@@ -58,7 +58,7 @@ fn mechanisms(admin: &WebAdmin, s: &db::Settings, names: &[&str]) -> Markup {
     }}
 }
 
-fn controls(admin: &WebAdmin, s: &db::Settings) -> Markup {
+fn controls(admin: &WebAdmin, s: &db::Settings) -> Html {
     let l = admin.user.locale;
     html! {
         form.discovery-panel.discovery-policy method="post" action="/web/admin/discovery/settings" {
@@ -92,7 +92,7 @@ fn controls(admin: &WebAdmin, s: &db::Settings) -> Markup {
     }
 }
 
-fn add_source(admin: &WebAdmin) -> Markup {
+fn add_source(admin: &WebAdmin) -> Html {
     let l = admin.user.locale;
     html! {
         form.discovery-add method="post" action="/web/admin/discovery/sources" {
@@ -108,7 +108,7 @@ fn add_source(admin: &WebAdmin) -> Markup {
     }
 }
 
-fn source_card(admin: &WebAdmin, source: &db::Source) -> Markup {
+fn source_card(admin: &WebAdmin, source: &db::Source) -> Html {
     let l = admin.user.locale;
     let now = time::OffsetDateTime::now_utc();
     let status = if !source.enabled {
@@ -154,7 +154,7 @@ fn source_card(admin: &WebAdmin, source: &db::Source) -> Markup {
     }}
 }
 
-fn overview(admin: &WebAdmin, s: &db::Settings, d: &db::Diagnostics) -> Markup {
+fn overview(admin: &WebAdmin, s: &db::Settings, d: &db::Diagnostics) -> Html {
     let l = admin.user.locale;
     html! {
         dl.discovery-metrics {

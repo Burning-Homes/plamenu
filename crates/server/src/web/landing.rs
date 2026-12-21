@@ -12,7 +12,7 @@
 use axum::extract::State;
 use axum::response::{IntoResponse, Redirect, Response};
 use fluent_bundle::FluentArgs;
-use maud::{Markup, PreEscaped, html};
+use maud::{Html, html};
 use plamenu_db::{account, relay, role, rule, status, terms_of_service};
 use serde_json::{Value, json};
 
@@ -97,7 +97,7 @@ struct LandingPage<'a> {
     signup_open: bool,
     stats: Option<LandingStats>,
     /// The extended description, already rendered from markdown.
-    about: Option<String>,
+    about: Option<Html>,
 }
 
 /// The `/` welcome page for signed-out visitors (signed-in ones get their
@@ -127,8 +127,11 @@ pub async fn landing(state: &AppState, locale: Locale) -> Result<Response, ApiEr
         tagline: &settings.site_short_description,
         signup_open,
         stats: counters,
-        about: (!settings.site_extended_description.is_empty())
-            .then(|| crate::routes::api::markdown_html(&settings.site_extended_description)),
+        about: (!settings.site_extended_description.is_empty()).then(|| {
+            Html::from_already_escaped(crate::routes::api::markdown_html(
+                &settings.site_extended_description,
+            ))
+        }),
     };
     let content = landing_markup(&page, locale);
     let meta = super::meta::instance_page(state, "/", locale).await?;
@@ -143,7 +146,7 @@ pub async fn landing(state: &AppState, locale: Locale) -> Result<Response, ApiEr
     .into_response())
 }
 
-fn landing_markup(page: &LandingPage, locale: Locale) -> Markup {
+fn landing_markup(page: &LandingPage, locale: Locale) -> Html {
     html! {
         section.landing {
             header.landing__hero {
@@ -167,7 +170,7 @@ fn landing_markup(page: &LandingPage, locale: Locale) -> Markup {
             @if let Some(about) = &page.about {
                 // The operator's extended description, deliberately untitled:
                 // it introduces the server in its own words.
-                section.landing__section.landing__about { (PreEscaped(about)) }
+                section.landing__section.landing__about { (about) }
             }
             footer.landing__footer {
                 a href=(crate::SOURCE_URL) { "Plamenu " (crate::VERSION) }
@@ -178,7 +181,7 @@ fn landing_markup(page: &LandingPage, locale: Locale) -> Markup {
 
 /// The counters as three compact labelled lines — this server, the wider
 /// network, and (only while any is connected) the relay subscriptions.
-fn stats_block(stats: LandingStats, locale: Locale) -> Markup {
+fn stats_block(stats: LandingStats, locale: Locale) -> Html {
     html! {
         div.landing__stats {
             (stat_row("landing-stats-server", &[
@@ -202,7 +205,7 @@ fn stats_block(stats: LandingStats, locale: Locale) -> Markup {
 }
 
 /// One stats line: a scope label followed by dot-separated figures.
-fn stat_row(scope_id: &str, figures: &[(u64, &str)], locale: Locale) -> Markup {
+fn stat_row(scope_id: &str, figures: &[(u64, &str)], locale: Locale) -> Html {
     html! {
         p.landing__stat-row {
             span.landing__stat-scope { (locale.text(scope_id)) }
@@ -218,7 +221,7 @@ fn stat_row(scope_id: &str, figures: &[(u64, &str)], locale: Locale) -> Markup {
 
 /// One `value unit` figure: the message's plural form selects on `$count`
 /// while the styled, digit-grouped value rides along as `$value` markup.
-fn stat_figure(value: u64, unit_id: &str, locale: Locale) -> Markup {
+fn stat_figure(value: u64, unit_id: &str, locale: Locale) -> Html {
     let styled = html! { span.landing__stat-value { (fmt_count(value, locale)) } };
     let mut args = FluentArgs::new();
     args.set("count", value);
@@ -240,7 +243,7 @@ fn fmt_count(n: u64, locale: Locale) -> String {
     out
 }
 
-fn rules_list(rules: &[rule::Rule]) -> Markup {
+fn rules_list(rules: &[rule::Rule]) -> Html {
     html! {
         ol.landing__rules {
             @for rule in rules {

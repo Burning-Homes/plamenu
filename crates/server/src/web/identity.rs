@@ -14,10 +14,10 @@ use axum::{
     extract::{Query, State},
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 use serde_json::Value;
 
-pub fn profile_proofs(proofs: &[Value], account_id: i64, locale: Locale) -> Markup {
+pub fn profile_proofs(proofs: &[Value], account_id: i64, locale: Locale) -> Html {
     html! {
         @if !proofs.is_empty() {
             details.profile-identity-proofs {

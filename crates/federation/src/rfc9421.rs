@@ -16,11 +16,10 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD as BASE64;
 use http::HeaderMap;
-use rsa::RsaPublicKey;
+use rsa::PublicKey;
 use rsa::pkcs1::DecodeRsaPublicKey;
 use rsa::pkcs1v15::Signature as RsaSignature;
 use rsa::pkcs8::DecodePublicKey;
-use rsa::sha2::Sha256 as RsaSha256;
 use rsa::signature::Verifier;
 use sha2::{Digest, Sha256};
 
@@ -461,12 +460,12 @@ impl PreparedRfc9421 {
         // Tolerate the same PEM sloppiness as draft-cavage verification.
         let normalized = public_key_pem.replace('\r', "");
         let trimmed = normalized.trim();
-        let key = RsaPublicKey::from_public_key_pem(trimmed)
-            .or_else(|_| RsaPublicKey::from_pkcs1_pem(trimmed))
+        let key = PublicKey::from_public_key_pem(trimmed)
+            .or_else(|_| PublicKey::from_pkcs1_pem(trimmed))
             .map_err(|_| SignatureError::BadPublicKey)?;
         let signature = RsaSignature::try_from(self.signature.as_slice())
             .map_err(|_| SignatureError::Invalid)?;
-        rsa::pkcs1v15::VerifyingKey::<RsaSha256>::new(key)
+        rsa::pkcs1v15::VerifyingKey::<Sha256>::new(key)
             .verify(self.base.as_bytes(), &signature)
             .map_err(|_| SignatureError::Invalid)
     }

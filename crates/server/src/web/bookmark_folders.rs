@@ -6,7 +6,7 @@ use axum::extract::{Form, Path, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::bookmark::{self, folders};
 use serde::Deserialize;
 
@@ -52,7 +52,7 @@ pub(super) fn trigger(
     back: &str,
     locale: Locale,
     selected: &str,
-) -> Markup {
+) -> Html {
     let inactive = locale.text("status-action-bookmark");
     let active = locale.text("bookmark-folders-edit");
     let title = if status.bookmarked() {
@@ -80,7 +80,7 @@ pub(super) fn navigation(
     folders: &[folders::Folder],
     selected: Option<i64>,
     locale: Locale,
-) -> Markup {
+) -> Html {
     html! {
         nav.bookmark-folders__nav aria-label=(locale.text("bookmark-folders-title")) {
             a href="/bookmarks" aria-current=[selected.is_none().then_some("page")] { (locale.text("bookmark-folders-all")) }
@@ -104,7 +104,7 @@ async fn require_enabled(state: &AppState, user: &WebUser) -> Result<(), ApiErro
     }
 }
 
-fn name_input(label: &str, name: &str, value: &str, required: bool) -> Markup {
+fn name_input(label: &str, name: &str, value: &str, required: bool) -> Html {
     html! {
         label.settings-field {
             span.settings-field__label { (label) }
@@ -131,16 +131,12 @@ fn duplicate(err: &plamenu_db::DbError) -> bool {
         if e.constraint() == Some("bookmark_folders_name"))
 }
 
-async fn manage(State(state): State<AppState>, user: WebUser) -> Result<Markup, ApiError> {
+async fn manage(State(state): State<AppState>, user: WebUser) -> Result<Html, ApiError> {
     require_enabled(&state, &user).await?;
     manager(&state, &user, None).await
 }
 
-async fn manager(
-    state: &AppState,
-    user: &WebUser,
-    error: Option<&str>,
-) -> Result<Markup, ApiError> {
+async fn manager(state: &AppState, user: &WebUser, error: Option<&str>) -> Result<Html, ApiError> {
     let folders = folders::list(&state.pool, user.current.account.id, None).await?;
     let locale = user.locale;
     let title = locale.text("bookmark-folders-manage");
@@ -274,7 +270,7 @@ async fn picker(
     user: WebUser,
     Path(id): Path<i64>,
     Query(query): Query<PickerQuery>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     require_enabled(&state, &user).await?;
     actions::bookmark_target(&state, &user.current.account, id).await?;
     let back = safe_return(query.return_to.as_deref(), "/bookmarks");
@@ -325,7 +321,7 @@ pub(super) async fn directory<'a>(
     Ok(list)
 }
 
-pub(super) fn template(user: &WebUser) -> Markup {
+pub(super) fn template(user: &WebUser) -> Html {
     html! {
         @if let Some(folders) = user.bookmark_folders.get() {
             template data-bookmark-template {
@@ -342,7 +338,7 @@ fn panel(
     locale: Locale,
     choices: &[folders::Folder],
     fragment: bool,
-) -> Markup {
+) -> Html {
     let change = format!("{base}/bookmark-folders/change");
     html! {
         section.bookmark-picker data-bookmark-panel aria-label=(locale.text("bookmark-folders-title")) {
@@ -372,14 +368,14 @@ fn panel(
     }
 }
 
-fn action_fields(csrf: &str, back: &str) -> Markup {
+fn action_fields(csrf: &str, back: &str) -> Html {
     html! {
         input type="hidden" name="csrf" value=(csrf);
         input type="hidden" name="return_to" value=(back);
     }
 }
 
-fn folder_choice(action: &str, csrf: &str, back: &str, folder: &folders::Folder) -> Markup {
+fn folder_choice(action: &str, csrf: &str, back: &str, folder: &folders::Folder) -> Html {
     html! {
         form.status__menu-form method="post" action=(action) data-bookmark-choice {
             (action_fields(csrf, back))

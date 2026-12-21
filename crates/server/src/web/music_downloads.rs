@@ -12,7 +12,7 @@ use axum::{
     http::header,
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 #[derive(Default, serde::Deserialize)]
 pub struct Page {
     kind: Option<String>,
@@ -55,7 +55,7 @@ fn request(
     }
     Ok(input)
 }
-fn response(user: &WebUser, body: &Markup) -> Response {
+fn response(user: &WebUser, body: &Html) -> Response {
     (
         [
             (header::CACHE_CONTROL, "private, no-store"),
@@ -120,7 +120,7 @@ fn status(state: &str) -> &'static str {
         _ => "music-download-cancelled",
     }
 }
-fn actions(user: &WebUser, row: &Download) -> Markup {
+fn actions(user: &WebUser, row: &Download) -> Html {
     let l = user.locale;
     html! {
         @if matches!(row.state.as_str(),"queued"|"running") {form method="post" action=(format!("/web/music/downloads/{}/cancel",row.id)){
@@ -236,16 +236,16 @@ pub async fn delete(
 ) -> Result<Response, ApiError> {
     mutate(&state, &user, id, &body, false).await
 }
-pub(super) fn link(user: &WebUser, kind: &str, id: i64) -> Markup {
+pub(super) fn link(user: &WebUser, kind: &str, id: i64) -> Html {
     html! {p{a href=(format!("/music/downloads?kind={kind}&id={id}")){(user.locale.text("music-download-create"))}}}
 }
 
-pub(super) fn selection_form(user: &WebUser) -> Markup {
+pub(super) fn selection_form(user: &WebUser) -> Html {
     html! {form id="music-download-selection" method="post" action="/web/music/downloads/create" {
         input type="hidden" name="csrf" value=(user.csrf);
         button type="submit"{(user.locale.text("music-download-selected"))}
     }}
 }
-pub(super) fn checkbox(user: &WebUser, kind: &str, id: i64) -> Markup {
+pub(super) fn checkbox(user: &WebUser, kind: &str, id: i64) -> Html {
     html! {label {input form="music-download-selection" type="checkbox" name=(format!("{kind}_id")) value=(id);(user.locale.text("music-download-select"))}}
 }

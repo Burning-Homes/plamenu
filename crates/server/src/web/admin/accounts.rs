@@ -8,7 +8,7 @@ use axum::body::Bytes;
 use axum::extract::{Form, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::account::{self, Account};
 use plamenu_db::admin_account::{self, AdminAccountFilter, AdminAccountView};
 use plamenu_db::role::{self, Role, permission};
@@ -760,7 +760,7 @@ pub async fn show(
 /// `DELETE /api/v1/admin/accounts/{id}`. Guarded by re-typing the handle
 /// (checked server-side, so it works without JS) and never offered on the
 /// moderator's own account.
-fn danger_section(locale: crate::web::i18n::Locale, id: i64, csrf: &str, handle: &str) -> Markup {
+fn danger_section(locale: crate::web::i18n::Locale, id: i64, csrf: &str, handle: &str) -> Html {
     html! {
         details.admin-form {
             summary { (locale.text("staff-delete-account-permanently")) }
@@ -789,7 +789,7 @@ fn user_access_section(
     id: i64,
     csrf: &str,
     mailer_enabled: bool,
-) -> Markup {
+) -> Html {
     html! {
         details.admin-form {
             summary { (locale.text("staff-user-access")) }
@@ -842,7 +842,7 @@ fn role_section(
     csrf: &str,
     assignable: &[&Role],
     current: Option<&Role>,
-) -> Markup {
+) -> Html {
     let current_id = current.map(|r| r.id);
     html! {
         details.admin-form {
@@ -873,7 +873,7 @@ fn notes_section(
     csrf: &str,
     notes: &[account_moderation_note::ModerationNote],
     clock: &ViewerClock,
-) -> Markup {
+) -> Html {
     html! {
         section.admin-notes {
             h3 { (clock.locale().text("staff-moderator-notes")) }
@@ -904,7 +904,7 @@ fn notes_section(
 }
 
 /// The read-only strike-history audit list.
-fn strikes_section(warnings: &[account_warning::AccountWarning], clock: &ViewerClock) -> Markup {
+fn strikes_section(warnings: &[account_warning::AccountWarning], clock: &ViewerClock) -> Html {
     html! {
         section.admin-strikes {
             h3 { (clock.locale().text("staff-strike-history")) }
@@ -1631,7 +1631,7 @@ pub(super) fn special_kind(account: &Account) -> Option<&'static str> {
 }
 
 /// A short status label mirroring Mastodon's account-state precedence.
-fn status_badge(locale: crate::web::i18n::Locale, view: &AdminAccountView) -> Markup {
+fn status_badge(locale: crate::web::i18n::Locale, view: &AdminAccountView) -> Html {
     let (label, class) = if view.account.suspended() {
         (&locale.text("staff-suspended"), "is-suspended")
     } else if view.disabled {
@@ -1648,7 +1648,7 @@ fn status_badge(locale: crate::web::i18n::Locale, view: &AdminAccountView) -> Ma
 
 /// Compact registration context for list review. Raw values remain inside the
 /// existing admin permission boundary and are never copied into logs.
-fn registration_summary(locale: crate::web::i18n::Locale, view: &AdminAccountView) -> Markup {
+fn registration_summary(locale: crate::web::i18n::Locale, view: &AdminAccountView) -> Html {
     if !view.has_user {
         return html! { span.admin-table__sub { (locale.text("staff-not-a-local-registration")) } };
     }

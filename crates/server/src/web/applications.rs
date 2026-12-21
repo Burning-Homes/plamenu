@@ -16,7 +16,7 @@ use axum::body::Bytes;
 use axum::extract::{Path, Query, State};
 use axum::response::{IntoResponse, Response};
 use fluent_bundle::FluentArgs;
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::oauth::{self, App};
 use time::OffsetDateTime;
 
@@ -200,7 +200,7 @@ pub async fn new_page(user: WebUser, Query(query): Query<SettingsQuery>) -> Resp
 }
 
 /// The shared create/edit fields. `existing` pre-fills for the manage page.
-fn app_fieldset(legend: &str, existing: Option<&App>, locale: Locale) -> Markup {
+fn app_fieldset(legend: &str, existing: Option<&App>, locale: Locale) -> Html {
     let name = existing.map_or_default(|a| a.name.as_str());
     let website = existing
         .and_then(|a| a.website.as_deref())
@@ -320,7 +320,7 @@ fn credentials_table(
     client_secret: Option<&str>,
     access_token: &str,
     locale: Locale,
-) -> Markup {
+) -> Html {
     html! {
         (view::data_table(&html! {
             tbody {

@@ -7,7 +7,7 @@
 
 use base64::Engine;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
-use rsa::RsaPublicKey;
+use rsa::PublicKey;
 use rsa::pkcs1::{DecodeRsaPublicKey, EncodeRsaPublicKey};
 use rsa::pkcs8::{DecodePublicKey, EncodePublicKey, LineEnding};
 use thiserror::Error;
@@ -112,7 +112,7 @@ pub fn decode_public(value: &str) -> Result<PublicMultikey, MultikeyError> {
         return Ok(PublicMultikey::MlDsa44(Box::new(key)));
     }
     if let Some(raw) = bytes.strip_prefix(&RSA_PUB_PREFIX) {
-        let key = RsaPublicKey::from_pkcs1_der(raw).map_err(|_| MultikeyError::BadRsa)?;
+        let key = PublicKey::from_pkcs1_der(raw).map_err(|_| MultikeyError::BadRsa)?;
         let pem = key
             .to_public_key_pem(LineEnding::LF)
             .map_err(|_| MultikeyError::BadRsa)?;
@@ -187,7 +187,7 @@ pub fn decode_ed25519_private(value: &str) -> Result<[u8; 32], MultikeyError> {
 /// serviceable without the FEP-521a mirror of its legacy key.
 #[must_use]
 pub fn encode_rsa_public(public_key_pem: &str) -> Option<String> {
-    let der = RsaPublicKey::from_public_key_pem(public_key_pem)
+    let der = PublicKey::from_public_key_pem(public_key_pem)
         .ok()?
         .to_pkcs1_der()
         .ok()?;
@@ -276,7 +276,7 @@ mod tests {
             .into_vec()
             .unwrap();
         let der = der.strip_prefix(&RSA_PUB_PREFIX[..]).unwrap();
-        let decoded = rsa::RsaPublicKey::from_pkcs1_der(der).unwrap();
+        let decoded = rsa::PublicKey::from_pkcs1_der(der).unwrap();
         assert_eq!(
             decoded
                 .to_public_key_pem(rsa::pkcs8::LineEnding::LF)

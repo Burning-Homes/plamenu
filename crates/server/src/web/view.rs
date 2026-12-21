@@ -7,12 +7,12 @@
 //! reconstructs entities of its own, it cannot drift from the API.
 //!
 //! Status `content` (and account `note`) arrive as server-sanitised HTML, so
-//! they are emitted with `PreEscaped`; every other field is escaped by `maud`.
+//! they are emitted with `Html::from_already_escaped`; every other field is escaped by `maud`.
 
 use std::collections::HashMap;
 
 use fluent_bundle::FluentArgs;
-use maud::{Markup, PreEscaped, html};
+use maud::{Html, html};
 use plamenu_ap::emoji::replace_shortcodes;
 use plamenu_ap::text::escape_html;
 use serde_json::Value;
@@ -28,7 +28,7 @@ use crate::web::thread;
 
 pub(crate) const CONFIRM_PATH: &str = "/web/confirm";
 
-pub(crate) fn confirmation_fields(action: &str, message: Option<&str>) -> Markup {
+pub(crate) fn confirmation_fields(action: &str, message: Option<&str>) -> Html {
     html! {
         @if let Some(message) = message {
             input type="hidden" name="confirm_action" value=(action);
@@ -41,9 +41,9 @@ pub(crate) fn confirmation_fields(action: &str, message: Option<&str>) -> Markup
 /// what Mastodon's client-side `emojify` does, applied at render time.
 /// `html` is already-sanitised markup: text between tags is rewritten,
 /// anything inside a tag (attribute values, URLs) is left alone.
-pub(super) fn emojify(html: &str, emojis: &[Value]) -> Markup {
+pub(super) fn emojify(html: &str, emojis: &[Value]) -> Html {
     if emojis.is_empty() {
-        return PreEscaped(html.to_owned());
+        return Html::from_already_escaped(html.to_owned());
     }
     let urls: HashMap<&str, &str> = emojis
         .iter()
@@ -65,7 +65,7 @@ pub(super) fn emojify(html: &str, emojis: &[Value]) -> Markup {
             urls.get(code).map(|url| emoji_img(code, url))
         }));
         if tag_onward.is_empty() {
-            return PreEscaped(out);
+            return Html::from_already_escaped(out);
         }
         let tag_end = tag_onward.find('>').map_or(tag_onward.len(), |i| i + 1);
         out.push_str(&tag_onward[..tag_end]);
@@ -304,7 +304,7 @@ fn in_app_href(href: &str, mentions: &[Value], tags: &[Value]) -> Option<String>
 
 /// [`emojify`] for a plain-text field (display name, CW text, poll option):
 /// the text is HTML-escaped first, then the references are swapped.
-fn emojify_text(text: &str, emojis: &[Value]) -> Markup {
+fn emojify_text(text: &str, emojis: &[Value]) -> Html {
     emojify(&html! { (text) }.into_string(), emojis)
 }
 
@@ -389,7 +389,7 @@ impl Account<'_> {
     }
 
     /// The display name with custom emoji applied, ready to embed.
-    pub fn name_markup(&self) -> Markup {
+    pub fn name_markup(&self) -> Html {
         emojify_text(self.name(), self.emojis())
     }
 
@@ -402,7 +402,7 @@ impl Account<'_> {
     /// resolver so links to federated actors/posts open our local copy — the
     /// case that matters for remote group descriptions (Lemmy communities link
     /// to sibling communities, users and posts on their home server).
-    pub fn note_markup(&self, resolve: bool) -> Markup {
+    pub fn note_markup(&self, resolve: bool) -> Html {
         let html = if resolve {
             rewrite_content_links(self.note_html(), &[], &[], true)
         } else {
@@ -475,7 +475,7 @@ impl Account<'_> {
     /// sanitised `value` HTML), custom emoji applied to both, plus whether the
     /// row's link is rel="me"-verified. Empty rows are dropped so the
     /// profile only shows filled-in fields.
-    pub fn fields(&self, resolve: bool) -> Vec<(Markup, Markup, bool)> {
+    pub fn fields(&self, resolve: bool) -> Vec<(Html, Html, bool)> {
         self.0
             .get("fields")
             .and_then(Value::as_array)
@@ -655,13 +655,13 @@ impl<'a> Status<'a> {
     }
 
     /// The sanitised content HTML with the link pass and custom emoji applied.
-    pub fn content_markup(&self, resolve: bool) -> Markup {
+    pub fn content_markup(&self, resolve: bool) -> Html {
         let content =
             rewrite_content_links(self.content_html(), self.mentions(), self.tags(), resolve);
         emojify(&content, self.emojis())
     }
 
-    fn content_with_players(&self, ctx: &Ctx) -> Markup {
+    fn content_with_players(&self, ctx: &Ctx) -> Html {
         let content = rewrite_content_links(
             self.content_html(),
             self.mentions(),
@@ -716,7 +716,7 @@ impl<'a> Status<'a> {
     }
 
     /// The content warning with custom emoji applied, ready to embed.
-    pub fn spoiler_markup(&self) -> Markup {
+    pub fn spoiler_markup(&self) -> Html {
         emojify_text(self.spoiler_text(), self.emojis())
     }
 
@@ -1233,7 +1233,7 @@ fn filter_verdict(status: &Status, ctx: &Ctx, detail: bool) -> FilterVerdict {
 
 /// The collapsed-post bar: "Filtered: {names}" with the whole bar as the
 /// no-JS show-anyway toggle, wrapping the gated markup.
-fn filter_bar(titles: &[String], gated: &Markup, locale: Locale) -> Markup {
+fn filter_bar(titles: &[String], gated: &Html, locale: Locale) -> Html {
     let mut args = FluentArgs::new();
     args.set("filters", titles.join(", "));
     html! {
@@ -1408,7 +1408,7 @@ impl AdminTargetLinks {
         self.target.is_none() && self.server.is_none()
     }
 
-    fn markup(&self) -> Markup {
+    fn markup(&self) -> Html {
         html! {
             @if let Some((href, label)) = &self.target {
                 a.status__menu-item href=(href) { (label) }
@@ -1429,7 +1429,7 @@ pub fn account_privileged_menu(
     admin: AdminCapabilities,
     manage_group_href: Option<&str>,
     locale: Locale,
-) -> Option<Markup> {
+) -> Option<Html> {
     let links = AdminTargetLinks::for_account(account, admin, locale);
     let borrow_href =
         (admin.manage_custom_emojis && account.is_remote() && !account.emojis().is_empty())
@@ -1461,7 +1461,7 @@ pub fn account_privileged_menu(
 /// An inline SVG icon (24×24, `currentColor`, feather-style). Unknown names
 /// render nothing.
 #[allow(clippy::too_many_lines)]
-pub fn icon(name: &str) -> Markup {
+pub fn icon(name: &str) -> Html {
     let path = match name {
         "music" => {
             r#"<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>"#
@@ -1630,13 +1630,13 @@ pub fn icon(name: &str) -> Markup {
         }
         _ => "",
     };
-    PreEscaped(format!(
+    Html::from_already_escaped(format!(
         r#"<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">{path}</svg>"#,
     ))
 }
 
 /// A single status (or boost) as a timeline/thread card.
-pub fn status_card(status: &Status, ctx: &Ctx) -> Markup {
+pub fn status_card(status: &Status, ctx: &Ctx) -> Html {
     status_article(status, ctx, false, true)
 }
 
@@ -1644,7 +1644,7 @@ pub fn status_card(status: &Status, ctx: &Ctx) -> Markup {
 /// content warning, media, poll) but without the interaction bar or reactions.
 /// Used where a post is shown for reference rather than for interaction — the
 /// admin trends review queue.
-pub fn status_preview(status: &Status, ctx: &Ctx) -> Markup {
+pub fn status_preview(status: &Status, ctx: &Ctx) -> Html {
     status_article(status, ctx, false, false)
 }
 
@@ -1652,11 +1652,11 @@ pub fn status_preview(status: &Status, ctx: &Ctx) -> Markup {
 /// Mastodon's detail treatment — full timestamp, client application,
 /// visibility / language / quote policy spelled out, and an engagement
 /// summary (its counts become links once the lists exist).
-pub fn status_detail(status: &Status, ctx: &Ctx) -> Markup {
+pub fn status_detail(status: &Status, ctx: &Ctx) -> Html {
     status_article(status, ctx, true, true)
 }
 
-fn status_article(status: &Status, ctx: &Ctx, detail: bool, interactions: bool) -> Markup {
+fn status_article(status: &Status, ctx: &Ctx, detail: bool, interactions: bool) -> Html {
     // A soft-deleted thread stub renders a dedicated muted tombstone — no
     // author block, no interaction bar, no media affordances — instead of
     // dressing the placeholder entity up as a real card. It keeps the article
@@ -1753,7 +1753,7 @@ fn status_article(status: &Status, ctx: &Ctx, detail: bool, interactions: bool) 
 /// boosted by …" when the card is the post itself. The whole sentence is
 /// one translatable unit with the linked names interpolated, so a language
 /// that puts the verb elsewhere can.
-fn booster_line(boosters: &[Value], also: bool, locale: Locale) -> Markup {
+fn booster_line(boosters: &[Value], also: bool, locale: Locale) -> Html {
     let message = if also {
         "status-also-boosted-by"
     } else {
@@ -1774,7 +1774,7 @@ fn booster_line(boosters: &[Value], also: bool, locale: Locale) -> Markup {
 /// The linked booster names, capped at [`collapse::split_boosters`]'s cut with
 /// "and N others" standing in for the rest. Each name carries the moderation
 /// data attributes so muting one booster dims that name alone.
-fn booster_names(boosters: &[Value], locale: Locale) -> Markup {
+fn booster_names(boosters: &[Value], locale: Locale) -> Html {
     let (named, others) = collapse::split_boosters(boosters);
     let rest = if others > 0 {
         let mut args = FluentArgs::new();
@@ -1835,7 +1835,7 @@ fn booster_domains_attr(boosters: &[Value]) -> Option<String> {
 /// Publication context from the shared status entity. A wrapper's own context
 /// line is omitted here to avoid duplication; other channels/communities still
 /// accompany the author's post, including through an ordinary person's boost.
-fn group_attribution_banner(status: &Status, locale: Locale, wrapper: Option<&str>) -> Markup {
+fn group_attribution_banner(status: &Status, locale: Locale, wrapper: Option<&str>) -> Html {
     let groups = status.group_attribution();
     let channels = status.channel_attribution();
     if groups.is_empty() && channels.is_empty() {
@@ -1864,7 +1864,7 @@ fn group_attribution_banner(status: &Status, locale: Locale, wrapper: Option<&st
 /// local timeline so the reader can jump straight to it. Renders nothing unless
 /// `pages::annotate_tag_sources` flagged the entity — so it is home-only and
 /// never appears on a post the viewer would see anyway.
-fn tag_source_banner(status: &Status, locale: Locale) -> Markup {
+fn tag_source_banner(status: &Status, locale: Locale) -> Html {
     let names = status.tag_source();
     if names.is_empty() {
         return html! {};
@@ -1889,7 +1889,7 @@ fn status_main(
     detail: bool,
     verdict: &FilterVerdict,
     interactions: bool,
-) -> Markup {
+) -> Html {
     let account = status.account();
     let mut profile_args = FluentArgs::new();
     profile_args.set("account", account.display_acct());
@@ -1975,7 +1975,7 @@ fn status_main(
 /// title, content, quote, poll, media, external link and preview card.
 /// Keep automatic direction on text, so missing/wrong language metadata does
 /// not prevent RTL rendering or reverse the card header and actions.
-fn status_body(status: &Status, ctx: &Ctx, detail: bool, verdict: &FilterVerdict) -> Markup {
+fn status_body(status: &Status, ctx: &Ctx, detail: bool, verdict: &FilterVerdict) -> Html {
     html! {
         // reply_context renders for a locally-resolved parent *and* for an
         // unfetched one (URI only); it returns nothing when the post isn't a
@@ -2030,7 +2030,7 @@ fn status_body(status: &Status, ctx: &Ctx, detail: bool, verdict: &FilterVerdict
 /// Translate control: a POST form whose no-JS submit redirects to the
 /// translated permalink, and whose JS enhancement (`bindTranslateForms`)
 /// swaps the translation in place.
-fn translation_note(status: &Status, ctx: &Ctx) -> Markup {
+fn translation_note(status: &Status, ctx: &Ctx) -> Html {
     if let Some(translation) = status.translation() {
         let provider = translation
             .get("provider")
@@ -2158,7 +2158,7 @@ fn event_venue(event: &Value) -> Option<String> {
     clippy::too_many_lines,
     reason = "one linear list of independent optional facts; splitting scatters the box"
 )]
-fn event_box(status: &Status, ctx: &Ctx) -> Markup {
+fn event_box(status: &Status, ctx: &Ctx) -> Html {
     let (clock, locale) = (&ctx.clock, ctx.locale);
     let Some(event) = status.event() else {
         return html! {};
@@ -2268,7 +2268,7 @@ fn event_box(status: &Status, ctx: &Ctx) -> Markup {
 /// * `rejected` / `invite`-only / `full` / cancelled — a plain sentence and no
 ///   button, because each sends the viewer somewhere different and a single
 ///   greyed-out control would say none of it.
-pub(crate) fn rsvp_cluster(status: &Status, event: &Value, ctx: &Ctx) -> Markup {
+pub(crate) fn rsvp_cluster(status: &Status, event: &Value, ctx: &Ctx) -> Html {
     let Some(csrf) = ctx.csrf else {
         return html! {};
     };
@@ -2281,7 +2281,7 @@ pub(crate) fn rsvp_cluster(status: &Status, event: &Value, ctx: &Ctx) -> Markup 
     let state = text("participation");
     let can = event.get("can_participate").and_then(Value::as_bool) == Some(true);
     let refusal = text("participation_refusal");
-    let post = |verb: &str, label: &str| -> Markup {
+    let post = |verb: &str, label: &str| -> Html {
         let path = format!("/web/statuses/{}/{verb}", status.id());
         html! {
             form.action-form method="post" action=(path) {
@@ -2351,7 +2351,7 @@ pub fn event_attendees(
     cancelled: bool,
     csrf: &str,
     locale: Locale,
-) -> Markup {
+) -> Html {
     use plamenu_db::status_participation::State;
     let mut ordered: Vec<&(plamenu_db::status_participation::Participation, Value)> =
         entries.iter().collect();
@@ -2430,7 +2430,7 @@ fn attendee_verdict_form(
     approve: bool,
     csrf: &str,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let verb = if approve { "approve" } else { "reject" };
     let path = format!("/web/statuses/{status_id}/participants/{account_id}/{verb}");
     html! {
@@ -2451,7 +2451,7 @@ fn attendee_verdict_form(
 /// The "Replying to …" context line: names the reply target when it can be
 /// read off the entity, and always links into the parent thread through the
 /// `/web/statuses/{id}` resolver (the parent's handle isn't in this entity).
-fn reply_context(status: &Status, locale: Locale) -> Markup {
+fn reply_context(status: &Status, locale: Locale) -> Html {
     if let Some(parent) = status.in_reply_to_id() {
         // The parent is not on this page, so the card carries a look at it
         // who *and* what, in the slot that otherwise says only who.
@@ -2501,7 +2501,7 @@ fn reply_context(status: &Status, locale: Locale) -> Markup {
 /// The excerpt is plain text extracted from the parent's already-sanitised
 /// content, so it goes through the plain-text emoji renderer (which escapes it
 /// before swapping known shortcodes for images).
-fn reply_peek(parent: &str, peek: &Value, locale: Locale) -> Markup {
+fn reply_peek(parent: &str, peek: &Value, locale: Locale) -> Html {
     let field = |key: &str| peek.get(key).and_then(Value::as_str).unwrap_or_default();
     let acct = plamenu_ap::acct::display_acct(field("acct"));
     let emojis: &[Value] = peek
@@ -2538,7 +2538,7 @@ fn uri_host(uri: &str) -> &str {
 /// fetch. Rendered above the focus in the thread view (where there are no
 /// ancestors to show) so the reader sees the post is a reply and can open the
 /// original on its home server.
-pub fn unfetched_parent_card(uri: &str, locale: Locale) -> Markup {
+pub fn unfetched_parent_card(uri: &str, locale: Locale) -> Html {
     let mut args = FluentArgs::new();
     args.set("host", uri_host(uri));
     html! {
@@ -2558,7 +2558,7 @@ pub fn unfetched_parent_card(uri: &str, locale: Locale) -> Markup {
 /// visibility / language / quote-policy chips (labels in their titles), and
 /// the client application. The engagement counts live on the action bar and
 /// their lists behind the overflow menu, so no stats line here.
-fn detail_meta(status: &Status, ctx: &Ctx) -> Markup {
+fn detail_meta(status: &Status, ctx: &Ctx) -> Html {
     html! {
         div.status__detail-meta {
             span { (ctx.clock.element_absolute_iso(status.created_at())) }
@@ -2602,7 +2602,7 @@ fn detail_meta(status: &Status, ctx: &Ctx) -> Markup {
 /// status is present, a link through the status resolver for the shallow
 /// (nesting-capped) shape, and an explanatory placeholder for unavailable /
 /// deleted / revoked states. Pending quotes use the same card as accepted ones.
-fn quote_section(status: &Status, ctx: &Ctx, detail: bool) -> Markup {
+fn quote_section(status: &Status, ctx: &Ctx, detail: bool) -> Html {
     let Some(state) = status.quote_state() else {
         return html! {};
     };
@@ -2652,7 +2652,7 @@ fn quote_section(status: &Status, ctx: &Ctx, detail: bool) -> Markup {
 /// A compact card for a quoted status, embedded inside the quoting one. Its
 /// media is part of the quotation's context, and follows the same sensitive /
 /// filtered-media preferences as a top-level status.
-fn quote_card(quoted: &Status, ctx: &Ctx, blur: &[String]) -> Markup {
+fn quote_card(quoted: &Status, ctx: &Ctx, blur: &[String]) -> Html {
     cited_status_card_with(
         quoted,
         ctx.viewer_id.is_some(),
@@ -2663,7 +2663,7 @@ fn quote_card(quoted: &Status, ctx: &Ctx, blur: &[String]) -> Markup {
 
 /// The compact embedded-status card itself — the quote attachment and the
 /// announcement's cited statuses (`status_ids`) share this rendering.
-pub(crate) fn cited_status_card(status: &Status, signed_in: bool) -> Markup {
+pub(crate) fn cited_status_card(status: &Status, signed_in: bool) -> Html {
     cited_status_card_with(status, signed_in, &html! {}, None)
 }
 
@@ -2672,9 +2672,9 @@ pub(crate) fn cited_status_card(status: &Status, signed_in: bool) -> Markup {
 fn cited_status_card_with(
     status: &Status,
     signed_in: bool,
-    tail: &Markup,
+    tail: &Html,
     ctx: Option<&Ctx>,
-) -> Markup {
+) -> Html {
     let account = status.account();
     html! {
         div.quote-card {
@@ -2697,7 +2697,7 @@ fn cited_status_card_with(
 /// content: thumbnail, provider, title, description, the whole card one
 /// external link. The entity builder only attaches cards to statuses without
 /// media or quotes, so no gating is needed here.
-fn preview_card(locale: crate::web::i18n::Locale, status: &Status) -> Markup {
+fn preview_card(locale: crate::web::i18n::Locale, status: &Status) -> Html {
     if let Some(card) = status.card() {
         if status
             .0
@@ -2716,7 +2716,7 @@ fn preview_card(locale: crate::web::i18n::Locale, status: &Status) -> Markup {
 
 /// One `PreviewCard` entity as a link card — the status preview card and the
 /// Explore News tab share this rendering.
-pub fn link_card(locale: crate::web::i18n::Locale, card: &Value) -> Markup {
+pub fn link_card(locale: crate::web::i18n::Locale, card: &Value) -> Html {
     let field = |key: &str| card.get(key).and_then(Value::as_str).unwrap_or_default();
     let url = field("url");
     if url.is_empty() {
@@ -2777,7 +2777,7 @@ fn preview_dimensions(item: &Value) -> (Option<i64>, Option<i64>) {
 /// matched or when the viewer's reading preference (or the post's sensitive
 /// flag) calls for it. Used only where there is no content warning — a CW
 /// already covers the media itself.
-pub(super) fn media_section(status: &Status, ctx: &Ctx, blur: &[String]) -> Markup {
+pub(super) fn media_section(status: &Status, ctx: &Ctx, blur: &[String]) -> Html {
     if gallery_media(status).is_empty() {
         return html! {};
     }
@@ -2792,7 +2792,7 @@ pub(super) fn embedded_video(
     ctx: &Ctx,
     autoplay: bool,
     room: Option<&str>,
-) -> Markup {
+) -> Html {
     let player = media_markup(
         status.media(),
         ctx,
@@ -2820,7 +2820,7 @@ pub(super) fn embedded_video(
     }
 }
 
-fn gate_sensitive_media(status: &Status, ctx: &Ctx, gallery: Markup) -> Markup {
+fn gate_sensitive_media(status: &Status, ctx: &Ctx, gallery: Html) -> Html {
     let gated = match ctx.prefs.expand_media {
         MediaDisplay::ShowAll => false,
         MediaDisplay::HideAll => true,
@@ -2841,7 +2841,7 @@ fn gate_sensitive_media(status: &Status, ctx: &Ctx, gallery: Markup) -> Markup {
 /// The media gallery behind a blur-filter gate ("Filtered: {names}"), the
 /// no-JS equivalent of Mastodon blurring only the media. Falls through to the
 /// bare gallery when no blur filter matched.
-fn blur_gated_gallery(status: &Status, ctx: &Ctx, blur: &[String]) -> Markup {
+fn blur_gated_gallery(status: &Status, ctx: &Ctx, blur: &[String]) -> Html {
     if gallery_media(status).is_empty() {
         return html! {};
     }
@@ -2858,7 +2858,7 @@ fn blur_gated_gallery(status: &Status, ctx: &Ctx, blur: &[String]) -> Markup {
     }
 }
 
-fn media_gallery(status: &Status, ctx: &Ctx) -> Markup {
+fn media_gallery(status: &Status, ctx: &Ctx) -> Html {
     media_markup(
         &gallery_media(status),
         ctx,
@@ -2898,7 +2898,7 @@ fn gallery_media(status: &Status) -> Vec<Value> {
 /// A media gallery that is not owned by a status card. `Owncast` uses this for
 /// the account-level player of an already-running stream discovered by its
 /// homepage; all player/HLS/live rendering stays identical to timeline media.
-pub(crate) fn standalone_media(media: &[Value], ctx: &Ctx) -> Markup {
+pub(crate) fn standalone_media(media: &[Value], ctx: &Ctx) -> Html {
     media_markup(media, ctx, None, None, MediaLayout::Post)
 }
 
@@ -2915,7 +2915,7 @@ fn media_markup(
     language: Option<&str>,
     owner: Option<&str>,
     layout: MediaLayout,
-) -> Markup {
+) -> Html {
     let in_post = layout == MediaLayout::Post;
     if media.is_empty() {
         return html! {};
@@ -3227,7 +3227,7 @@ fn attachment_link_name(
     index: usize,
     count: usize,
     alt: &str,
-) -> Markup {
+) -> Html {
     let action = attachment_link_action(locale, message, index, count);
     html! {
         span.visually-hidden {
@@ -3251,7 +3251,7 @@ fn offline_live(
     language: Option<&str>,
     ctx: &Ctx,
     layout: MediaLayout,
-) -> Markup {
+) -> Html {
     let (width, height) = preview_dimensions(item);
     let live = item.get("live");
     let state = live
@@ -3338,7 +3338,7 @@ enum MediaBadge {
 
 /// The badge row overlaid on a media tile. Optional enum entries make the
 /// caller's conditional state explicit without a cluster of boolean flags.
-fn media_badges(alt: &str, badges: &[Option<MediaBadge>], locale: Locale) -> Markup {
+fn media_badges(alt: &str, badges: &[Option<MediaBadge>], locale: Locale) -> Html {
     if alt.is_empty() && badges.iter().all(Option::is_none) {
         return html! {};
     }
@@ -3365,7 +3365,7 @@ fn media_badges(alt: &str, badges: &[Option<MediaBadge>], locale: Locale) -> Mar
 }
 
 /// A native popover works without scripts and escapes gallery clipping.
-fn alt_badge(alt: &str) -> Markup {
+fn alt_badge(alt: &str) -> Html {
     let panel = format!("media-alt-{}", plamenu_db::id::next());
     html! {
         span.media__alt {
@@ -3379,7 +3379,7 @@ fn alt_badge(alt: &str) -> Markup {
 /// A visible, keyboard-native alternative for people who cannot use the
 /// player. For video, authoring guidance requires this text to include the
 /// important visual information as well as dialogue and meaningful sounds.
-fn media_transcript(item: &Value, language: Option<&str>, locale: Locale) -> Markup {
+fn media_transcript(item: &Value, language: Option<&str>, locale: Locale) -> Html {
     let transcript = item
         .get("transcript")
         .and_then(Value::as_str)
@@ -3404,7 +3404,7 @@ fn media_transcript(item: &Value, language: Option<&str>, locale: Locale) -> Mar
 }
 
 /// Recognized Video metadata, with versioned links only when established.
-fn video_metadata_details(item: &Value, locale: Locale) -> Markup {
+fn video_metadata_details(item: &Value, locale: Locale) -> Html {
     let Some(metadata) = item.get("video_metadata") else {
         return html! {};
     };
@@ -3437,7 +3437,7 @@ fn video_metadata_details(item: &Value, locale: Locale) -> Markup {
     }
 }
 
-fn media_caption_transcripts(item: &Value, locale: Locale) -> Markup {
+fn media_caption_transcripts(item: &Value, locale: Locale) -> Html {
     let Some(tracks) = item
         .get("captions")
         .and_then(Value::as_array)
@@ -3464,11 +3464,7 @@ fn media_caption_transcripts(item: &Value, locale: Locale) -> Markup {
     }
 }
 
-pub(super) fn video_distribution_controls(
-    item: &Value,
-    locale: Locale,
-    p2p_enabled: bool,
-) -> Markup {
+pub(super) fn video_distribution_controls(item: &Value, locale: Locale, p2p_enabled: bool) -> Html {
     let distribution = &item["video_distribution"];
     html! {
         @if let Some(download)=distribution["download_url"].as_str(){p{a href=(download) download{(locale.text("video-sharing-download-link"))}}}
@@ -3495,7 +3491,7 @@ pub(super) fn has_video_settings(status: &Status) -> bool {
     })
 }
 
-pub(super) fn video_settings_link(status: &Status, locale: Locale) -> Markup {
+pub(super) fn video_settings_link(status: &Status, locale: Locale) -> Html {
     html! {
         @if has_video_settings(status) {
             a.status__menu-item href=(format!("/web/statuses/{}/video-settings", status.id()))
@@ -3512,7 +3508,7 @@ pub(super) fn video_settings_link(status: &Status, locale: Locale) -> Markup {
 /// Chapter links remain useful without scripts: the media-fragment fallback
 /// opens the same playable MP4 at the requested time. JS upgrades them to
 /// seek the embedded player in place, without replacing the native controls.
-fn media_chapters(item: &Value, media_url: &str, locale: Locale) -> Markup {
+fn media_chapters(item: &Value, media_url: &str, locale: Locale) -> Html {
     let Some(chapters) = item
         .get("chapters")
         .and_then(Value::as_array)
@@ -3555,7 +3551,7 @@ fn chapter_time(seconds: i64) -> String {
     }
 }
 
-fn media_history(item: &Value, url: &str, ctx: &Ctx) -> Markup {
+fn media_history(item: &Value, url: &str, ctx: &Ctx) -> Html {
     let (Some(history), Some(csrf), Some(id)) =
         (item.get("viewer_history"), ctx.csrf, item["id"].as_str())
     else {
@@ -3596,7 +3592,7 @@ fn media_history(item: &Value, url: &str, ctx: &Ctx) -> Markup {
     }
 }
 
-fn media_seek_previews(item: &Value, video_url: Option<&str>, locale: Locale) -> Markup {
+fn media_seek_previews(item: &Value, video_url: Option<&str>, locale: Locale) -> Html {
     // Playback chrome is independent of optional local thumbnail generation.
     // Remote media may only reveal its duration after the first Play.
     let duration = item["meta"]["original"]["duration"]
@@ -3667,7 +3663,7 @@ fn media_seek_previews(item: &Value, video_url: Option<&str>, locale: Locale) ->
 
 /// The poll: a results view once the viewer has voted (or it has closed), an
 /// otherwise live vote form for signed-in viewers.
-pub(crate) fn poll_view(status: &Status, ctx: &Ctx) -> Markup {
+pub(crate) fn poll_view(status: &Status, ctx: &Ctx) -> Html {
     let Some(poll) = status.poll() else {
         return html! {};
     };
@@ -3758,7 +3754,7 @@ fn action_label(locale: Locale, message: &str, count: Option<i64>) -> String {
 /// react link opens the full server-rendered picker without JavaScript; the
 /// enhancement turns it into an on-card popup. Existing reaction chips render
 /// below in `reactions_row`.
-fn action_row(status: &Status, ctx: &Ctx) -> Markup {
+fn action_row(status: &Status, ctx: &Ctx) -> Html {
     html! {
         footer.status__actions {
             a.action href=(status.permalink_anchored())
@@ -3847,7 +3843,7 @@ fn action_row(status: &Status, ctx: &Ctx) -> Markup {
 /// function is reached); local community moderation keeps targeting the post
 /// itself. Existing Remove / Lock / Pin forms live here instead of the general
 /// overflow menu so every privileged operation has one predictable home.
-fn status_privileged_menu(status: &Status, ctx: &Ctx) -> Option<Markup> {
+fn status_privileged_menu(status: &Status, ctx: &Ctx) -> Option<Html> {
     let links = AdminTargetLinks::for_account(&status.account(), ctx.admin, ctx.locale);
     let borrow_href = (ctx.admin.manage_custom_emojis
         && status.account().is_remote()
@@ -3879,7 +3875,7 @@ fn status_privileged_menu(status: &Status, ctx: &Ctx) -> Option<Markup> {
     })
 }
 
-pub(super) fn video_management_link(status: &Status, ctx: &Ctx) -> Option<Markup> {
+pub(super) fn video_management_link(status: &Status, ctx: &Ctx) -> Option<Html> {
     use plamenu_db::video_channel_access::ManagementTarget;
     let target = ctx
         .prefs
@@ -3898,7 +3894,7 @@ pub(super) fn video_management_link(status: &Status, ctx: &Ctx) -> Option<Markup
 /// no-JS entries, so the old "hide an all-JS menu" case is gone; copy-link
 /// stays the one scripted item.
 #[allow(clippy::too_many_lines)] // one flat menu covering every per-post verb
-fn overflow_menu(status: &Status, ctx: &Ctx) -> Markup {
+fn overflow_menu(status: &Status, ctx: &Ctx) -> Html {
     let url = status.url();
     let remote = status.is_remote();
     let permalink = status.permalink();
@@ -4043,7 +4039,7 @@ fn group_mod_items(
     csrf: &str,
     return_to: &str,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let base = format!("/web/groups/{}/posts/{}", group_mod.group_id, status.id());
     let (lock_action, lock_label) = if group_mod.locked {
         (
@@ -4085,7 +4081,7 @@ pub fn menu_form(
     confirm: Option<&str>,
     csrf: &str,
     return_to: &str,
-) -> Markup {
+) -> Html {
     let form_action = confirm.map_or(action_path, |_| CONFIRM_PATH);
     html! {
         form.status__menu-form method="post" action=(form_action) data-confirm=[confirm]
@@ -4107,7 +4103,7 @@ fn quote_policy_form(
     csrf: &str,
     return_to: &str,
     locale: Locale,
-) -> Markup {
+) -> Html {
     html! {
         form.status__menu-form.status__menu-policy method="post"
             action=(format!("/web/statuses/{}/quote_policy", status.id())) {
@@ -4148,7 +4144,7 @@ struct ModForm<'a> {
     confirm: Option<String>,
 }
 
-fn moderation_form(form: &ModForm, csrf: &str, return_to: &str) -> Markup {
+fn moderation_form(form: &ModForm, csrf: &str, return_to: &str) -> Html {
     // Only the confirmed (destructive) direction gets danger styling; the
     // JS drops both together when it flips the form to the undo verb.
     let danger = form.confirm.is_some();
@@ -4180,7 +4176,7 @@ fn moderation_form(form: &ModForm, csrf: &str, return_to: &str) -> Markup {
 /// toggle — Lemmy's ▲ n ▼ — built from the same flip-to-`un` forms as every
 /// other action. The upvote rides the favourite store, so a starred group
 /// post reads as upvoted everywhere and vice versa.
-fn vote_cluster(status: &Status, csrf: &str, return_to: &str, locale: Locale) -> Markup {
+fn vote_cluster(status: &Status, csrf: &str, return_to: &str, locale: Locale) -> Html {
     html! {
         span.status__votes {
             (action_form(status, "upvote", status.favourited(),
@@ -4208,7 +4204,7 @@ fn action_form(
     csrf: &str,
     return_to: &str,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let verb = if active {
         format!("un{action}")
     } else {
@@ -4256,7 +4252,7 @@ fn action_form(
 /// POST form. The "add a reaction" picker lives in the action bar; an
 /// unreacted post renders the container empty (`:empty` collapses it) so the
 /// script has an anchor to swap when the first reaction arrives.
-pub(crate) fn reactions_row(status: &Status, ctx: &Ctx) -> Markup {
+pub(crate) fn reactions_row(status: &Status, ctx: &Ctx) -> Html {
     let base = format!("/web/statuses/{}", status.id());
     reaction_chips_row(
         &base,
@@ -4277,7 +4273,7 @@ pub(crate) fn reaction_chips_row(
     csrf: Option<&str>,
     return_to: &str,
     locale: Locale,
-) -> Markup {
+) -> Html {
     html! {
         div.status__reactions data-reactions=(base) {
             @for reaction in reactions {
@@ -4297,7 +4293,7 @@ fn reaction_chip(
     csrf: Option<&str>,
     return_to: &str,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let field = |key: &str| reaction.get(key).and_then(Value::as_str).unwrap_or("");
     let name = field("name");
     let count = reaction.get("count").and_then(Value::as_i64).unwrap_or(0);
@@ -4341,7 +4337,7 @@ fn reaction_chip(
 /// nor the instance custom-emoji listing is present in an ordinary timeline:
 /// both are fetched only on the first popup open. The hidden template form
 /// carries the CSRF/return fields for enhanced submissions.
-pub(crate) fn reaction_picker(base: &str, csrf: &str, return_to: &str, locale: Locale) -> Markup {
+pub(crate) fn reaction_picker(base: &str, csrf: &str, return_to: &str, locale: Locale) -> Html {
     let add_reaction = locale.text("status-action-add-reaction");
     let search_emoji = locale.text("status-search-emoji");
     let query = serde_urlencoded::to_string([("return_to", return_to)]).unwrap_or_default();
@@ -4394,7 +4390,7 @@ pub struct ComposeDefaults<'a> {
 #[derive(Default)]
 pub struct ComposePrefill<'a> {
     pub music: Option<&'a plamenu_db::music::Metadata>,
-    pub invitation: Option<Markup>,
+    pub invitation: Option<Html>,
     pub kind: &'a str,
     pub title: &'a str,
     pub event: EventCompose<'a>,
@@ -4415,7 +4411,7 @@ pub struct ComposePrefill<'a> {
     pub(super) library_open: bool,
     /// The rendered preview card (a `Preview` submit produced it); `None` on a
     /// fresh composer or a plain error re-render.
-    pub preview: Option<Markup>,
+    pub preview: Option<Html>,
     /// An error to surface above the composer (validation failed on submit).
     pub error: Option<&'a str>,
 }
@@ -4582,7 +4578,7 @@ fn compose_menu(
     selected: &str,
     options: &[(&str, &str, &str, &str)],
     locale: Locale,
-) -> Markup {
+) -> Html {
     let list_id = format!("compose-{name}-options");
     let current_glyph = options
         .iter()
@@ -4630,7 +4626,7 @@ fn compose_menu(
 /// — a language the user disabled, or an unknown code stored through the API —
 /// is prepended, so submitting the form untouched never changes the stored
 /// value.
-fn language_options(options: &[&'static Language], selected: &str) -> Markup {
+fn language_options(options: &[&'static Language], selected: &str) -> Html {
     let missing = !options.iter().any(|language| language.code == selected);
     html! {
         @if missing {
@@ -4658,7 +4654,7 @@ pub fn language_combo(
     options: &[&'static Language],
     selected: &str,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let list_id = format!("compose-{name}-options");
     let current_label = language_label(selected);
     html! {
@@ -4700,7 +4696,7 @@ pub fn language_combo_optional(
     options: &[&'static Language],
     selected: Option<&str>,
     none_label: &str,
-) -> Markup {
+) -> Html {
     language_combo_optional_with_id(
         locale,
         name,
@@ -4727,7 +4723,7 @@ pub(super) fn language_combo_optional_with_id(
     none_label: &str,
     list_id: &str,
     required: bool,
-) -> Markup {
+) -> Html {
     let current_label = match selected {
         Some(code) => language_label(code),
         None => none_label.to_owned(),
@@ -4775,7 +4771,7 @@ pub(super) fn language_combo_optional_with_id(
 /// `.compose__tool` class that only shows under the `.js` root, and without
 /// JS shortcodes are simply typed by hand. `bindComposeEmoji` fills the popup
 /// from `GET /api/v1/custom_emojis` on first open.
-fn compose_emoji_picker(locale: Locale) -> Markup {
+fn compose_emoji_picker(locale: Locale) -> Html {
     html! {
         div.compose__emoji data-compose-emoji {
             button.compose__tool type="button" data-emoji-trigger
@@ -4799,7 +4795,7 @@ fn compose_emoji_picker(locale: Locale) -> Markup {
 /// (`section` names its `data-compose-section`). Hidden without JavaScript —
 /// the section it controls stays visible in that case — so it only appears once
 /// the toggle behaviour is wired up.
-fn compose_toggle(section: &str, glyph: &str, label: &str) -> Markup {
+fn compose_toggle(section: &str, glyph: &str, label: &str) -> Html {
     html! {
         button.compose__tool type="button"
             data-compose-toggle=(section) title=(label) aria-expanded="false" {
@@ -4825,7 +4821,7 @@ fn compose_toggle(section: &str, glyph: &str, label: &str) -> Markup {
 /// Keep drops it on the next submit. Shared by the edit composer and the
 /// new-post composer's preview, so an attachment survives a no-JS preview
 /// as an id and can still be removed afterward.
-fn inline_placement_control(name: &str, article: bool, locale: Locale) -> Markup {
+fn inline_placement_control(name: &str, article: bool, locale: Locale) -> Html {
     html! {
         fieldset.compose__inline-placement data-compose-article-only
             hidden[!article] disabled[!article] {
@@ -4839,7 +4835,7 @@ fn inline_placement_control(name: &str, article: bool, locale: Locale) -> Markup
     }
 }
 
-fn attachment_keep_control(id: &str, fixed: bool, locale: Locale) -> Markup {
+fn attachment_keep_control(id: &str, fixed: bool, locale: Locale) -> Html {
     html! {
         @if fixed {
             input type="hidden" name="media_keep[]" value=(id);
@@ -4853,7 +4849,7 @@ fn attachment_keep_control(id: &str, fixed: bool, locale: Locale) -> Markup {
     }
 }
 
-fn attachment_keep_row(item: &Value, locale: Locale, article: bool, fixed: bool) -> Markup {
+fn attachment_keep_row(item: &Value, locale: Locale, article: bool, fixed: bool) -> Html {
     let id = item.get("id").and_then(Value::as_str).unwrap_or_default();
     let url = item.get("url").and_then(Value::as_str).unwrap_or_default();
     let preview = item
@@ -4956,7 +4952,7 @@ fn event_compose_dates(
     active: bool,
     default_zone: &str,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let zone = if event.timezone.is_empty() {
         default_zone
     } else {
@@ -4984,7 +4980,7 @@ fn event_compose_dates(
     }
 }
 
-fn event_compose_details(event: &EventCompose, active: bool, locale: Locale) -> Markup {
+fn event_compose_details(event: &EventCompose, active: bool, locale: Locale) -> Html {
     html! {
         fieldset.compose__type-fields.compose__event-body data-compose-event-fields hidden[!active] disabled[!active] {
             label.compose__inline {
@@ -5066,7 +5062,7 @@ pub(super) const COMPOSE_KINDS: [(&str, &str, &str); 6] = [
     ("live", "media-create-live", "/videos/live/new"),
 ];
 
-fn compose_kind_picker(locale: Locale, active: &str, group: bool) -> Markup {
+fn compose_kind_picker(locale: Locale, active: &str, group: bool) -> Html {
     html! {
         label.compose__kind {
             span { (locale.text("compose-post-type")) }
@@ -5081,7 +5077,7 @@ fn compose_kind_picker(locale: Locale, active: &str, group: bool) -> Markup {
     }
 }
 
-pub(super) fn media_composer(locale: Locale, active: &str, editor: &Markup) -> Markup {
+pub(super) fn media_composer(locale: Locale, active: &str, editor: &Html) -> Html {
     html! {
         section.column {
             h1 { (locale.text("compose-new")) }
@@ -5107,7 +5103,7 @@ pub fn full_compose_form(
     limits: ComposeLimits,
     prefill: &ComposePrefill,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let kind = match (reply.is_some(), prefill.kind) {
         (false, "audio") => "audio",
         (false, "article") => "article",
@@ -5557,7 +5553,7 @@ pub fn full_compose_form(
     }
 }
 
-fn music_fields(metadata: &plamenu_db::music::Metadata, locale: Locale) -> Markup {
+fn music_fields(metadata: &plamenu_db::music::Metadata, locale: Locale) -> Html {
     html! {
         @for (name, key, value) in [
             ("music_artist", "music-artist", metadata.artist.as_str()),
@@ -5571,7 +5567,7 @@ fn music_fields(metadata: &plamenu_db::music::Metadata, locale: Locale) -> Marku
     }
 }
 
-fn music_extra_fields(metadata: &plamenu_db::music::Metadata, locale: Locale) -> Markup {
+fn music_extra_fields(metadata: &plamenu_db::music::Metadata, locale: Locale) -> Html {
     html! {
         label.compose__field { span.compose__legend {(locale.text("music-genre"))}
             input type="text" name="music_genre" value=(metadata.genre) maxlength="200";
@@ -5607,11 +5603,11 @@ pub struct EditComposePrefill<'a> {
     pub language: &'a str,
     pub quote_policy: &'a str,
     pub media: &'a [Value],
-    pub preview: Option<Markup>,
+    pub preview: Option<Html>,
     pub error: Option<&'a str>,
 }
 
-fn edit_title_field(title: &str, video: bool, locale: Locale) -> Markup {
+fn edit_title_field(title: &str, video: bool, locale: Locale) -> Html {
     html! {
         label.compose__field {
             span.compose__legend { (locale.text(if video { "videos-name" } else { "compose-title" })) }
@@ -5624,7 +5620,7 @@ fn edit_title_field(title: &str, video: bool, locale: Locale) -> Markup {
     }
 }
 
-fn video_edit_links(media_id: &str, locale: Locale) -> Markup {
+fn video_edit_links(media_id: &str, locale: Locale) -> Html {
     html! {
         p {
             a href=(format!("/videos/{media_id}/metadata")) { (locale.text("videos-metadata-manage")) }
@@ -5646,7 +5642,7 @@ pub fn edit_compose_form(
     limits: ComposeLimits,
     prefill: &EditComposePrefill<'_>,
     locale: Locale,
-) -> Markup {
+) -> Html {
     let visibility_locked = visibility_meta(status.visibility()).map(|(_, fallback)| {
         let label_id = match status.visibility() {
             "public" => "visibility-public",
@@ -5765,7 +5761,7 @@ pub fn edit_compose_form(
 /// entities rendered newest-first as compact read-only cards. An edit
 /// snapshot carries no mentions/tags arrays, so its content gets the emoji
 /// pass only — links inside stay as the sanitised HTML shipped them.
-pub fn edit_history(versions: &[Value], clock: &ViewerClock, locale: Locale) -> Markup {
+pub fn edit_history(versions: &[Value], clock: &ViewerClock, locale: Locale) -> Html {
     let field = |v: &Value, key: &str| -> String {
         v.get(key)
             .and_then(Value::as_str)
@@ -5855,7 +5851,7 @@ impl<'a> Tab<'a> {
 /// scrolls sideways, and works with no JavaScript (the browser opens/closes the
 /// disclosure; `app.js` adds outside-click / Escape closing and viewport-aware
 /// placement, reusing the status-menu machinery).
-pub fn tab_strip(aria_label: &str, tabs: &[Tab]) -> Markup {
+pub fn tab_strip(aria_label: &str, tabs: &[Tab]) -> Html {
     let current = tabs
         .iter()
         .find(|tab| tab.active)
@@ -5892,7 +5888,7 @@ pub fn tab_strip(aria_label: &str, tabs: &[Tab]) -> Markup {
 /// `.admin-table` in app.css). Local-attachment gradients on the wrapper fade
 /// and shadow whichever edge still has content off-screen, so a scrollable
 /// table announces itself with no JavaScript.
-pub fn data_table(rows: &Markup) -> Markup {
+pub fn data_table(rows: &Html) -> Html {
     html! {
         div.table-scroll tabindex="0" {
             table.admin-table {
@@ -5905,7 +5901,7 @@ pub fn data_table(rows: &Markup) -> Markup {
 /// The pinned posts leading a profile: each is the normal card under
 /// a "Pinned" marker line, mirroring the boost-attribution treatment. Renders
 /// nothing when the account has no pins.
-pub fn pinned_feed(statuses: &[Value], ctx: &Ctx) -> Markup {
+pub fn pinned_feed(statuses: &[Value], ctx: &Ctx) -> Html {
     html! {
         @for value in statuses {
             @let status = Status(value);
@@ -5921,7 +5917,7 @@ pub fn pinned_feed(statuses: &[Value], ctx: &Ctx) -> Markup {
 }
 
 /// Renders a list of status values as a feed, with an empty-state fallback.
-pub fn feed(statuses: &[Value], ctx: &Ctx) -> Markup {
+pub fn feed(statuses: &[Value], ctx: &Ctx) -> Html {
     if statuses.is_empty() {
         return html! { p.empty { (ctx.locale.text("page-nothing-here")) } };
     }
@@ -5942,7 +5938,7 @@ pub fn feed(statuses: &[Value], ctx: &Ctx) -> Markup {
 /// children, so infinite scroll (which appends the incoming document's
 /// `[data-paged]` children wholesale) keeps working without knowing groups
 /// exist.
-pub fn threaded_feed(cards: &[thread::Card], ctx: &Ctx) -> Markup {
+pub fn threaded_feed(cards: &[thread::Card], ctx: &Ctx) -> Html {
     if cards.is_empty() {
         return html! { p.empty { (ctx.locale.text("page-nothing-here")) } };
     }
@@ -5965,7 +5961,7 @@ pub fn threaded_feed(cards: &[thread::Card], ctx: &Ctx) -> Markup {
 /// `role="group"` with a name is the whole accessibility story here: the visual
 /// grouping is a rail drawn in CSS, which a screen reader cannot see, and the
 /// name is the one thing that says *why* these cards are together.
-fn thread_group(group: &thread::Group, ctx: &Ctx) -> Markup {
+fn thread_group(group: &thread::Group, ctx: &Ctx) -> Html {
     let label = ctx.locale.text(match group.kind {
         thread::Kind::Thread => "thread-group-thread",
         thread::Kind::Conversation => "thread-group-conversation",
@@ -5996,8 +5992,8 @@ fn thread_group(group: &thread::Group, ctx: &Ctx) -> Markup {
 /// upgrades image/gifv clicks into the lightbox, whose "View post" link keeps
 /// that path. Sensitive posts (and blur/warn filter matches) keep their tiles
 /// but blur the thumbnails, honoring the viewer's media-display preference.
-pub fn media_wall(statuses: &[Value], ctx: &Ctx) -> Markup {
-    let mut tiles: Vec<Markup> = Vec::new();
+pub fn media_wall(statuses: &[Value], ctx: &Ctx) -> Html {
+    let mut tiles: Vec<Html> = Vec::new();
     for value in statuses {
         let status = Status(value);
         let verdict = filter_verdict(&status, ctx, false);
@@ -6035,7 +6031,7 @@ fn media_wall_tile(
     item: &Value,
     permalink: &str,
     gated: bool,
-) -> Markup {
+) -> Html {
     let kind = item
         .get("type")
         .and_then(Value::as_str)
@@ -6089,7 +6085,7 @@ fn media_wall_tile(
 
 /// A compact account row (avatar, name, handle) linking to the profile — used
 /// in search results and in account-only notifications.
-pub fn account_card(account: &Account) -> Markup {
+pub fn account_card(account: &Account) -> Html {
     html! {
         a.account-card href=(account.profile_path()) {
             img.account-card__avatar src=(account.avatar()) alt="" width="40" height="40" loading="lazy";
@@ -6141,7 +6137,7 @@ fn notification_label(kind: &str, locale: Locale) -> String {
 /// A collection notification carries the collection itself, not a status. Give
 /// that object the same useful treatment as a status notification: name,
 /// description, size, a direct link, and the membership-revocation action.
-fn collection_notification(note: &Value, actor: &Account, ctx: &Ctx, kind: &str) -> Markup {
+fn collection_notification(note: &Value, actor: &Account, ctx: &Ctx, kind: &str) -> Html {
     let collection = note.get("collection").filter(|value| value.is_object());
     let unavailable = ctx.locale.text("collection-unavailable");
     let name = collection
@@ -6198,7 +6194,7 @@ fn collection_notification(note: &Value, actor: &Account, ctx: &Ctx, kind: &str)
                     }
                 }
                 @if !description.is_empty() {
-                    div.notification__object-description { (PreEscaped(description)) }
+                    div.notification__object-description { (Html::from_already_escaped(description.to_owned())) }
                 }
                 p.notification__object-meta {
                     (ctx.locale.plain_with("notice-collection-size", &[("count", i64::try_from(item_count).unwrap_or(i64::MAX))].into_iter().collect()))
@@ -6237,7 +6233,7 @@ fn report_category(category: &str, locale: Locale) -> String {
 /// Staff report notifications embed the report. Render its target, category,
 /// cited-post count, comment and moderation destination instead of repeating
 /// the reporter's ordinary profile card.
-fn admin_report_notification(note: &Value, actor: &Account, ctx: &Ctx) -> Markup {
+fn admin_report_notification(note: &Value, actor: &Account, ctx: &Ctx) -> Html {
     let report = note.get("report").filter(|value| value.is_object());
     let target_value = report
         .and_then(|value| value.get("target_account"))
@@ -6310,7 +6306,7 @@ fn moderation_warning_label(action: &str, locale: Locale) -> String {
 /// Compatibility system events carry a placeholder account in the wire
 /// envelope, but that account did not perform the event. Keep it out of the
 /// sentence and present the actual consequence instead.
-fn system_notification(kind: &str, locale: Locale) -> Markup {
+fn system_notification(kind: &str, locale: Locale) -> Html {
     let (label, detail) = if kind == "severed_relationships" {
         (
             "notice-some-follow-relationships-were-severed",
@@ -6333,19 +6329,19 @@ fn system_notification(kind: &str, locale: Locale) -> Markup {
     }
 }
 
-fn music_download_notification(note: &Value, ctx: &Ctx) -> Markup {
+fn music_download_notification(note: &Value, ctx: &Ctx) -> Html {
     html! {article.notification data-kind="music.download" {
         p.notification__label{span.notification__icon{(icon("music"))}span.notification__label-body{(ctx.locale.text("music-download-notification"))}}
         @if let Some(url)=note["music_resource"]["url"].as_str() {p{a href=(url){(ctx.locale.text("music-download-open"))}}} @else {p{(ctx.locale.text("music-download-unavailable"))}}
     }}
 }
-fn music_share_notification(note: &Value, actor: &Account, ctx: &Ctx) -> Markup {
+fn music_share_notification(note: &Value, actor: &Account, ctx: &Ctx) -> Html {
     html! {article.notification data-kind="music.share"{
         p.notification__label{span.notification__icon{(icon("music"))}span.notification__label-body{a.notification__actor href=(actor.profile_path()){(actor.name_markup())}span.notification__label-detail{(ctx.locale.text("music-shares-notification"))}}}
         @if let Some(source)=note.get("music_resource").filter(|v|v.is_object()){@if let Some(url)=source["url"].as_str(){p{a href=(url){(source["name"].as_str().or_else(||source["title"].as_str()).unwrap_or_default())}}}}@else{p{(ctx.locale.text("music-saved-unavailable"))}}
     }}
 }
-fn music_favourite_notification(note: &Value, actor: &Account, ctx: &Ctx) -> Markup {
+fn music_favourite_notification(note: &Value, actor: &Account, ctx: &Ctx) -> Html {
     html! {article.notification data-kind=("music.favourite"){
         p.notification__label{span.notification__icon{(icon("favourite"))}span.notification__label-body{
             a.notification__actor href=(actor.profile_path()){(actor.name_markup())}
@@ -6362,7 +6358,7 @@ fn music_favourite_notification(note: &Value, actor: &Account, ctx: &Ctx) -> Mar
 /// One notification entity (`entities::render_notifications`): an actor line
 /// plus, when the notification carries one, the related status card. Pure
 /// account notifications (follow / follow request) show the account card.
-fn music_notification(note: &Value, actor: &Account, ctx: &Ctx, kind: &str) -> Option<Markup> {
+fn music_notification(note: &Value, actor: &Account, ctx: &Ctx, kind: &str) -> Option<Html> {
     match kind {
         "webmention" => Some(
             html! {article.notification data-kind="webmention" {p.notification__label{(ctx.locale.text("webmentions-notification"))}p{a href="/webmentions/archive"{(ctx.locale.text("webmentions-title"))}}}},
@@ -6379,14 +6375,14 @@ fn actor_notification(
     status: Option<&Value>,
     ctx: &Ctx,
     kind: &str,
-) -> Markup {
+) -> Html {
     html! { article.notification data-kind=(kind) {
         p.notification__label {
             span.notification__icon {(icon(notification_icon(plamenu_db::actor_notification::base_kind(kind))))}
             span.notification__label-body {
                 // This HTML is assembled exclusively by our escaped
                 // server-side template, never remote notification input.
-                (PreEscaped(note["fallback"]["title"].as_str().unwrap_or_default()))
+                (Html::from_already_escaped(note["fallback"]["title"].as_str().unwrap_or_default().to_owned()))
             }
         }
         @if let Some(status) = status { (status_card(&Status(status), ctx)) }
@@ -6400,7 +6396,7 @@ fn actor_notification(
         }
     }}
 }
-pub fn notification_item(note: &Value, ctx: &Ctx) -> Markup {
+pub fn notification_item(note: &Value, ctx: &Ctx) -> Html {
     let kind = note.get("type").and_then(Value::as_str).unwrap_or_default();
     let actor = Account(&note["account"]);
     let status = note.get("status").filter(|s| !s.is_null());
@@ -6477,7 +6473,7 @@ pub fn notification_item(note: &Value, ctx: &Ctx) -> Markup {
                         @if kind == "pleroma:emoji_reaction" && !emoji.is_empty() {
                             " " span.notification__emoji {
                                 @if emoji_url.is_empty() { (emoji) }
-                                @else { (PreEscaped(emoji_img(emoji.trim_matches(':'), emoji_url))) }
+                                @else { (Html::from_already_escaped(emoji_img(emoji.trim_matches(':'), emoji_url))) }
                             }
                         }
                     }
@@ -6520,7 +6516,7 @@ pub fn notification_item(note: &Value, ctx: &Ctx) -> Markup {
 /// own links, forms and menus, so the row is an article with explicit
 /// affordances — one big anchor around it would nest interactive content
 /// (invalid HTML) and break the card's disclosures.
-pub fn conversation_row(conversation: &Value, ctx: &Ctx) -> Markup {
+pub fn conversation_row(conversation: &Value, ctx: &Ctx) -> Html {
     let row_id = conversation["id"].as_str().unwrap_or_default();
     let unread = conversation["unread"].as_bool().unwrap_or(false);
     let mut accounts: Vec<Account> = conversation["accounts"]
@@ -6637,7 +6633,7 @@ fn notification_icon(kind: &str) -> &'static str {
 }
 
 /// The search box. Pre-fills `query` so it survives a results page reload.
-pub fn search_form(query: &str, locale: super::i18n::Locale) -> Markup {
+pub fn search_form(query: &str, locale: super::i18n::Locale) -> Html {
     html! {
         form.search method="get" action="/search" role="search" {
             label.visually-hidden for="search-q" { (locale.text("page-search")) }
@@ -6649,7 +6645,7 @@ pub fn search_form(query: &str, locale: super::i18n::Locale) -> Markup {
 }
 
 /// A list of hashtag results, each linking to its tag timeline.
-pub fn hashtag_list(tags: &[String]) -> Markup {
+pub fn hashtag_list(tags: &[String]) -> Html {
     html! {
         ul.hashtag-list {
             @for name in tags {
@@ -6663,7 +6659,7 @@ pub fn hashtag_list(tags: &[String]) -> Markup {
 pub fn webxdc_invitation_card(
     locale: crate::web::i18n::Locale,
     invitation: Option<&Value>,
-) -> Markup {
+) -> Html {
     let Some(invitation) = invitation.filter(|v| v.is_object()) else {
         return html! {};
     };
@@ -6678,10 +6674,10 @@ pub fn webxdc_invitation_card(
     }
 }
 
-fn music_metadata(status: &Status, ctx: &Ctx<'_>) -> Markup {
+fn music_metadata(status: &Status, ctx: &Ctx<'_>) -> Html {
     let locale = ctx.locale;
     if status.object_type() != Some("Audio") {
-        return Markup::default();
+        return Html::default();
     }
     let metadata = status.0.get("music").unwrap_or(&Value::Null);
     html! { @if metadata.is_object(){dl.status__music {
@@ -6705,12 +6701,12 @@ fn music_metadata(status: &Status, ctx: &Ctx<'_>) -> Markup {
 
 /// Native attachment controls are the post's primary player. Queue, library
 /// and subscription controls remain available without competing with listening.
-fn music_actions(status: &Status, ctx: &Ctx<'_>) -> Markup {
+fn music_actions(status: &Status, ctx: &Ctx<'_>) -> Html {
     if status.object_type() != Some("Audio") || ctx.viewer_id.is_none() {
-        return Markup::default();
+        return Html::default();
     }
     let Some(csrf) = ctx.csrf else {
-        return Markup::default();
+        return Html::default();
     };
     let locale = ctx.locale;
     let has_audio = status.media().iter().any(|item| {

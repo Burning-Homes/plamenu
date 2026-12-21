@@ -246,7 +246,7 @@ fn queue_entry(
     locale: Locale,
     max_id: Option<i64>,
     draft: Option<&str>,
-) -> maud::Markup {
+) -> maud::Html {
     let time_value = draft.map_or_else(|| input_value(local), str::to_owned);
     // The summary reads as one localized clause per fact, joined with the
     // separator the surrounding list already uses.

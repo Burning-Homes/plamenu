@@ -32,7 +32,7 @@ fn title_key(kind: Kind) -> &'static str {
         Kind::Album => "music-albums-title",
     }
 }
-fn response(title: &str, user: Option<&WebUser>, body: &maud::Markup) -> Response {
+fn response(title: &str, user: Option<&WebUser>, body: &maud::Html) -> Response {
     (
         [
             (header::CACHE_CONTROL, "private, no-store"),
@@ -74,7 +74,7 @@ async fn index(
         None
     };
     let remote = if mine {
-        html! {}
+        None
     } else {
         super::music_browse::remote_section(
             &state,
@@ -101,13 +101,13 @@ async fn index(
             button type="submit"{(l.text("music-search-submit"))}
         }
         @if user.is_some(){details.music-management open[mine]{summary{(l.text("music-manage-catalogue"))}p{(l.text("music-tools-catalogue-hint"))}a href=(format!("/music/{}/new",kind.path())){(l.text(create_key(kind)))}}}
-        @if entries.is_empty() && remote.0.is_empty(){p{(l.text("music-browse-empty"))}}
+        @if entries.is_empty() && remote.is_none(){p{(l.text("music-browse-empty"))}}
         ul.music-cover-grid{@for entry in &entries{li{a href=(format!("/music/{}/{}",kind.path(),entry.id)) aria-label=(entry.name){
             span.music-cover-placeholder aria-hidden="true"{(super::view::icon("music"))}
             span.music-cover-title{(entry.name)}
             @if kind==Kind::Album{span.music-cover-artist{(entry.artist) @if let Some(year)=entry.release_year{" · "(year)}}}
         }}}}
-        (remote)
+        @if let Some(remote) = remote { (remote) }
         @if let Some(before)=before{a href=(format!("/music/{}?mine={mine}&max_id={before}&{}",kind.path(),serde_urlencoded::to_string([("q",search)]).unwrap_or_default())){(l.text("music-older"))}}
     }};
     Ok(response(&l.text(title_key(kind)), user.as_ref(), &body))
@@ -239,7 +239,7 @@ async fn saved_control(
     kind: Kind,
     id: i64,
     owner: i64,
-) -> Result<maud::Markup, ApiError> {
+) -> Result<maud::Html, ApiError> {
     super::music_saved::control(
         state,
         user,
@@ -259,7 +259,7 @@ async fn saved_control(
 fn entity_response(
     title: &str,
     user: Option<&WebUser>,
-    body: &maud::Markup,
+    body: &maud::Html,
     resource: (Kind, i64),
     locale: super::i18n::Locale,
 ) -> Response {

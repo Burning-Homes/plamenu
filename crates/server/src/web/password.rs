@@ -9,7 +9,7 @@ use axum::extract::{Form, Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Redirect, Response};
 use fluent_bundle::FluentArgs;
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::user;
 use serde::Deserialize;
 
@@ -39,7 +39,7 @@ pub async fn request_form(
     request_page(&state, locale).await.into_response()
 }
 
-async fn unavailable_page(state: &AppState, locale: Locale) -> Markup {
+async fn unavailable_page(state: &AppState, locale: Locale) -> Html {
     let content = html! {
         section.auth-card {
             h1 { (locale.text("password-reset-unavailable-title")) }
@@ -56,7 +56,7 @@ async fn unavailable_page(state: &AppState, locale: Locale) -> Markup {
     )
 }
 
-async fn request_page(state: &AppState, locale: Locale) -> Markup {
+async fn request_page(state: &AppState, locale: Locale) -> Html {
     let content = html! {
         section.auth-card {
             h1 { (locale.text("password-reset-title")) }
@@ -195,7 +195,7 @@ pub(crate) async fn render_reset_email(
     Ok((subject, body))
 }
 
-async fn sent_page(state: &AppState, email: &str, locale: Locale) -> Markup {
+async fn sent_page(state: &AppState, email: &str, locale: Locale) -> Html {
     let content = html! {
         section.auth-card {
             h1 { (locale.text("password-reset-sent-title")) }
@@ -241,7 +241,7 @@ pub async fn edit_form(
     Ok(edit_page(&state, &token, &[], locale).await.into_response())
 }
 
-async fn invalid_page(state: &AppState, locale: Locale) -> Markup {
+async fn invalid_page(state: &AppState, locale: Locale) -> Html {
     let content = html! {
         section.auth-card {
             h1 { (locale.text("password-reset-invalid-title")) }
@@ -262,7 +262,7 @@ async fn invalid_page(state: &AppState, locale: Locale) -> Markup {
     )
 }
 
-async fn edit_page(state: &AppState, token: &str, errors: &[String], locale: Locale) -> Markup {
+async fn edit_page(state: &AppState, token: &str, errors: &[String], locale: Locale) -> Html {
     let content = html! {
         section.auth-card {
             h1 { (locale.text("password-reset-choose-title")) }
@@ -374,7 +374,7 @@ pub async fn edit_submit(
     Ok(done_page(&state, locale).await.into_response())
 }
 
-async fn done_page(state: &AppState, locale: Locale) -> Markup {
+async fn done_page(state: &AppState, locale: Locale) -> Html {
     let content = html! {
         section.auth-card {
             h1 { (locale.text("password-reset-done-title")) }

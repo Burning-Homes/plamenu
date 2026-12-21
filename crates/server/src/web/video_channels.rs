@@ -11,7 +11,7 @@ use axum::{
     http::{StatusCode, header},
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::{account, video_channel_access as access};
 
 fn private(mut response: Response) -> Response {
@@ -87,7 +87,7 @@ pub async fn manage(State(state): State<AppState>, user: WebUser, Path(id): Path
     )
 }
 
-fn action_button(id: i64, csrf: &str, operation: &str, label: &str) -> Markup {
+fn action_button(id: i64, csrf: &str, operation: &str, label: &str) -> Html {
     html! { form.settings-form method="post" action=(format!("/web/video-channels/{id}")) {
         input type="hidden" name="csrf" value=(csrf);
         input type="hidden" name="operation" value=(operation);

@@ -17,7 +17,7 @@ use axum::{
     http::{HeaderMap, header},
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 #[derive(Default, serde::Deserialize)]
 pub struct Page {
     before: Option<String>,
@@ -30,7 +30,7 @@ pub struct Preview {
     token: String,
     max_id: Option<i64>,
 }
-fn response(title: &str, user: Option<&WebUser>, l: Locale, body: &Markup) -> Response {
+fn response(title: &str, user: Option<&WebUser>, l: Locale, body: &Html) -> Response {
     let mut response =
         layout::shell_visitor_localized(title, user, layout::AnonNav::default(), body, l)
             .into_response();
@@ -271,11 +271,11 @@ fn response_error(error: ApiError) -> Response {
     r
 }
 
-fn description_markup(text: &str, format: Option<&str>) -> Markup {
+fn description_markup(text: &str, format: Option<&str>) -> Html {
     let rendered = match format {
         Some("text/html") => plamenu_ap::text::sanitize_remote_html(text),
         Some("text/markdown") => crate::compose::markdown_to_sanitized_html(text, false),
         _ => plamenu_ap::text::plain_to_html(text),
     };
-    html! {div.status__content{(maud::PreEscaped(rendered))}}
+    html! {div.status__content{(maud::Html::from_already_escaped(rendered))}}
 }

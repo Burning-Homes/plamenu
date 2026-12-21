@@ -7,7 +7,7 @@ use axum::{
     http::{HeaderMap, header},
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 use serde::Deserialize;
 const MAX_ITEMS: usize = 250;
 const WIDGET: &str = include_str!("assets/music-embed.js");
@@ -202,7 +202,7 @@ async fn root_image(
         .or_else(|| rows.first())
         .map(|row| format!("/music/embed/artwork/{}", row.id)))
 }
-fn public_response(body: Markup) -> Response {
+fn public_response(body: Html) -> Response {
     (
         [
             (header::CACHE_CONTROL, "private, no-store"),
@@ -259,7 +259,7 @@ fn track_card(
     item: &music_collections::Playable,
     list: bool,
     selection: Option<Selection>,
-) -> Markup {
+) -> Html {
     html! {
         @if list{h2{(item.title)}}p{(item.artist)}
         @if let Some(image)=&item.image_url{img.music-artwork src=(image) alt="" width="128" height="128" loading="lazy";}
@@ -385,7 +385,7 @@ pub async fn script() -> Response {
     )
         .into_response()
 }
-pub(super) fn link(l: Locale, kind: &str, id: i64) -> Markup {
+pub(super) fn link(l: Locale, kind: &str, id: i64) -> Html {
     html! {p{a href=(format!("/music/embed-code/{kind}/{id}")){(l.text("music-embed-title"))}}}
 }
 

@@ -11,7 +11,7 @@
 use axum::extract::{Query, RawQuery, State};
 use axum::response::{IntoResponse, Redirect, Response};
 use fluent_bundle::FluentArgs;
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::account;
 use plamenu_db::discovery::{self, DirectoryPage};
 use serde::Deserialize;
@@ -70,7 +70,7 @@ fn directory_selector(
     local_only: bool,
     federated_allowed: bool,
     locale: Locale,
-) -> Markup {
+) -> Html {
     // Owned (href, label, active) so the borrowed `Tab` slice outlives the
     // call, like the group console's tab builder.
     let options: Vec<(String, String, bool)> = if federated_allowed {
@@ -130,7 +130,7 @@ fn suggestion_reason(sources: &[&'static str], locale: Locale) -> String {
 /// candidates with one-click Follow and Dismiss. Dismissing suppresses the
 /// account permanently, like `DELETE /api/v1/suggestions/{id}`. `None` when
 /// no candidate matched — the page then opens straight on the directory.
-async fn suggestions_block(state: &AppState, user: &WebUser) -> Result<Option<Markup>, ApiError> {
+async fn suggestions_block(state: &AppState, user: &WebUser) -> Result<Option<Html>, ApiError> {
     let viewer = user.current.account.id;
     let page = crate::routes::suggestions::page(state, viewer, SUGGESTIONS_LIMIT, 0).await?;
     if page.is_empty() {

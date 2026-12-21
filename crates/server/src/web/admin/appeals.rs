@@ -6,7 +6,7 @@
 use axum::extract::{Form, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::role::permission;
 use plamenu_db::{account, appeal};
 use serde::Deserialize;
@@ -71,12 +71,7 @@ pub async fn index(
     .into_response())
 }
 
-fn appeal_row(
-    item: &appeal::AdminAppeal,
-    csrf: &str,
-    pending: bool,
-    clock: &ViewerClock,
-) -> Markup {
+fn appeal_row(item: &appeal::AdminAppeal, csrf: &str, pending: bool, clock: &ViewerClock) -> Html {
     html! {
         article.admin-record {
             div.admin-record__head {

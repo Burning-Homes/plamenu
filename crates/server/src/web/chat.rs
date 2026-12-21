@@ -22,7 +22,7 @@ use axum::{
 };
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use hmac::{Hmac, KeyInit, Mac};
-use maud::{DOCTYPE, Markup, html};
+use maud::{DOCTYPE, Html, html};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
@@ -154,7 +154,7 @@ pub fn router() -> Router<AppState> {
         .route("/assets/chat-profile/{key}", get(profile::serve_image))
 }
 
-fn document(uuid: &str, overlay: bool, locale: super::i18n::Locale) -> Markup {
+fn document(uuid: &str, overlay: bool, locale: super::i18n::Locale) -> Html {
     let mode = if overlay { "overlay" } else { "interactive" };
     html! { (DOCTYPE) html lang=(locale.tag()) dir=(locale.direction()) { head {
         (super::layout::browser_messages(locale))
@@ -174,7 +174,7 @@ async fn page(
     Path(uuid): Path<String>,
     MaybeWebUser(user): MaybeWebUser,
     request_locale: super::i18n::Locale,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     room(&state, &uuid).await?;
     Ok(document(
         &uuid,
@@ -187,7 +187,7 @@ async fn overlay(
     MaybeWebUser(user): MaybeWebUser,
     request_locale: super::i18n::Locale,
     Path(uuid): Path<String>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     room(&state, &uuid).await?;
     Ok(document(
         &uuid,
@@ -677,7 +677,7 @@ async fn asset(Path(path): Path<String>) -> Result<Response, ApiError> {
 #[derive(Clone)]
 pub(crate) struct ChatFrame(pub String);
 
-pub(super) fn panel(url: &str, locale: super::i18n::Locale) -> Markup {
+pub(super) fn panel(url: &str, locale: super::i18n::Locale) -> Html {
     html! {
         details.stream-chat data-stream-chat {
             summary { (locale.text("studio-chat")) }

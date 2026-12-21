@@ -12,7 +12,7 @@ use axum::extract::{Multipart, Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{AppendHeaders, IntoResponse, Redirect, Response};
 use fluent_bundle::FluentArgs;
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::DbError;
 use plamenu_db::account::Account;
 use plamenu_db::notification_policy::{self, Disposition};
@@ -146,7 +146,7 @@ pub struct SettingsQuery {
     pub(super) error: Option<String>,
 }
 
-pub(super) fn settings_shell(user: &WebUser, current: &str, title: &str, body: &Markup) -> Markup {
+pub(super) fn settings_shell(user: &WebUser, current: &str, title: &str, body: &Html) -> Html {
     let locale = user.locale;
     let tab_data = SECTIONS
         .iter()
@@ -183,7 +183,7 @@ pub(super) fn settings_shell(user: &WebUser, current: &str, title: &str, body: &
     layout::shell(title, Some(user), &content)
 }
 
-pub(super) fn saved_flash(show: bool, message: &str) -> Markup {
+pub(super) fn saved_flash(show: bool, message: &str) -> Html {
     html! {
         @if show {
             p.settings__saved role="status" { (message) }
@@ -191,7 +191,7 @@ pub(super) fn saved_flash(show: bool, message: &str) -> Markup {
     }
 }
 
-pub(super) fn error_flash(message: Option<&str>) -> Markup {
+pub(super) fn error_flash(message: Option<&str>) -> Html {
     html! {
         @if let Some(message) = message {
             p.settings__error id="form-error" role="alert" { (message) }
@@ -260,7 +260,7 @@ fn field_rows(account: &Account) -> Vec<(String, String, bool)> {
     rows
 }
 
-pub async fn profile_form(user: WebUser, Query(query): Query<SettingsQuery>) -> Markup {
+pub async fn profile_form(user: WebUser, Query(query): Query<SettingsQuery>) -> Html {
     profile_page(
         &user,
         &user.current.account,
@@ -276,7 +276,7 @@ fn profile_page(
     saved: bool,
     error: Option<&str>,
     had_upload: bool,
-) -> Markup {
+) -> Html {
     let fields = field_rows(account);
     let locale = user.locale;
     let mut bio_hint_args = FluentArgs::new();
@@ -414,7 +414,7 @@ fn profile_page(
     )
 }
 
-pub(super) fn checkbox(name: &str, label: &str, hint: &str, is_checked: bool) -> Markup {
+pub(super) fn checkbox(name: &str, label: &str, hint: &str, is_checked: bool) -> Html {
     html! {
         label.settings-toggle {
             input type="hidden" name=(name) value="false";
@@ -427,7 +427,7 @@ pub(super) fn checkbox(name: &str, label: &str, hint: &str, is_checked: bool) ->
     }
 }
 
-pub(super) fn select(name: &str, options: &[(&str, &str)], selected: &str) -> Markup {
+pub(super) fn select(name: &str, options: &[(&str, &str)], selected: &str) -> Html {
     html! {
         select name=(name) {
             @for (value, label) in options {
@@ -567,7 +567,7 @@ fn visibility_value(v: PostingDefaultVisibility) -> &'static str {
 /// The time-zone select: "server default" plus every known IANA
 /// zone, ordered west to east by current UTC offset and labelled with the
 /// exact delta ("(UTC+02:00) Europe/Berlin") so the choice is unambiguous.
-fn time_zone_field(current: &str, locale: Locale) -> Markup {
+fn time_zone_field(current: &str, locale: Locale) -> Html {
     let labelled = crate::web::clock::zone_options();
     let server_default = locale.text("settings-preferences-time-zone-default");
     let mut zone_options: Vec<(&str, &str)> = vec![("", &server_default)];
@@ -684,7 +684,7 @@ pub(super) const PUSH_ALERTS: &[(&str, &str, bool)] = &[
 pub async fn push_notifications(
     State(state): State<AppState>,
     user: WebUser,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let locale = user.locale;
     let vapid = crate::web_push::vapid(&state)
         .await
@@ -743,7 +743,7 @@ pub async fn preferences(
     State(state): State<AppState>,
     user: WebUser,
     Query(query): Query<SettingsQuery>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let interface_locale = user.locale;
     let settings = user::settings_by_user_id(&state.pool, user.current.user.id)
         .await?
@@ -1099,7 +1099,7 @@ fn interface_languages() -> Vec<&'static languages::Language> {
 /// three short language settings instead of two walls of checkboxes. The
 /// summary carries the current count so the selection is legible without
 /// opening it.
-fn language_checklist(locale: Locale, name: &str, chosen: &[String]) -> Markup {
+fn language_checklist(locale: Locale, name: &str, chosen: &[String]) -> Html {
     let count = i64::try_from(chosen.len()).unwrap_or(i64::MAX);
     let summary = if count == 0 {
         locale.text("settings-languages-all-chosen")
@@ -1149,7 +1149,7 @@ pub async fn languages_page(
     State(state): State<AppState>,
     user: WebUser,
     Query(query): Query<SettingsQuery>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let locale = user.locale;
     let settings = user::settings_by_user_id(&state.pool, user.current.user.id)
         .await?
@@ -1366,7 +1366,7 @@ pub async fn update_languages_action(
 // ---- Privacy and reach -------------------------------------------------
 
 /// One notification-policy category: the shared accept/filter/drop select.
-fn policy_row(locale: Locale, name: &str, label: &str, current: Disposition) -> Markup {
+fn policy_row(locale: Locale, name: &str, label: &str, current: Disposition) -> Html {
     let options = [
         ("accept", locale.text("settings-privacy-policy-accept")),
         ("filter", locale.text("settings-privacy-policy-filter")),
@@ -1388,7 +1388,7 @@ pub async fn privacy(
     State(state): State<AppState>,
     user: WebUser,
     Query(query): Query<SettingsQuery>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     privacy_page(&state, &user, &query, None, None).await
 }
 
@@ -1399,7 +1399,7 @@ async fn privacy_page(
     query: &SettingsQuery,
     submitted: Option<&[(String, String)]>,
     error: Option<&str>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let pairs = submitted.unwrap_or(&[]);
     let draft_flag = |name, stored| submitted.map_or(stored, |pairs| checked(pairs, name));
     let draft_policy = |name, stored| field(pairs, name).map_or(stored, Disposition::parse);
@@ -1624,11 +1624,11 @@ fn account_saved(locale: Locale, code: Option<&str>) -> Option<String> {
     }
 }
 
-pub async fn account(user: WebUser, Query(query): Query<SettingsQuery>) -> Markup {
+pub async fn account(user: WebUser, Query(query): Query<SettingsQuery>) -> Html {
     account_page(&user, &query, None)
 }
 
-fn account_page(user: &WebUser, query: &SettingsQuery, proposed_email: Option<&str>) -> Markup {
+fn account_page(user: &WebUser, query: &SettingsQuery, proposed_email: Option<&str>) -> Html {
     let locale = user.locale;
     let handle = format!("@{}", user.current.account.username);
     let saved = account_saved(locale, query.saved.as_deref());

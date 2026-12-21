@@ -13,7 +13,7 @@ use axum::{
     http::{HeaderMap, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::video_playlists as db;
 use serde::Deserialize;
 
@@ -33,7 +33,7 @@ pub struct QueryParams {
     entry: Option<i64>,
     page: Option<usize>,
 }
-fn profile_fields(p: Option<&db::Playlist>, locale: Locale) -> Markup {
+fn profile_fields(p: Option<&db::Playlist>, locale: Locale) -> Html {
     html! {
         label.settings-field {span.settings-field__label {(locale.text("playlist-name"))} input name="name" required maxlength="120" value=(p.map_or("",|p|p.name.as_str()));}
         label.settings-field {span.settings-field__label {(locale.text("playlist-description"))} textarea name="description" maxlength="4000" rows="3" {(p.map_or("",|p|p.description.as_str()))}}
@@ -43,14 +43,14 @@ fn profile_fields(p: Option<&db::Playlist>, locale: Locale) -> Markup {
         p.settings-field__hint {(locale.text("playlist-privacy-hint"))}
     }
 }
-fn hidden(p: &db::Playlist, user: &WebUser, op: &str) -> Markup {
+fn hidden(p: &db::Playlist, user: &WebUser, op: &str) -> Html {
     html! {
         input type="hidden" name="csrf" value=(user.csrf);
         input type="hidden" name="revision" value=(p.revision);
         input type="hidden" name="operation" value=(op);
     }
 }
-fn clip_fields(start: i32, stop: Option<i32>, locale: Locale) -> Markup {
+fn clip_fields(start: i32, stop: Option<i32>, locale: Locale) -> Html {
     html! {
         label.settings-field {span.settings-field__label {(locale.text("playlist-start"))} input type="number" name="start_seconds" min="0" max="604800" step="1" value=(start);}
         label.settings-field {span.settings-field__label {(locale.text("playlist-stop"))} input type="number" name="stop_seconds" min="1" max="604800" step="1" value=(stop.map_or_default(|s|s.to_string()));}

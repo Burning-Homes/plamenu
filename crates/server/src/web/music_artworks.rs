@@ -12,7 +12,7 @@ use axum::{
     response::Response,
     routing::post,
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 pub fn router() -> Router<AppState> {
     Router::new()
         .route("/web/music/{kind}/{id}/artworks/{slot}", post(upload))
@@ -25,11 +25,11 @@ pub fn router() -> Router<AppState> {
         ))
 }
 #[must_use]
-pub fn images(l: Locale, name: &str, items: &[Artwork]) -> Markup {
+pub fn images(l: Locale, name: &str, items: &[Artwork]) -> Html {
     html! {@for image in items {img.music-artwork.music-artwork--cover[image.slot=="cover"] src=(format!("/music/artwork/{}",image.id)) width=(image.width) height=(image.height) alt=(format!("{name}: {}",l.text(if image.slot=="cover" {"music-artwork-cover"} else {"music-artwork-image"})));}}
 }
 #[must_use]
-pub fn forms(user: &WebUser, target: Target, id: i64, revision: i64, items: &[Artwork]) -> Markup {
+pub fn forms(user: &WebUser, target: Target, id: i64, revision: i64, items: &[Artwork]) -> Html {
     let l = user.locale;
     let slots: &[&str] = match target {
         Target::Assets => &["image"],

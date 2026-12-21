@@ -7,7 +7,7 @@ use axum::{
     http::{HeaderMap, header},
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 #[derive(Default, serde::Deserialize)]
 pub struct Page {
     max_id: Option<i64>,
@@ -56,7 +56,7 @@ pub(super) fn form(
     status: Option<&str>,
     saved: bool,
     back: &str,
-) -> Markup {
+) -> Html {
     source_form(l, csrf, asset, status, None, saved, back)
 }
 pub(super) fn remote_form(
@@ -65,7 +65,7 @@ pub(super) fn remote_form(
     remote: &str,
     saved: bool,
     back: &str,
-) -> Markup {
+) -> Html {
     source_form(l, csrf, None, None, Some(remote), saved, back)
 }
 fn source_form(
@@ -76,7 +76,7 @@ fn source_form(
     remote: Option<&str>,
     saved: bool,
     back: &str,
-) -> Markup {
+) -> Html {
     html! {form.music-favourite-form method="post" action="/web/music/favourites" {
         input type="hidden" name="csrf" value=(csrf);
         @if let Some(remote)=remote{input type="hidden" name="remote_id" value=(remote);}

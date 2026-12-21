@@ -21,7 +21,7 @@ fn link(path: &str, pairs: &[(&str, &str)]) -> String {
         serde_urlencoded::to_string(pairs).unwrap_or_default()
     )
 }
-pub(super) fn lookup(user: &WebUser, value: &str) -> maud::Markup {
+pub(super) fn lookup(user: &WebUser, value: &str) -> maud::Html {
     let l = user.locale;
     html! {form.settings-form.music-discovery method="get" action="/music/open" {
         label for="music-open-url"{(l.text("music-open-label"))}

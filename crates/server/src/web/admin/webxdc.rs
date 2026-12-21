@@ -1,7 +1,7 @@
 //! Server-wide Webxdc storage and lifecycle controls.
 use axum::extract::{DefaultBodyLimit, Form, FromRequest, Multipart, Path, Query, Request, State};
 use axum::response::{IntoResponse, Redirect, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::{account, role::permission, webxdc};
 use serde::Deserialize;
 
@@ -152,7 +152,7 @@ fn catalog_icon_url(candidate: &webxdc::CatalogCandidate) -> String {
     format!("/webxdc/library/catalog-icon?{query}")
 }
 
-fn admin_app_icon(app: &webxdc::LibraryApp) -> Markup {
+fn admin_app_icon(app: &webxdc::LibraryApp) -> Html {
     html! {
         div.webxdc-admin-record__icon {
             @if app.icon_path.is_some() {
@@ -170,7 +170,7 @@ fn library_search(
     placeholder: &str,
     filter_label: &str,
     states: &[(&str, &str)],
-) -> Markup {
+) -> Html {
     html! {
         div.admin-filter.webxdc-admin-filter hidden data-library-controls {
             label.admin-filter__search {
@@ -198,7 +198,7 @@ fn instance_library_section(
     apps: &[webxdc::LibraryApp],
     csrf: &str,
     limits: webxdc::Limits,
-) -> Markup {
+) -> Html {
     html! {
         details.admin-form.webxdc-admin-add {
             summary { (crate::web::view::icon("upload")) " " (locale.text("staff-add-an-instance-app")) }
@@ -288,7 +288,7 @@ fn personal_promotions_section(
     locale: crate::web::i18n::Locale,
     apps: &[webxdc::LibraryApp],
     csrf: &str,
-) -> Markup {
+) -> Html {
     html! {
         section.admin-list.webxdc-admin-section id="personal-apps" data-library-filter {
             div.webxdc-admin-section__head {
@@ -341,7 +341,7 @@ fn catalog_sources_section(
     sources: &[webxdc::CatalogSource],
     selected_source: Option<i64>,
     csrf: &str,
-) -> Markup {
+) -> Html {
     html! {
         section.admin-list.webxdc-admin-section {
             div.webxdc-admin-section__head {
@@ -407,7 +407,7 @@ fn catalog_candidates_section(
     source_id: Option<i64>,
     source_name: Option<&str>,
     csrf: &str,
-) -> Markup {
+) -> Html {
     html! {
         @if let Some(source_id) = source_id {
             section.admin-list.webxdc-admin-section id="catalog-apps" data-library-filter {
@@ -978,7 +978,7 @@ pub async fn show(
     Ok(admin_shell(&admin, "/admin/webxdc", &session.name, &body).into_response())
 }
 
-fn action_form(admin: &WebAdmin, id: i64, op: &str, label: &str) -> Markup {
+fn action_form(admin: &WebAdmin, id: i64, op: &str, label: &str) -> Html {
     html! { form method="post" action=(format!("/web/admin/webxdc/{id}/op")) {
         input type="hidden" name="csrf" value=(&admin.user.csrf);
         input type="hidden" name="op" value=(op);

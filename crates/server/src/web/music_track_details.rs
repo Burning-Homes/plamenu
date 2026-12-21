@@ -13,18 +13,18 @@ use axum::{
     http::header,
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 use serde::Deserialize;
 
-pub fn description(asset: &Asset) -> Markup {
+pub fn description(asset: &Asset) -> Html {
     let rendered = match asset.description_type.as_str() {
         "text/html" => plamenu_ap::text::sanitize_remote_html(&asset.description),
         "text/markdown" => crate::compose::markdown_to_sanitized_html(&asset.description, false),
         _ => plamenu_ap::text::plain_to_html(&asset.description),
     };
-    html! {div.status__content{(maud::PreEscaped(rendered))}}
+    html! {div.status__content{(maud::Html::from_already_escaped(rendered))}}
 }
-pub fn editor(asset: &Asset, user: &WebUser) -> Markup {
+pub fn editor(asset: &Asset, user: &WebUser) -> Html {
     let l = user.locale;
     html! {
         details{summary{(l.text("music-track-details-edit"))}

@@ -41,7 +41,7 @@ use axum::extract::{DefaultBodyLimit, FromRequestParts, State};
 use axum::http::request::Parts;
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::role::{Role, permission};
 use plamenu_db::{account, instance_settings, job, metrics, reachability, report, software_update};
 
@@ -296,7 +296,7 @@ fn can_section(admin: &WebAdmin, section: &Section) -> bool {
 /// Wraps admin page `body` in the shared web chrome plus the dashboard's own
 /// section nav (mirrors `settings::settings_shell`). Sections the moderator
 /// cannot reach are hidden.
-pub(super) fn admin_shell(admin: &WebAdmin, current: &str, title: &str, body: &Markup) -> Markup {
+pub(super) fn admin_shell(admin: &WebAdmin, current: &str, title: &str, body: &Html) -> Html {
     let content = html! {
         section.column.admin {
             header.admin__head {
@@ -319,7 +319,7 @@ pub(super) fn admin_shell(admin: &WebAdmin, current: &str, title: &str, body: &M
 /// a "Done." confirmation, `error` renders the page's own `error` message.
 /// Pages with extra flash codes keep a local wrapper that matches those codes
 /// first and falls through to this helper.
-fn flash_banner(locale: crate::web::i18n::Locale, flash: Option<&str>, error: &str) -> Markup {
+fn flash_banner(locale: crate::web::i18n::Locale, flash: Option<&str>, error: &str) -> Html {
     html! {
         @match flash {
             Some("applied") => p.admin-flash role="status" { (locale.text("staff-done")) }
@@ -358,7 +358,7 @@ fn forbidden_page(user: &WebUser) -> impl IntoResponse {
 /// shared tab strip; the stat cards themselves link into the moderation queue
 /// they summarise (local accounts, pending review, open reports).
 #[allow(clippy::too_many_lines, reason = "one linear dashboard assembly")]
-async fn overview(State(state): State<AppState>, admin: WebAdmin) -> Markup {
+async fn overview(State(state): State<AppState>, admin: WebAdmin) -> Html {
     let accounts = account::count_local(&state.pool).await.unwrap_or(0);
     // The accounts list this card links into requires `manage_users`; gate both
     // the link and the pending-review count on it so no card leads to a 403.
@@ -501,7 +501,7 @@ async fn overview(State(state): State<AppState>, admin: WebAdmin) -> Markup {
 /// the other cards: a query failure drops the section, and a sweep that has
 /// never completed is simply absent (itself a signal on a long-running
 /// instance).
-async fn retention_summary(state: &AppState, clock: &super::clock::ViewerClock) -> Option<Markup> {
+async fn retention_summary(state: &AppState, clock: &super::clock::ViewerClock) -> Option<Html> {
     let statuses = plamenu_db::retention_sweep::statuses(&state.pool)
         .await
         .ok()?;
@@ -556,7 +556,7 @@ async fn retention_summary(state: &AppState, clock: &super::clock::ViewerClock) 
 /// federation queue inspect` / `federation reachability`). The detail tables
 /// live on the instances page the card links to. Best-effort like the
 /// metrics: a query failure drops the section.
-async fn federation_summary(locale: crate::web::i18n::Locale, state: &AppState) -> Option<Markup> {
+async fn federation_summary(locale: crate::web::i18n::Locale, state: &AppState) -> Option<Html> {
     let queued = job::pending_count(&state.pool).await.ok()?;
     let due = job::due_count(&state.pool).await.ok()?;
     let next = job::next_due_delay(&state.pool).await.ok()?;
@@ -609,7 +609,7 @@ pub(super) fn human_secs(secs: f64) -> String {
 fn software_update_banner(
     locale: crate::web::i18n::Locale,
     updates: &[software_update::SoftwareUpdate],
-) -> Markup {
+) -> Html {
     let Some(newest) = updates.first() else {
         return html! {};
     };
@@ -638,7 +638,7 @@ fn measure_tile(
     locale: crate::web::i18n::Locale,
     label: &str,
     measure: &metrics::Measurement,
-) -> Markup {
+) -> Html {
     let delta = measure.previous_total.map(|previous| {
         let diff = measure.total - previous;
         match (diff, previous) {
@@ -671,11 +671,7 @@ fn measure_tile(
 }
 
 /// A dimension table: top rows for the window (sign-up sources, languages).
-fn dimension_table(
-    locale: crate::web::i18n::Locale,
-    title: &str,
-    rows: &[(String, i64)],
-) -> Markup {
+fn dimension_table(locale: crate::web::i18n::Locale, title: &str, rows: &[(String, i64)]) -> Html {
     html! {
         section.admin-dimension {
             h3 { (title) }
@@ -699,7 +695,7 @@ fn dimension_table(
 
 /// The trailing-30-day measure tiles and dimension tables. Metric queries are
 /// best-effort: a failure drops the section rather than failing the page.
-async fn dashboard_metrics(locale: crate::web::i18n::Locale, state: &AppState) -> Option<Markup> {
+async fn dashboard_metrics(locale: crate::web::i18n::Locale, state: &AppState) -> Option<Html> {
     let end = time::OffsetDateTime::now_utc();
     let start = end - time::Duration::days(30);
 
@@ -812,7 +808,7 @@ fn dashboard_size(locale: crate::web::i18n::Locale, bytes: i64) -> String {
     locale.plain_with(key, &[("size", number)].into_iter().collect())
 }
 
-async fn server_section(locale: crate::web::i18n::Locale, state: &AppState) -> Option<Markup> {
+async fn server_section(locale: crate::web::i18n::Locale, state: &AppState) -> Option<Html> {
     let db_size = metrics::pg_database_size(&state.pool).await.ok()?;
     let media_bytes = metrics::media_storage_bytes(&state.pool).await.ok()?;
     let pg_version = metrics::pg_version(&state.pool).await.ok();
@@ -874,7 +870,7 @@ async fn server_section(locale: crate::web::i18n::Locale, state: &AppState) -> O
 /// The monthly retention cohorts as a table: one row per sign-up month, one
 /// column per month since sign-up, each cell the share of that cohort still
 /// signing in (raw user count in the cell's tooltip).
-fn retention_table(locale: crate::web::i18n::Locale, cells: &[metrics::RetentionCell]) -> Markup {
+fn retention_table(locale: crate::web::i18n::Locale, cells: &[metrics::RetentionCell]) -> Html {
     // Cells arrive ordered by cohort then period; group into rows.
     let mut cohorts: Vec<(time::Date, Vec<&metrics::RetentionCell>)> = Vec::new();
     for cell in cells {

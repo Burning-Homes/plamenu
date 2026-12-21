@@ -1,6 +1,6 @@
 use super::{
-    ApiError, AppState, IntoResponse, Markup, PageQuery, Query, Response, State, WebUser, browse,
-    db, html, layout, pager, tabs, view,
+    ApiError, AppState, Html, IntoResponse, PageQuery, Query, Response, State, WebUser, browse, db,
+    html, layout, pager, tabs, view,
 };
 use crate::discovery::{policy::Use, posts};
 
@@ -10,7 +10,7 @@ pub(super) fn card(
     term: &str,
     back: &str,
     images: &super::images::Images,
-) -> Markup {
+) -> Html {
     let l = user.locale;
     let actor = entry.actor_uri.as_deref().unwrap_or_default();
     let name = images

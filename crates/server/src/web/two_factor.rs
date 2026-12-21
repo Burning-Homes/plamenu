@@ -17,7 +17,7 @@ use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{AppendHeaders, IntoResponse, Response};
 use fluent_bundle::FluentArgs;
-use maud::{Markup, PreEscaped, html};
+use maud::{Html, html};
 use plamenu_db::{two_factor, user};
 use qrcode::QrCode;
 use qrcode::render::svg;
@@ -216,7 +216,7 @@ pub async fn page(
     State(state): State<AppState>,
     user: WebUser,
     Query(query): Query<SettingsQuery>,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let u = &user.current.user;
     let locale = user.locale;
     let error = tf_error(query.error.as_deref(), locale);
@@ -282,7 +282,7 @@ pub async fn page(
 
 /// The opt-in for a notification e-mail when the account is signed in to from an
 /// IP it has never used before. Off by default.
-fn sign_in_alert_form(user: &WebUser, enabled: bool) -> Markup {
+fn sign_in_alert_form(user: &WebUser, enabled: bool) -> Html {
     let locale = user.locale;
     html! {
         form.settings-form method="post" action="/web/settings/security/sign-in-alert" {
@@ -325,7 +325,7 @@ pub async fn sign_in_alert_action(
 
 /// The change-password form. Lives here rather than on the Account page:
 /// sign-in credentials and second factors belong on one Security surface.
-fn password_form(user: &WebUser, error: Option<&str>) -> Markup {
+fn password_form(user: &WebUser, error: Option<&str>) -> Html {
     let locale = user.locale;
     let current_invalid = error == Some("password_current");
     let new_invalid = matches!(
@@ -376,7 +376,7 @@ fn provisional_secret(state: &AppState, encrypted: Option<&str>) -> Option<Strin
     String::from_utf8(bytes).ok()
 }
 
-fn not_configured_notice(locale: Locale) -> Markup {
+fn not_configured_notice(locale: Locale) -> Html {
     html! {
         section.settings-form__group {
             p.settings-field__hint {
@@ -389,7 +389,7 @@ fn not_configured_notice(locale: Locale) -> Markup {
     }
 }
 
-fn enable_form(user: &WebUser) -> Markup {
+fn enable_form(user: &WebUser) -> Html {
     let locale = user.locale;
     html! {
         p.settings-field__hint { (locale.text("security-two-factor-intro")) }
@@ -416,7 +416,7 @@ fn provisional_form(
     secret: &str,
     focus_code: bool,
     invalid_code: bool,
-) -> Markup {
+) -> Html {
     // The authenticator-app label: the e-mail when set, the handle otherwise.
     let label = user.current.user.email.clone().unwrap_or_else(|| {
         format!(
@@ -462,7 +462,7 @@ fn enabled_status(
     user: &WebUser,
     remaining: i64,
     keys: &[plamenu_db::webauthn_credential::WebauthnCredential],
-) -> Markup {
+) -> Html {
     let locale = user.locale;
     let mut args = FluentArgs::new();
     args.set("count", remaining);
@@ -510,7 +510,7 @@ fn enabled_status(
 
 /// The one-time page that shows freshly minted recovery codes. They are never
 /// retrievable again, so the copy stresses saving them now.
-fn recovery_codes_page(user: &WebUser, codes: &[String]) -> Markup {
+fn recovery_codes_page(user: &WebUser, codes: &[String]) -> Html {
     let locale = user.locale;
     let body = html! {
         section.settings-form__group {
@@ -530,7 +530,7 @@ fn recovery_codes_page(user: &WebUser, codes: &[String]) -> Markup {
 /// Inline SVG for the enrolment QR code (no JavaScript needed). The renderer
 /// emits an XML prolog that has no place inside an HTML document, so it is
 /// stripped down to the `<svg>` element.
-fn qr_svg(uri: &str) -> Markup {
+fn qr_svg(uri: &str) -> Html {
     let rendered = QrCode::new(uri.as_bytes()).map_or_default(|code| {
         code.render::<svg::Color>()
             .min_dimensions(200, 200)
@@ -540,7 +540,7 @@ fn qr_svg(uri: &str) -> Markup {
     let svg_only = rendered
         .find("<svg")
         .map_or_else(String::new, |i| rendered[i..].to_owned());
-    PreEscaped(svg_only)
+    Html::from_already_escaped(svg_only)
 }
 
 // ---- Actions -----------------------------------------------------------

@@ -1,12 +1,11 @@
 use super::{
-    AppState, Form, Markup, Response, State, WebAdmin, back, csrf_rejection, error, html,
-    permission,
+    AppState, Form, Html, Response, State, WebAdmin, back, csrf_rejection, error, html, permission,
 };
 use crate::discovery::seeds;
 use axum::response::{IntoResponse, Redirect};
 use serde::Deserialize;
 
-pub(super) fn controls(admin: &WebAdmin) -> Markup {
+pub(super) fn controls(admin: &WebAdmin) -> Html {
     let l = admin.user.locale;
     html! {
         details.discovery-details.discovery-transfers {

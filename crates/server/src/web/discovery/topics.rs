@@ -1,6 +1,6 @@
 //! Saved topic views and attributable connections, using ordinary links/forms.
 use super::{
-    ApiError, AppState, Form, IntoResponse, Markup, PageQuery, Path, Query, Redirect, Response,
+    ApiError, AppState, Form, Html, IntoResponse, PageQuery, Path, Query, Redirect, Response,
     State, WebUser, csrf_rejection, db, html, layout, pager, tabs,
 };
 use crate::discovery::topics as service;
@@ -13,13 +13,13 @@ fn topic_url(topic: &str) -> String {
     )
 }
 
-fn links(topics: &[String], user: &WebUser) -> Markup {
+fn links(topics: &[String], user: &WebUser) -> Html {
     html! {ul.discovery-topics aria-label=(user.locale.text("discovery-topics")) {
         @for topic in topics {li {a href=(topic_url(topic)) {"#" (topic)}}}
     }}
 }
 
-fn shell(user: &WebUser, body: &Markup) -> Response {
+fn shell(user: &WebUser, body: &Html) -> Response {
     let l = user.locale;
     let content = html! {section.column.discovery.discovery--topics data-discovery-view="topics" {
         header.column-heading {h1 {(l.text("discovery-title"))}}
@@ -37,7 +37,7 @@ async fn cards(
     user: &WebUser,
     entries: &[db::Entry],
     back: &str,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let mut rendered = Vec::new();
     let images = super::images::Images::load(state, user, entries, &[]).await?;
     for entry in entries {
@@ -52,7 +52,7 @@ async fn cards(
     Ok(html! {div.discovery-grid data-discovery-results="topics" {@for card in rendered {(card)}}})
 }
 
-fn collection_cards(collections: &[service::PublicCollection], user: &WebUser) -> Markup {
+fn collection_cards(collections: &[service::PublicCollection], user: &WebUser) -> Html {
     let l = user.locale;
     html! {@if !collections.is_empty() {
         h2.discovery-section-title {(l.text("discovery-topic-collections"))}
@@ -66,7 +66,7 @@ fn collection_cards(collections: &[service::PublicCollection], user: &WebUser) -
     }}
 }
 
-fn save_button(user: &WebUser, topic: &str, saved: bool) -> Markup {
+fn save_button(user: &WebUser, topic: &str, saved: bool) -> Html {
     html! {form method="post" action="/web/discover/topics" {
         input type="hidden" name="csrf" value=(user.csrf);
         input type="hidden" name="topic" value=(topic);

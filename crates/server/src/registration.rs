@@ -126,7 +126,7 @@ fn verify_age(
         .ok_or_else(|| {
             validation_error(&[field_error("date_of_birth", "ERR_BLANK", "can't be blank")])
         })?;
-    let format = time::format_description::parse("[year]-[month]-[day]")
+    let format = time::format_description::parse_borrowed::<1>("[year]-[month]-[day]")
         .expect("static date format description");
     let dob = time::Date::parse(dob, &format).map_err(|_| {
         validation_error(&[field_error("date_of_birth", "ERR_INVALID", "is invalid")])

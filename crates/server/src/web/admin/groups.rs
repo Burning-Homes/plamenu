@@ -9,7 +9,7 @@
 use axum::extract::{Form, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::account::{self, Account};
 use plamenu_db::group::{self, Group, MembershipPolicy, PostingPolicy};
 use plamenu_db::role::permission;
@@ -268,7 +268,7 @@ pub async fn show(
 }
 
 /// A single lifecycle-op button posting to `/web/admin/groups/{id}/op`.
-fn op_form(id: i64, op: &str, label: &str, csrf: &str, danger: bool) -> Markup {
+fn op_form(id: i64, op: &str, label: &str, csrf: &str, danger: bool) -> Html {
     html! {
         form method="post" action=(format!("/web/admin/groups/{id}/op")) {
             input type="hidden" name="csrf" value=(csrf);
@@ -489,7 +489,7 @@ fn posting_policy_label(policy: &str) -> &'static str {
     }
 }
 
-fn row_status_badge(locale: crate::web::i18n::Locale, suspended: bool, deleted: bool) -> Markup {
+fn row_status_badge(locale: crate::web::i18n::Locale, suspended: bool, deleted: bool) -> Html {
     // Reuse the account console's badge modifiers (`is-disabled`/`is-suspended`
     // both render danger-red; `Active` is the base pill).
     let (label, class) = if deleted {

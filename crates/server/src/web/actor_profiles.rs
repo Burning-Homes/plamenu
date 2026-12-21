@@ -1,7 +1,7 @@
 //! Compact, HTML-first relationships between people and managed actors.
 use super::{i18n::Locale, session::WebUser, view};
 use crate::{AppState, error::ApiError};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::{account::Account, managed_actor};
 
 pub async fn panel(
@@ -9,7 +9,7 @@ pub async fn panel(
     account: &Account,
     user: Option<&WebUser>,
     locale: Locale,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     let kind = managed_actor::kind(&state.pool, account.id).await?;
     let rows = if kind.is_some() {
         managed_actor::roles(&state.pool, account.id).await?

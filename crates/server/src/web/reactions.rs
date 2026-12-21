@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 use std::sync::LazyLock;
 
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use serde::Deserialize;
 
 use super::actions::safe_return;
@@ -61,7 +61,7 @@ fn subgroup_label(name: &str) -> String {
     name.replace('-', " ")
 }
 
-fn unicode_choice(emoji: &str, name: &str) -> Markup {
+fn unicode_choice(emoji: &str, name: &str) -> Html {
     html! {
         button.reaction-catalog__choice type="submit" name="emoji" value=(emoji)
             title=(name) aria-label=(format!("{emoji}: {name}")) {
@@ -70,7 +70,7 @@ fn unicode_choice(emoji: &str, name: &str) -> Markup {
     }
 }
 
-fn custom_choice(choice: &CustomChoice) -> Markup {
+fn custom_choice(choice: &CustomChoice) -> Html {
     let label = format!(":{}:", choice.shortcode);
     html! {
         button.reaction-catalog__choice type="submit" name="emoji"
@@ -83,7 +83,7 @@ fn custom_choice(choice: &CustomChoice) -> Markup {
 static RU_CATALOG: LazyLock<EmojiCatalog> = LazyLock::new(|| {
     serde_json::from_str(assets::EMOJI_CATALOG_RU).expect("bundled Russian emoji catalog is valid")
 });
-fn catalog_form(base: &str, user: &WebUser, return_to: &str, custom: &[CustomChoice]) -> Markup {
+fn catalog_form(base: &str, user: &WebUser, return_to: &str, custom: &[CustomChoice]) -> Html {
     let locale = user.locale;
     let catalog = if locale.tag() == "ru" {
         &*RU_CATALOG

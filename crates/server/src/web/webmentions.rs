@@ -6,13 +6,13 @@ use axum::{
     http::{HeaderMap, header},
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 #[derive(Default, serde::Deserialize)]
 pub struct Page {
     target: Option<String>,
     before: Option<i64>,
 }
-pub(super) fn cards(rows: &[webmentions::Mention], l: Locale, user: Option<&WebUser>) -> Markup {
+pub(super) fn cards(rows: &[webmentions::Mention], l: Locale, user: Option<&WebUser>) -> Html {
     html! {section.webmentions aria-label=(l.text("webmentions-title")) {
         @for row in rows {@if let Some(entry)=&row.entry {
             article.webmention-card {
@@ -83,7 +83,7 @@ pub async fn source(
         @if let Some((target,kind))=&interaction {a class=(webmentions::interactions::marker(kind)) href=(target){(l.text("webmentions-open-target"))}}
         p.p-summary.visually-hidden{(summary)}
         @for category in &categories {span.p-category{(category)}}
-        div.e-content{(maud::PreEscaped(plamenu_ap::text::sanitize_remote_html(&item.content)))}
+        div.e-content{(maud::Html::from_already_escaped(plamenu_ap::text::sanitize_remote_html(&item.content)))}
         a href=(crate::entities::status_web_url(&state.config.domain,&item,&author.username)){(l.text("webmentions-open-source"))}
         link rel="webmention" href=(format!("https://{}/webmentions",state.config.domain));
     } (mentions)};
@@ -109,7 +109,7 @@ pub(super) async fn for_target(
     state: &AppState,
     target: &str,
     l: Locale,
-) -> Result<Markup, ApiError> {
+) -> Result<Html, ApiError> {
     match webmentions::list(state, None, Some(target), None).await {
         Ok(rows) => Ok(if rows.is_empty() {
             html! {}

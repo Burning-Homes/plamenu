@@ -7,7 +7,7 @@
 use axum::extract::{Form, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::role::permission;
 use plamenu_db::tag::{self, AdminTag};
 use serde::Deserialize;
@@ -70,7 +70,7 @@ pub async fn index(
     .into_response())
 }
 
-fn tag_row(locale: crate::web::i18n::Locale, tag: &AdminTag, csrf: &str) -> Markup {
+fn tag_row(locale: crate::web::i18n::Locale, tag: &AdminTag, csrf: &str) -> Html {
     html! {
         article.admin-record {
             form.admin-form method="post" action=(format!("/web/admin/tags/{}/update", tag.id)) {

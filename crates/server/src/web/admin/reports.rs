@@ -9,7 +9,7 @@
 use axum::extract::{Form, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, PreEscaped, html};
+use maud::{Html, html};
 use plamenu_db::account::{self, Account};
 use plamenu_db::report::{self, AdminReportFilter, Report};
 use plamenu_db::role::permission;
@@ -270,7 +270,7 @@ fn edit_section(
     report: &Report,
     csrf: &str,
     all_rules: &[rule::Rule],
-) -> Markup {
+) -> Html {
     let cited: &[i64] = report.rule_ids.as_deref().unwrap_or(&[]);
     html! {
         details.admin-form {
@@ -313,7 +313,7 @@ fn cited_section(
     locale: crate::web::i18n::Locale,
     rules: &[rule::Rule],
     statuses: &[status::Status],
-) -> Markup {
+) -> Html {
     html! {
         @if !rules.is_empty() {
             section.admin-report__rules {
@@ -331,7 +331,7 @@ fn cited_section(
                 @for s in statuses {
                     article.admin-report__status {
                         @if !s.spoiler_text.is_empty() { p.admin-report__cw { (s.spoiler_text) } }
-                        div.status__content { (PreEscaped(s.content.clone())) }
+                        div.status__content { (Html::from_already_escaped(s.content.clone())) }
                         @if let Some(url) = &s.url {
                             p.admin-report__statuslink { a href=(url) { (locale.text("staff-view-source")) } }
                         }
@@ -349,7 +349,7 @@ fn notes_section(
     csrf: &str,
     notes: &[report_note::ReportNote],
     clock: &ViewerClock,
-) -> Markup {
+) -> Html {
     html! {
         section.admin-notes {
             h3 { (clock.locale().text("staff-notes")) }
@@ -550,7 +550,7 @@ async fn optional_account(
 }
 
 /// A small assign/resolve verb form posting to `…/op`.
-fn op_form(id: i64, csrf: &str, op: &str, label: &str) -> Markup {
+fn op_form(id: i64, csrf: &str, op: &str, label: &str) -> Html {
     html! {
         form method="post" action=(format!("/web/admin/reports/{id}/op")) {
             input type="hidden" name="csrf" value=(csrf);
@@ -561,12 +561,12 @@ fn op_form(id: i64, csrf: &str, op: &str, label: &str) -> Markup {
 }
 
 /// A party's plain handle, or a dash when the account is gone.
-fn party(account: Option<&Account>) -> Markup {
+fn party(account: Option<&Account>) -> Html {
     html! { (account.map_or_else(|| "—".to_owned(), handle)) }
 }
 
 /// A party's handle linked to its account moderation page (target column).
-fn party_link(account: Option<&Account>) -> Markup {
+fn party_link(account: Option<&Account>) -> Html {
     html! {
         @match account {
             Some(a) => a href=(format!("/admin/accounts/{}", a.id)) { (handle(a)) },
@@ -576,7 +576,7 @@ fn party_link(account: Option<&Account>) -> Markup {
 }
 
 /// Open vs resolved badge.
-fn state_badge(locale: crate::web::i18n::Locale, report: &Report) -> Markup {
+fn state_badge(locale: crate::web::i18n::Locale, report: &Report) -> Html {
     let (label, class) = if report.action_taken_at.is_some() {
         (&locale.text("staff-resolved"), "is-active")
     } else {

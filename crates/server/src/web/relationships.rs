@@ -15,7 +15,7 @@ use axum::body::Bytes;
 use axum::extract::{Query, State};
 use axum::response::{IntoResponse, Response};
 use fluent_bundle::FluentArgs;
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::{account, account_domain_block, block, follow, mute, tag};
 use serde::Deserialize;
 
@@ -250,7 +250,7 @@ pub async fn page(
 
 /// The view selector. Each label is materialized here because `view::Tab`
 /// borrows its label for the lifetime of the strip.
-fn tab_strip(current: Relationship, received: i64, sent: i64, locale: Locale) -> Markup {
+fn tab_strip(current: Relationship, received: i64, sent: i64, locale: Locale) -> Html {
     let received_label = badge_label("relationships-tab-received", received, locale);
     let sent_label = badge_label("relationships-tab-sent", sent, locale);
     let following_label = locale.text("profile-following");
@@ -470,7 +470,7 @@ fn selection_label(locale: Locale, target: &str) -> String {
 
 /// One selectable account row: a checkbox carrying the account id, beside the
 /// standard account card.
-fn account_row(value: &serde_json::Value, locale: Locale) -> Markup {
+fn account_row(value: &serde_json::Value, locale: Locale) -> Html {
     let account = view::Account(value);
     html! {
         li.relationships-list__item {
@@ -485,7 +485,7 @@ fn account_row(value: &serde_json::Value, locale: Locale) -> Markup {
 
 /// One selectable domain row: a checkbox carrying the domain name, beside the
 /// domain shown as plain text.
-fn domain_row(domain: &str, locale: Locale) -> Markup {
+fn domain_row(domain: &str, locale: Locale) -> Html {
     let display = plamenu_ap::acct::display_domain(domain);
     html! {
         li.relationships-list__item {
@@ -500,7 +500,7 @@ fn domain_row(domain: &str, locale: Locale) -> Markup {
 
 /// One selectable followed-hashtag row: a checkbox carrying the tag
 /// name, beside a link to the hashtag's timeline.
-fn tag_row(tag: &tag::FollowedTag, locale: Locale) -> Markup {
+fn tag_row(tag: &tag::FollowedTag, locale: Locale) -> Html {
     html! {
         li.relationships-list__item {
             label.relationships-list__check {

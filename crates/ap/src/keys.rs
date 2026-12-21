@@ -4,7 +4,7 @@
 //! that is what Mastodon generates and verifies, so it is what we generate.
 
 use rsa::pkcs8::{DecodePrivateKey, EncodePrivateKey, EncodePublicKey, LineEnding};
-use rsa::{RsaPrivateKey, RsaPublicKey};
+use rsa::{PrivateKey, PublicKey};
 use thiserror::Error;
 use zeroize::Zeroize;
 
@@ -39,10 +39,8 @@ impl Drop for KeyPairPem {
 
 /// Generates a new RSA-2048 keypair for a local actor.
 pub fn generate_keypair() -> Result<KeyPairPem, KeyError> {
-    // OsRng from rsa's own rand_core lineage: rsa 0.9 is not compatible with
-    // the current standalone `rand` (it needs rand_core 0.6).
-    let private = RsaPrivateKey::new(&mut rsa::rand_core::OsRng, KEY_BITS)?;
-    let public = RsaPublicKey::from(&private);
+    let private = PrivateKey::new(&mut getrandom::SysRng, KEY_BITS)?;
+    let public = PublicKey::from(&private);
     Ok(KeyPairPem {
         private_pem: private.to_pkcs8_pem(LineEnding::LF)?.to_string(),
         public_pem: public.to_public_key_pem(LineEnding::LF)?,
@@ -52,8 +50,8 @@ pub fn generate_keypair() -> Result<KeyPairPem, KeyError> {
 /// Reconstructs the normalized SPKI public key from PKCS#8 private material.
 /// Used before plaintext backfill sources are cleared.
 pub fn rsa_public_from_private(private_pem: &str) -> Result<String, KeyError> {
-    let private = RsaPrivateKey::from_pkcs8_pem(private_pem).map_err(KeyError::DecodePrivate)?;
-    Ok(RsaPublicKey::from(&private).to_public_key_pem(LineEnding::LF)?)
+    let private = PrivateKey::from_pkcs8_pem(private_pem).map_err(KeyError::DecodePrivate)?;
+    Ok(PublicKey::from(&private).to_public_key_pem(LineEnding::LF)?)
 }
 
 /// Reconstructs an Ed25519 public Multikey from its private Multikey.
@@ -84,10 +82,6 @@ impl Drop for Ed25519KeyPairMultibase {
 }
 
 /// Generates a new Ed25519 keypair for a local actor.
-///
-/// Key bytes come straight from the OS RNG: `ed25519_dalek`'s own generator
-/// wants a `rand_core` 0.9 RNG while `rsa` pins 0.6, and 32 random bytes are
-/// the whole input anyway.
 #[must_use]
 pub fn generate_ed25519_keypair() -> Ed25519KeyPairMultibase {
     let mut secret = [0u8; 32];

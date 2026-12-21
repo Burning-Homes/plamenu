@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use axum::extract::{Form, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::role::permission;
 use plamenu_db::webhook::{self, NewWebhook, Webhook, WebhookUpdate};
 use serde::Deserialize;
@@ -96,7 +96,7 @@ async fn render_index(
     .into_response())
 }
 
-fn webhook_row(hook: &Webhook, csrf: &str, admin: &WebAdmin) -> Markup {
+fn webhook_row(hook: &Webhook, csrf: &str, admin: &WebAdmin) -> Html {
     html! {
         article.admin-record {
             div.admin-record__head {
@@ -140,7 +140,7 @@ fn webhook_row(hook: &Webhook, csrf: &str, admin: &WebAdmin) -> Markup {
     }
 }
 
-fn webhook_fields(hook: Option<&Webhook>, admin: &WebAdmin) -> Markup {
+fn webhook_fields(hook: Option<&Webhook>, admin: &WebAdmin) -> Html {
     let url = hook.map_or("", |h| h.url.as_str());
     let template = hook.and_then(|h| h.template.as_deref()).unwrap_or("");
     html! {
@@ -168,7 +168,7 @@ fn webhook_fields(hook: Option<&Webhook>, admin: &WebAdmin) -> Markup {
     }
 }
 
-fn op_form(id: i64, csrf: &str, op: &str, label: &str) -> Markup {
+fn op_form(id: i64, csrf: &str, op: &str, label: &str) -> Html {
     html! {
         form method="post" action=(format!("/web/admin/webhooks/{id}/op")) {
             input type="hidden" name="csrf" value=(csrf);

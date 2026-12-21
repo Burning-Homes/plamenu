@@ -20,34 +20,16 @@ def collect_browser():
             "--config",
             "accessibility/playwright.config.mjs",
             "--list",
-            "--reporter=json",
+            "--reporter=./accessibility/inventory-reporter.mjs",
         ],
         cwd=ROOT,
         check=True,
         capture_output=True,
         text=True,
     )
-    report = json.loads(result.stdout)
-    if report["errors"]:
-        raise ValueError("Browser inventory collection failed")
-    cases = []
-
-    def visit(suite, parents):
-        for spec in suite.get("specs", []):
-            for test in spec["tests"]:
-                cases.append(
-                    {
-                        "id": spec["id"],
-                        "file": spec["file"],
-                        "title": " > ".join([*parents, spec["title"]]),
-                        "project": test["projectName"],
-                    }
-                )
-        for child in suite.get("suites", []):
-            visit(child, [*parents, child["title"]])
-
-    for suite in report["suites"]:
-        visit(suite, [])
+    cases = json.loads(result.stdout)
+    if not cases or len({case["id"] for case in cases}) != len(cases):
+        raise ValueError("Empty or duplicate browser inventory")
     return cases
 
 

@@ -7,7 +7,7 @@ use axum::extract::{Form, Path, Query, State};
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use fluent_bundle::FluentArgs;
-use maud::{Markup, html};
+use maud::{Html, html};
 use plamenu_db::account_warning::{self, AccountWarning};
 use plamenu_db::appeal::{self, Appeal};
 use serde::Deserialize;
@@ -91,7 +91,7 @@ fn strike_row(
     csrf: &str,
     clock: &ViewerClock,
     locale: Locale,
-) -> Markup {
+) -> Html {
     html! {
         article.admin-record {
             div.admin-record__head {

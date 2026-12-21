@@ -15,7 +15,7 @@ use axum::{
     http::{HeaderMap, header},
     response::{IntoResponse, Response},
 };
-use maud::{Markup, html};
+use maud::{Html, html};
 use serde::Deserialize;
 #[derive(Default, Deserialize)]
 pub struct Page {
@@ -23,7 +23,7 @@ pub struct Page {
     pub mine: Option<bool>,
     pub max_id: Option<i64>,
 }
-fn response(title: &str, user: Option<&WebUser>, body: &Markup) -> Response {
+fn response(title: &str, user: Option<&WebUser>, body: &Html) -> Response {
     (
         [
             (header::CACHE_CONTROL, "private, no-store"),
@@ -36,7 +36,7 @@ fn response(title: &str, user: Option<&WebUser>, body: &Markup) -> Response {
 fn invalid_name(name: &str) -> bool {
     name.trim().is_empty() || name.chars().count() > 200 || name.contains('\0')
 }
-fn fields(l: super::i18n::Locale, radio: Option<&Radio>, draft: Option<&New>) -> Markup {
+fn fields(l: super::i18n::Locale, radio: Option<&Radio>, draft: Option<&New>) -> Html {
     let name = draft
         .map(|r| r.name.as_str())
         .or_else(|| radio.map(|r| r.name.as_str()))
@@ -69,7 +69,7 @@ fn fields(l: super::i18n::Locale, radio: Option<&Radio>, draft: Option<&New>) ->
         @if let Some(radio)=radio {input type="hidden" name="revision" value=(radio.revision);}
     }
 }
-fn creation_form(user: &WebUser, draft: Option<&New>) -> Markup {
+fn creation_form(user: &WebUser, draft: Option<&New>) -> Html {
     html! {form.settings-form method="post" action="/web/music/radios/create" {
         input type="hidden" name="csrf" value=(&user.csrf);
         (fields(user.locale, None, draft))
