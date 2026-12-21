@@ -571,6 +571,16 @@ async fn compose_multipart(state: &AppState, request: Request) -> Result<Multipa
 /// page with the form exactly as the user left it.
 #[allow(clippy::too_many_lines)] // one compose endpoint: parse, media, dispatch
 pub async fn compose(State(state): State<AppState>, user: WebUser, request: Request) -> Response {
+    // The column stays on Home. Return the same destination as a link
+    // without making fetch follow the redirect and load the entire thread.
+    let column = request.headers().contains_key("x-compose-column");
+    let published = |path: &str| {
+        if column {
+            (StatusCode::CREATED, [(header::LOCATION, path.to_owned())]).into_response()
+        } else {
+            redirect_to(path)
+        }
+    };
     let fragment = request.headers().contains_key("x-compose-preview");
     let multipart = match compose_multipart(&state, request).await {
         Ok(parsed) => parsed,
@@ -813,7 +823,7 @@ pub async fn compose(State(state): State<AppState>, user: WebUser, request: Requ
                 Err(err) => Err(err),
             };
         return match result {
-            Ok(_) => redirect_to("/settings/scheduled?saved=scheduled"),
+            Ok(_) => published("/settings/scheduled?saved=scheduled"),
             Err(err) => match banner_message(&err, user.locale) {
                 Some(msg) => {
                     render_composer_response(&state, &user, &fields, &media_ids, None, Some(&msg))
@@ -883,7 +893,7 @@ pub async fn compose(State(state): State<AppState>, user: WebUser, request: Requ
     match result {
         // A reply's thread includes its ancestors. The fragment must identify
         // the newly published row, including through ordinary no-script PRG.
-        Ok((stored, _)) => redirect_to(&format!(
+        Ok((stored, _)) => published(&format!(
             "/@{}/{}{}",
             user.current.account.username,
             stored.id,

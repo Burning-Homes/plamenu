@@ -485,9 +485,28 @@ pub fn preview_redirect(session: &Option<WebUser>, enabled: bool) -> Option<Resp
     (session.is_none() && !enabled).then(|| Redirect::to("/login").into_response())
 }
 
-async fn resolve(parts: &mut Parts, state: &AppState) -> Option<WebUser> {
-    let raw = cookie_value(&parts.headers, COOKIE_NAME)?.to_owned();
-    let current = user_for_token(state, &raw).await.ok()?;
+async fn resolve(parts: &mut Parts, state: &AppState) -> Result<Option<WebUser>, StatusCode> {
+    let current = if let Some(raw) = raw_session_token(&parts.headers) {
+        user_for_token(state, raw)
+            .await
+            .ok()
+            .map(|user| (raw, user))
+    } else {
+        None
+    };
+    // Tabs share a cookie. A refresh from an old tab must not mark another
+    // account's inbox read, even if the client would discard the response.
+    // Only the cookie authenticates. The optional header can only veto a read.
+    if let Some(expected) = parts.headers.get("x-plamenu-viewer")
+        && current
+            .as_ref()
+            .is_none_or(|(_, user)| expected.as_bytes() != user.account.id.to_string().as_bytes())
+    {
+        return Err(StatusCode::CONFLICT);
+    }
+    let Some((raw, current)) = current else {
+        return Ok(None);
+    };
     let preferences =
         user::web_preferences_with_video(&state.pool, current.user.id, current.account.id)
             .await
@@ -534,10 +553,10 @@ async fn resolve(parts: &mut Parts, state: &AppState) -> Option<WebUser> {
         plamenu_db::web_setting::client_preferences(&state.pool, current.user.id)
             .await
             .unwrap_or_default();
-    Some(WebUser {
+    Ok(Some(WebUser {
         bookmark_folders: tokio::sync::OnceCell::new(),
         current,
-        csrf: csrf_token(&raw),
+        csrf: csrf_token(raw),
         role,
         locale,
         clock,
@@ -551,7 +570,7 @@ async fn resolve(parts: &mut Parts, state: &AppState) -> Option<WebUser> {
         notification_volume: client_preferences.volume,
         p2p_enabled: preferences.p2p_enabled,
         p2p_configured: preferences.p2p_configured,
-    })
+    }))
 }
 
 /// The exact read/navigation permissions needed by contextual admin menus.
@@ -572,13 +591,13 @@ pub struct AdminCapabilities {
 }
 
 impl FromRequestParts<AppState> for MaybeWebUser {
-    type Rejection = std::convert::Infallible;
+    type Rejection = StatusCode;
 
     async fn from_request_parts(
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        Ok(Self(resolve(parts, state).await))
+        resolve(parts, state).await.map(Self)
     }
 }
 
@@ -626,7 +645,10 @@ impl FromRequestParts<AppState> for WebUser {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        if let Some(user) = resolve(parts, state).await {
+        if let Some(user) = resolve(parts, state)
+            .await
+            .map_err(IntoResponse::into_response)?
+        {
             return Ok(user);
         }
         let mut response = Redirect::to("/login").into_response();

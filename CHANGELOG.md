@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Arrange up to 12 independently scrolling columns on Home, including feeds,
+  lists, groups and an optional composer for writing replies in place.
+  The gear beside Home also offers automatic feed updates with or without
+  columns. Both beta features require JavaScript and are off by default.
+
 - Play embeddable Plamenu videos and announced livestreams directly in the
   Mastodon web feed, even when the video also has a chat room.
 

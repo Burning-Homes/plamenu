@@ -1516,6 +1516,9 @@ pub fn icon(name: &str) -> Html {
         "delete" => {
             r#"<path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>"#
         }
+        "columns" => {
+            r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 4v16M16 4v16"/>"#
+        }
         "home" => {
             r#"<path d="M3 11l9-8 9 8"/><path d="M5 10v10a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1V10"/>"#
         }
@@ -3768,7 +3771,7 @@ fn action_label(locale: Locale, message: &str, count: Option<i64>) -> String {
 fn action_row(status: &Status, ctx: &Ctx) -> Html {
     html! {
         footer.status__actions {
-            a.action href=(status.permalink_anchored())
+            a.action href=(status.permalink_anchored()) data-reply-to=(status.id())
                 aria-label=(action_label(ctx.locale, "status-action-reply", Some(status.replies_count())))
                 title=(ctx.locale.text("status-action-reply")) {
                 (icon("reply")) span.action__count { (status.replies_count()) }

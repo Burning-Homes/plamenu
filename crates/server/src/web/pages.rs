@@ -330,12 +330,58 @@ async fn annotate_tag_sources(
     Ok(())
 }
 
-/// `GET /` — the viewer's home timeline.
-///
-/// There is no inline composer here: posting lives on the dedicated `/compose`
-/// page (reachable from the sidebar "New post" button and the mobile compose
-/// tab). The cut-down inline box only survives where a reply is implied — the
-/// thread view.
+/// Only the first page offers the browser-local layout. The normal timeline
+/// remains the complete fallback, including for older-page links.
+fn home_columns(locale: Locale) -> Html {
+    let views = [
+        ("/public?local=true", "public-tab-local"),
+        ("/public", "public-tab-federated"),
+        ("/notifications", "nav-notifications"),
+        ("/search", "nav-search"),
+        ("/conversations", "nav-private-mentions"),
+        ("/compose", "nav-new-post"),
+        ("/bookmarks", "nav-bookmarks"),
+        ("/favourites", "nav-favourites"),
+    ];
+    html! {
+        div.home-layout hidden {
+            dialog aria-labelledby="columns-title" data-home=(locale.text("nav-home")) data-fixed=(locale.text("columns-fixed"))
+                data-up=(locale.text("columns-up")) data-down=(locale.text("columns-down"))
+                data-remove=(locale.text("columns-remove")) data-refresh=(locale.text("columns-refresh"))
+                data-exit=(locale.text("columns-exit")) data-discard=(locale.text("columns-discard"))
+                data-error=(locale.text("columns-error")) data-storage=(locale.text("columns-storage"))
+                data-posted=(locale.text("columns-posted")) data-scheduled=(locale.text("scheduled-posted"))
+                data-unconfirmed=(locale.text("columns-unconfirmed"))
+                data-directory=(locale.text("columns-directory")) {
+                form method="dialog" {
+                    h2 id="columns-title" { (locale.text("columns-beta")) }
+                    label { input type="checkbox" name="live"; " " (locale.text("columns-live")) }
+                    p.muted { (locale.text("columns-live-help")) }
+                    label { input type="checkbox" name="enabled"; " " (locale.text("columns-enable")) }
+                    p.muted { (locale.text("columns-help")) }
+                    ol {}
+                    div.home-layout__actions {
+                        select aria-label=(locale.text("columns-select")) {
+                            @for (url, label) in views {
+                                option value=(url) { (locale.text(label)) }
+                            }
+                            optgroup label=(locale.text("nav-lists")) data-directory="/lists" {}
+                            optgroup label=(locale.text("nav-groups")) data-directory="/groups" {}
+                        }
+                        button type="button" data-add { (locale.text("columns-add")) }
+                    }
+                    p.muted data-read hidden { (locale.text("columns-read")) }
+                    div role="alert" {}
+                    div.home-layout__actions {
+                        button.button--quiet type="button" data-cancel { (locale.text("filters-cancel")) }
+                        button type="submit" { (locale.text("common-save")) }
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// `GET /` — the signed-in home timeline, or the instance's public welcome
 /// page for signed-out visitors (which itself falls back to the `/login`
 /// redirect when the operator switched the landing page off).
@@ -408,6 +454,7 @@ pub async fn home(
     // read this collapses to a one-line link (or nothing at all).
     let announcements = super::announcements::home_banner(&state, &user).await?;
     let body = html! {
+        @if page.max_id.is_none() { (home_columns(user.locale)) }
         section.column {
             (announcements)
             (view::threaded_feed(&cards, &ctx))

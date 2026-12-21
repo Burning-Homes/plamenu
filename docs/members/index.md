@@ -45,3 +45,35 @@ apps need scripts. Keyboard and media alternatives are described in
 You can also use a [Mastodon-compatible client](../api/index.md). A client may
 expose fewer features than the website. Use the hosting domain for sign-in even
 if your handle uses a different domain.
+
+## Live updates and Home columns (beta)
+
+On the Home page, select the gear beside **Home** in the navigation menu.
+On the narrow sidebar, use the columns icon below **Home**.
+On a phone, open the menu first. Both options are off by default and require
+JavaScript. The browser saves your choices separately for each account.
+
+**Update feeds automatically** checks for new items every 30 seconds, including
+on the ordinary Home timeline. Each feed waits while you’re scrolled down,
+interacting with a post or playing media. Return to the top to resume updates.
+Hidden tabs and columns don’t refresh. The composer keeps your draft. Search
+columns refresh submitted text searches and skip URLs and account addresses.
+
+To show several views side by side, check **Use multiple columns** and choose
+**Save**. Home always comes first. You can add, remove and reorder up to 11
+more columns. Choose Local, Federated, Notifications, Search, Messages, New
+post, Bookmarks, Favourites, individual lists or groups. Showing Notifications
+marks activity as read.
+
+Each column scrolls independently and has room for at least 23rem (368 pixels
+at the default text size). As the window narrows, the last columns disappear.
+When only Home fits, it uses the ordinary page layout and scrollbar. The
+other columns return when there’s room.
+
+With **New post** visible, choose **Reply** on a post to write beside the feed.
+**Back to new post** restores the draft you were working on. Publishing a reply
+also restores that draft and gives you a link to the reply. Drafts only stay
+in the open page.
+
+To return to the usual timeline, clear **Use multiple columns** and save.
+Your column order stays available for next time.

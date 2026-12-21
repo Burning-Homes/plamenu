@@ -5,8 +5,7 @@
  *
  * Contract: the server-rendered HTML already works on its own — links
  * navigate, forms POST, the action buttons toggle via PRG. Everything here is
- * additive. If this script never runs, nothing is lost; it only removes full
- * page reloads and refreshes timestamps in place.
+ * additive. The optional multi-column home uses these same pages and forms.
  */
 (() => {
   // ---- In-place action toggles (favourite / boost / bookmark / votes) --
@@ -1260,14 +1259,16 @@
     const rect = trigger.getBoundingClientRect();
     pop.style.removeProperty("--popup-room");
     const height = pop.offsetHeight;
-    const viewportWidth = document.documentElement.clientWidth;
+    const pane = trigger.closest(".home-pane__body")?.getBoundingClientRect();
+    const left = pane?.left || 0;
+    const viewportWidth = pane?.right || document.documentElement.clientWidth;
     const tabbar = document.querySelector(".tabbar");
     const usableBottom =
       tabbar && getComputedStyle(tabbar).display !== "none"
         ? Math.min(window.innerHeight, tabbar.getBoundingClientRect().top)
         : window.innerHeight;
-    const spaceBelow = usableBottom - rect.bottom;
-    const spaceAbove = rect.top;
+    const spaceBelow = Math.min(usableBottom, pane?.bottom ?? Infinity) - rect.bottom;
+    const spaceAbove = rect.top - (pane?.top || 0);
     const below = spaceBelow >= height + 8 || spaceBelow >= spaceAbove;
     pop.classList.add(below ? "is-below" : "is-above");
     pop.style.setProperty("--popup-room", `${Math.max(0, (below ? spaceBelow : spaceAbove) - 8)}px`);
@@ -1278,7 +1279,7 @@
     // left edge. Clamp the final physical box in either direction.
     const popRect = pop.getBoundingClientRect();
     let translateX = 0;
-    if (popRect.left < 8) translateX = 8 - popRect.left;
+    if (popRect.left < left + 8) translateX = left + 8 - popRect.left;
     if (popRect.right + translateX > viewportWidth - 8) {
       translateX += viewportWidth - 8 - (popRect.right + translateX);
     }
@@ -3457,8 +3458,15 @@
   // On first render the sentinel is the top of the initial page, already on
   // screen, so page two is fetched straight away. The "Load older" pager link
   // stays in the DOM and clickable as the no-JS / fallback path.
-  let sentinel = null; // first item of the last loaded page, or null when exhausted
+  const pagers = new Map(); // each feed tracks the first item of its last page
   let checkScheduled = false;
+  // A different tab can switch the account behind our shared session cookie.
+  // Pass the page's original ID as a string (it can exceed MAX_SAFE_INTEGER).
+  function viewerHeaders() {
+    const viewer = document.body.dataset.viewer;
+    return viewer ? { "X-Plamenu-Viewer": viewer } : {};
+  }
+
   function localPagerUrl(value) {
     try {
       const url = new URL(value, window.location.href);
@@ -3470,38 +3478,39 @@
   }
 
   function watchPager(root) {
+    if (root.querySelector(".home-columns:not([hidden])")) return; // each pane binds its own pager
     const container = root.querySelector("[data-paged]");
-    if (!container || !root.querySelector(".pager, .admin-pager")) return;
-    if (container.dataset.pagerBound) return;
-    container.dataset.pagerBound = "1";
-    sentinel = container.firstElementChild || null;
-    window.addEventListener("scroll", scheduleCheck, { passive: true });
+    const pager = root.querySelector(".pager, .admin-pager");
+    if (!container || !pager || pagers.has(container)) return;
+    pagers.set(container, { pager, sentinel: container.firstElementChild });
+    window.addEventListener("scroll", scheduleCheck, { capture: true, passive: true });
     window.addEventListener("resize", scheduleCheck, { passive: true });
     scheduleCheck();
   }
 
-  // Coalesce the flood of scroll/resize events into one geometry test per frame.
+  // Coalesce scroll/resize events across the document and its scrollports.
   function scheduleCheck() {
     if (checkScheduled) return;
     checkScheduled = true;
     requestAnimationFrame(() => {
       checkScheduled = false;
-      maybeLoadMore();
+      for (const [container, state] of pagers) {
+        if (!container.isConnected || !state.pager.isConnected) {
+          pagers.delete(container);
+          continue;
+        }
+        const pane = container.closest(".home-pane__body");
+        if (pane && !pane.getClientRects().length) continue;
+        const bottom = pane ? pane.getBoundingClientRect().bottom : window.innerHeight;
+        if (state.sentinel && state.sentinel.getBoundingClientRect().top <= bottom) {
+          loadMore(container, state);
+        }
+      }
     });
   }
 
-  function maybeLoadMore() {
-    if (!sentinel) return;
-    // Fire once the last page's top edge is at or above the viewport bottom —
-    // true whether the reader reached its top, jumped into its middle, or
-    // slammed to the very end.
-    if (sentinel.getBoundingClientRect().top <= window.innerHeight) {
-      loadMore();
-    }
-  }
-
-  async function loadMore() {
-    const pager = document.querySelector(".pager, .admin-pager");
+  async function loadMore(container, state) {
+    const { pager } = state;
     const link = pager?.querySelector("a");
     if (!link || pager.dataset.loading) return;
     const requestUrl = localPagerUrl(link.href);
@@ -3509,14 +3518,18 @@
     pager.dataset.loading = "1";
     try {
       const res = await fetch(requestUrl, {
-        headers: { "X-Requested-With": "fetch" },
+        headers: { "X-Requested-With": "fetch", ...viewerHeaders() },
       });
       if (!res.ok) throw new Error(res.statusText);
       const doc = new DOMParser().parseFromString(await res.text(), "text/html");
-      const container = document.querySelector("[data-paged]");
+      if (!pager.isConnected || doc.body.dataset.viewer !== document.body.dataset.viewer) {
+        delete pager.dataset.loading;
+        return;
+      }
       const incoming = doc.querySelector("[data-paged]");
+      if (incoming && container.closest(".home-pane")) prepareColumn(incoming);
       let firstNew = null;
-      if (container && incoming) {
+      if (incoming) {
         [...incoming.children].forEach((node) => {
           container.appendChild(node);
           firstNew ||= node;
@@ -3536,10 +3549,11 @@
       // Advance the sentinel to the start of the page we just appended, so the
       // next fetch fires when the reader reaches it. No next pager means the
       // feed is exhausted — stop watching.
-      sentinel = nextPager ? firstNew : null;
+      if (nextPager) pagers.set(container, { pager: nextPager, sentinel: firstNew });
+      else pagers.delete(container);
       // A large jump can leave the new sentinel still at or above the fold;
       // re-check so we keep pulling pages until the feed extends below it again.
-      maybeLoadMore();
+      scheduleCheck();
     } catch (_err) {
       delete pager.dataset.loading; // let a manual click retry
     }
@@ -3547,8 +3561,7 @@
 
   // ---- WebAuthn security keys ------------------------------------------
   //
-  // The only part of the UI that genuinely needs JavaScript: WebAuthn's
-  // ceremonies run in the browser. The TOTP form is always the no-JS fallback,
+  // WebAuthn ceremonies run in the browser. TOTP is the no-JS fallback,
   // so these controls start `hidden` in the markup and are revealed here only
   // when the platform supports `navigator.credentials`. Binary fields cross the
   // wire as base64url strings (matching the server's serialization); the shim
@@ -6695,7 +6708,7 @@
       if (refreshing || document.hidden) return;
       refreshing = true;
       try {
-        const response = await fetch('/web/inbox/state', {credentials: 'same-origin', cache: 'no-store'});
+        const response = await fetch('/web/inbox/state', {credentials: 'same-origin', cache: 'no-store', headers: viewerHeaders()});
         if (!response.ok || response.redirected) return;
         const state = await response.json();
         for (const [selector, unread] of [['[data-notification-nav]', state.notifications], ['[data-message-nav]', state.messages]]) {
@@ -6708,7 +6721,7 @@
         // representation; do not infer individual read state from a total.
         const conversations=document.querySelector('.conversations');
         if(conversations && location.pathname==='/conversations') {
-          const page=await fetch(location.href,{credentials:'same-origin',cache:'no-store'});
+          const page=await fetch(location.href,{credentials:'same-origin',cache:'no-store',headers:viewerHeaders()});
           if(page.ok && !page.redirected) {
             const parsed=new DOMParser().parseFromString(await page.text(),'text/html');
             const fresh=new Map([...parsed.querySelectorAll('[data-conversation-id]')].map(row=>[row.dataset.conversationId,row]));
@@ -7870,6 +7883,7 @@
     main.replaceChildren(...incoming.childNodes);
     document.title = parsed.title;
     if (push) history.pushState({musicNavigation:true, scrollY:0}, '', target.pathname + target.search);
+    bindHomeColumns(main);
     enhance(main); watchPager(main);
     main.focus({preventScroll:true}); window.scrollTo(0,push ? 0 : history.state?.scrollY || 0);
     document.dispatchEvent(new Event('plamenu:inbox-refresh'));
@@ -7968,6 +7982,589 @@
     });
   }
 
+  // ---- Optional, per-account home columns --------------------------------
+  // Import only the same signed-in viewer's server-rendered content. Keep IDs
+  // local to each copy of a post (including ALT popovers and form labels).
+  async function columnPage(path, signal) {
+    const response = await fetch(path, {
+      signal, cache: "no-store", redirect: "error", headers: viewerHeaders(),
+    });
+    if (!response.ok) throw new Error(response.statusText);
+    return columnContent(await response.text());
+  }
+
+  function columnContent(html) {
+    const doc = new DOMParser().parseFromString(html, "text/html");
+    const content = doc.querySelector("main.app-main > section.column");
+    if (!content || doc.body.dataset.viewer !== document.body.dataset.viewer) {
+      throw new Error("Unavailable column");
+    }
+    return content;
+  }
+
+  let columnSequence = 0;
+  function prepareColumn(content) {
+    const prefix = "column-" + ++columnSequence + "-";
+    content.querySelectorAll("[autofocus]").forEach(el => el.removeAttribute("autofocus"));
+    content.querySelectorAll("[id]").forEach(el => { el.id = prefix + el.id; });
+    for (const attr of ["for", "aria-controls", "aria-labelledby", "aria-describedby", "popovertarget"]) {
+      content.querySelectorAll("[" + attr + "]").forEach(el => {
+        el.setAttribute(attr, el.getAttribute(attr).split(/\s+/).map(id => prefix + id).join(" "));
+      });
+    }
+  }
+
+  function columnButton(label, text, action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button--quiet";
+    button.title = label;
+    button.setAttribute("aria-label", label);
+    button.textContent = text;
+    button.addEventListener("click", action);
+    return button;
+  }
+
+  // Remember the first page before infinite scrolling appends older rows.
+  // Compare stable identities, not markup with relative times or generated IDs.
+  const homeRevisions = new WeakMap();
+  function homeRevision(content) {
+    const rows = [...content.querySelectorAll("article.status[id], .conversation, .results .account-card")];
+    return JSON.stringify([
+      content.querySelector(".notifications")?.dataset.activityHead,
+      ...rows.map(row => {
+        if (row.matches(".conversation")) {
+          return [row.dataset.conversationId, row.querySelector(".conversation__open")?.getAttribute("href"),
+            row.classList.contains("is-unread")];
+        }
+        return row.id ? row.id.replace(/^column-\d+-/, "") : row.getAttribute("href");
+      }),
+    ]);
+  }
+
+  // Only refresh an idle view at its leading edge. Check again after the
+  // request, since the reader may have scrolled or started playing something.
+  function canUpdateHome(content) {
+    if (!content?.isConnected || document.hidden || !navigator.onLine ||
+        document.querySelector("dialog[open], [data-drawer][open]")) return false;
+    const pane = content.closest(".home-pane__body");
+    if (pane ? !pane.getClientRects().length || pane.scrollTop > 0 : window.scrollY > 0) return false;
+    if (content.contains(document.activeElement) ||
+        content.querySelector('details[open]:not(.status__cw), [aria-expanded="true"], [aria-busy="true"], .pager[data-loading]')) return false;
+    // Do not replay remote lookups or overwrite unsubmitted search/filter edits.
+    const query = content.querySelector(".search input[name=q]");
+    if (query && (!query.value || query.value !== query.defaultValue || /@|^https?:/i.test(query.value))) return false;
+    const filter = content.querySelector(".inbox-filter select");
+    if (filter && filter.value !== (filter.querySelector("[selected]")?.value || "")) return false;
+    const selection = window.getSelection();
+    if (selection && !selection.isCollapsed && selection.containsNode(content, true)) return false;
+    if ([...content.querySelectorAll("video, audio")].some(media => !media.paused && !media.autoplay)) return false;
+    return !content.querySelector("input:checked:not([checked]), input[checked]:not(:checked)");
+  }
+
+  async function updateHomeView(content, url, signal, apply) {
+    if (!canUpdateHome(content)) return;
+    const first = content.firstElementChild;
+    try {
+      const fresh = await columnPage(url, signal);
+      if (signal.aborted || first !== content.firstElementChild || !canUpdateHome(content)) return;
+      if (homeRevision(fresh) !== homeRevisions.get(content)) apply(fresh);
+    } catch {
+      // Keep the last good feed during an outage. Retry on the next tick.
+    }
+  }
+
+  // Music navigation replaces main in place while keeping the sidebar alive.
+  let unbindHome;
+  function bindHomeColumns(root) {
+    unbindHome?.();
+    const settings = root.querySelector(".home-layout");
+    const viewer = document.body.dataset.viewer;
+    if (!settings || !viewer || !window.ResizeObserver || !window.HTMLDialogElement ||
+        !window.plamenuText || !CSS.supports("selector(:has(*))")) return;
+    const dialog = settings.querySelector("dialog");
+    const labels = dialog.dataset;
+    const form = dialog.querySelector("form");
+    const select = form.querySelector("select");
+    const add = form.querySelector("[data-add]");
+    const list = form.querySelector("ol");
+    const alert = form.querySelector("[role=alert]");
+    const key = "plamenu.home-columns.v1." + viewer;
+    // At 16px/rem a 5120px display fits twelve 23rem tracks plus the
+    // sidebar, shell padding, scrollbars and gaps.
+    const limit = 12;
+    const views = new Map([...select.options].map(option => [option.value, option.text]));
+    views.set("/", labels.home);
+    const isDirectoryView = path => /^\/(?:lists\/\d+|[@!][^/\\?#\s]+)$/.test(path);
+    let enabled = false;
+    let live = false;
+    let paths = ["/", "/compose", "/notifications"];
+    try {
+      const saved = JSON.parse(localStorage.getItem(key));
+      live = saved?.live === true;
+      if (Array.isArray(saved?.columns)) {
+        // Older beta layouts could move or remove Home. Repair those at load.
+        const valid = new Set(["/"]);
+        for (const item of saved.columns.slice(0, limit)) {
+          if (valid.size === limit) break;
+          if (typeof item?.path !== "string") continue;
+          if (isDirectoryView(item.path) && typeof item.title === "string") views.set(item.path, item.title);
+          if (views.has(item.path)) valid.add(item.path);
+        }
+        paths = [...valid];
+        enabled = saved.enabled === true;
+      }
+    } catch { /* The normal home timeline works without browser storage. */ }
+    settings.hidden = false;
+    let draft;
+    function renderChoices(focusIndex) {
+      list.replaceChildren();
+      draft.forEach((path, index) => {
+        const row = document.createElement("li");
+        const name = document.createElement("span");
+        name.textContent = views.get(path);
+        if (path === "/") {
+          const fixed = document.createElement("small");
+          fixed.className = "muted";
+          fixed.textContent = labels.fixed;
+          row.append(name, fixed);
+          list.append(row);
+          return;
+        }
+        const move = offset => {
+          draft.splice(index, 1);
+          if (offset) draft.splice(index + offset, 0, path);
+          renderChoices(draft.length === 1 ? -1 : Math.min(index + offset, draft.length - 1));
+        };
+        const up = columnButton(labels.up, "↑", () => move(-1));
+        const down = columnButton(labels.down, "↓", () => move(1));
+        up.disabled = index === 1;
+        down.disabled = index === draft.length - 1;
+        row.append(name, up, down, columnButton(labels.remove, "×", () => move(0)));
+        for (const control of row.querySelectorAll("button")) {
+          control.setAttribute("aria-label", control.title + " · " + name.textContent);
+        }
+        row.tabIndex = -1;
+        list.append(row);
+      });
+      updateOptions();
+      if (focusIndex !== undefined) (list.children[focusIndex] || select).focus();
+    }
+
+    function updateOptions() {
+      for (const option of select.options) option.disabled = draft.includes(option.value);
+      if (!select.selectedOptions[0] || select.selectedOptions[0].disabled) {
+        select.selectedIndex = [...select.options].findIndex(option => !option.disabled);
+      }
+      add.disabled = select.disabled = draft.length >= limit || select.selectedIndex < 0;
+      form.querySelector("[data-read]").hidden = !draft.includes("/notifications");
+    }
+
+    // Only opening the chooser needs the user's list and group directories.
+    async function loadChoices(group, url, more) {
+      if (group.dataset.loading || (!more && group.dataset.loaded)) return;
+      group.dataset.loading = "1";
+      try {
+        const directory = await columnPage(url);
+        const existing = new Set([...group.children].map(option => option.value));
+        for (const link of directory.querySelectorAll(".list-index__link, .account-card")) {
+          const path = link.getAttribute("href");
+          if (!isDirectoryView(path) || existing.has(path)) continue;
+          const title = (link.querySelector(".account-card__acct") || link).textContent.trim();
+          views.set(path, title);
+          group.append(new Option(title, path));
+        }
+        group.dataset.loaded = "1";
+        more?.remove();
+        const next = directory.querySelector("a.pager__more");
+        const page = next?.getAttribute("href");
+        if (page && /^\/groups\?offset=\d+$/.test(page)) {
+          const label = next.textContent + " · " + group.label;
+          const button = columnButton(label, label, () => loadChoices(group, page, button));
+          select.parentElement.after(button);
+        }
+        updateOptions();
+        if (more) select.focus();
+      } catch {
+        alert.textContent = labels.directory;
+      } finally { delete group.dataset.loading; }
+    }
+
+    function openSettings(event) {
+      const drawer = event.currentTarget.closest("[data-drawer]");
+      if (drawer) {
+        drawer.open = false;
+        drawer.querySelector("summary").focus();
+      }
+      draft = paths.slice();
+      form.elements.enabled.checked = enabled;
+      form.elements.live.checked = live;
+      alert.textContent = "";
+      renderChoices();
+      dialog.showModal();
+      select.querySelectorAll("optgroup").forEach(group => loadChoices(group, group.dataset.directory));
+    }
+    const launchers = document.querySelectorAll(".home-settings");
+    for (const button of launchers) {
+      button.hidden = false;
+      button.addEventListener("click", openSettings);
+    }
+    form.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
+    add.addEventListener("click", () => {
+      draft.push(select.value);
+      form.elements.enabled.checked = true;
+      renderChoices(draft.length - 1);
+    });
+    form.addEventListener("submit", event => {
+      event.preventDefault();
+      const next = form.elements.enabled.checked;
+      if ((!next || !draft.includes("/compose")) && panes.get("/compose")?.keepDraft()) return;
+      const columns = draft.map(path => ({ path, title: isDirectoryView(path) ? views.get(path) : undefined }));
+      const autoUpdate = form.elements.live.checked;
+      try { localStorage.setItem(key, JSON.stringify({ enabled: next, live: autoUpdate, columns })); }
+      catch { alert.textContent = labels.storage; return; }
+      dialog.close();
+      live = autoUpdate;
+      const changed = enabled !== next || (next && paths.join(" ") !== draft.join(" "));
+      enabled = next;
+      paths = draft;
+      stopUpdates();
+      if (changed) arrange();
+      startUpdates();
+    });
+
+    const main = settings.parentElement;
+    const home = main.querySelector(":scope > section.column");
+    const grid = document.createElement("div");
+    grid.className = "home-columns";
+    grid.hidden = true;
+    const panes = new Map();
+    if (live || enabled) homeRevisions.set(home, homeRevision(home));
+
+    let timer;
+    let updating;
+    function stopUpdates() {
+      clearInterval(timer);
+      updating?.abort();
+      updating = null;
+    }
+    function startUpdates() {
+      if (!live) return;
+      if (!homeRevisions.has(home)) homeRevisions.set(home, homeRevision(home));
+      timer = setInterval(async () => {
+        if (document.hidden || updating) return;
+        const request = new AbortController();
+        updating = request;
+        // A slow view must not stall the others or overlap the next round.
+        const deadline = setTimeout(() => request.abort(), 25000);
+        try {
+          if (!grid.hidden) {
+            const visible = [...panes.values()].filter(pane => !pane.element.hidden);
+            await Promise.all(visible.map(pane => pane.update(request.signal)));
+          } else {
+            await updateHomeView(home, "/", request.signal, fresh => {
+              home.replaceChildren(...fresh.childNodes);
+              homeRevisions.set(home, homeRevision(home));
+              enhance(home);
+              watchPager(home);
+            });
+          }
+        } finally {
+          clearTimeout(deadline);
+          if (updating === request) updating = null;
+        }
+      }, 30000);
+    }
+
+    // Measure the space a full-width shell would have, even while the
+    // ordinary single timeline is centered and capped at reading width.
+    const shell = main.closest(".app-shell");
+    const sidebar = shell.querySelector(".sidebar");
+    function fit() {
+      if (!grid.isConnected) return;
+      const style = getComputedStyle(shell);
+      const available = document.body.clientWidth - sidebar.getBoundingClientRect().width
+        - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - parseFloat(style.columnGap);
+      const gap = parseFloat(getComputedStyle(grid).columnGap);
+      const minimum = 23 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+      const slots = Math.min(paths.length, Math.floor((available + gap) / (minimum + gap)));
+      // A single view belongs in the document scrollport, with the same
+      // gutters and mobile tab-bar clearance as any other timeline.
+      const single = slots < 2;
+      if (single && !grid.hidden) {
+        const scroll = home.parentElement.scrollTop;
+        main.append(home);
+        grid.hidden = true;
+        window.scrollTo(0, scroll);
+      }
+      const entering = !single && grid.hidden;
+      const scroll = entering ? window.scrollY : 0;
+      grid.hidden = single;
+      paths.forEach((path, index) => {
+        const pane = panes.get(path);
+        pane.element.hidden = single || index >= slots;
+        if (!pane.element.hidden) pane.start();
+        else pane.element.querySelectorAll("audio,video").forEach(media => media.pause());
+      });
+      if (entering) home.parentElement.scrollTop = scroll;
+      scheduleCheck();
+    }
+    // Moving Home between scrollports changes the document height. Defer
+    // the layout change until the resize observer has finished delivery.
+    const observer = new ResizeObserver(() => requestAnimationFrame(fit));
+    function arrange() {
+      if (!enabled || paths.length === 1) {
+        observer.disconnect();
+        const scroll = grid.hidden ? window.scrollY : home.parentElement.scrollTop;
+        if (home.parentElement !== main) main.append(home);
+        grid.hidden = true;
+        grid.remove();
+        grid.replaceChildren();
+        panes.clear();
+        window.scrollTo(0, scroll);
+        watchPager(home);
+        return;
+      }
+      for (const [path, pane] of panes) {
+        if (!paths.includes(path)) {
+          pane.element.remove();
+          panes.delete(path);
+        }
+      }
+      grid.style.maxInlineSize = "calc(" + paths.length + " * (var(--measure) + var(--space-3)))";
+      if (!grid.isConnected) main.append(grid);
+      for (const path of paths) {
+        if (!panes.has(path)) panes.set(path, homePane(path, views.get(path), labels, home));
+        grid.append(panes.get(path).element);
+      }
+      fit();
+      observer.observe(document.body);
+      observer.observe(sidebar);
+    }
+    grid.addEventListener("click", event => {
+      if (event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      const composer = panes.get("/compose");
+      if (!composer || composer.element.hidden) return;
+      const link = event.target.closest("a[data-reply-to], a.action--quote, a.group-post-link, a[href='/compose?visibility=direct']");
+      if (!link || link.origin !== location.origin || (!link.dataset.replyTo && link.pathname !== "/compose")) return;
+      event.preventDefault();
+      composer.load(link.dataset.replyTo ? "/compose?reply=" + link.dataset.replyTo : link.getAttribute("href"));
+    });
+    unbindHome = () => {
+      stopUpdates();
+      observer.disconnect();
+      for (const button of launchers) {
+        button.hidden = true;
+        button.removeEventListener("click", openSettings);
+      }
+      unbindHome = null;
+    };
+    if (enabled) arrange();
+    startUpdates();
+  }
+
+  function homePane(path, title, labels, home) {
+    const element = document.createElement("section");
+    element.className = "home-pane";
+    element.setAttribute("aria-label", title);
+    const header = document.createElement("header");
+    const link = document.createElement("a");
+    link.href = path;
+    link.textContent = title;
+    const body = document.createElement("div");
+    body.className = "home-pane__body";
+    body.tabIndex = 0;
+    body.setAttribute("role", "group");
+    body.setAttribute("aria-label", title);
+    const message = document.createElement("div");
+    message.setAttribute("role", "status");
+    const composer = path === "/compose";
+    let current = path;
+    let original;
+    let publishing = false;
+    let pending;
+    let started = false;
+    const refresh = columnButton(labels.refresh, "↻", () => load(current));
+    refresh.setAttribute("aria-label", labels.refresh + " · " + title);
+    const exit = columnButton(labels.exit, labels.exit, () => load(path));
+    exit.hidden = true;
+    header.append(link, refresh);
+    if (composer) header.append(exit);
+    element.append(header, message, body);
+
+    function show(content, url) {
+      // Keep one Home section across layout changes, including after refresh.
+      if (path === "/" && content !== home) {
+        home.replaceChildren(...content.childNodes);
+        content = home;
+        homeRevisions.delete(home);
+      }
+      if (!composer && !homeRevisions.has(content)) homeRevisions.set(content, homeRevision(content));
+      current = url;
+      link.href = url;
+      // The pane header replaces the standalone heading or public scope switch.
+      if (path.startsWith("/public")) content.querySelector(":scope > nav.nav-select")?.remove();
+      const heading = content.querySelector(":scope > h1, :scope > .inbox-heading > h1");
+      link.textContent = composer && heading ? heading.textContent : title;
+      heading?.remove();
+      refresh.hidden = composer;
+      exit.hidden = !composer || url === path;
+      message.textContent = "";
+      body.replaceChildren(content);
+      body.scrollTop = 0;
+      enhance(content);
+      watchPager(content);
+      if (path === "/notifications") document.dispatchEvent(new Event("plamenu:inbox-refresh"));
+    }
+
+    function keepDraft() {
+      return publishing || ((body.querySelector("[data-edited]") || original?.querySelector("[data-edited]")) &&
+        !confirm(labels.discard));
+    }
+
+    async function load(url) {
+      if (publishing) return;
+      if (composer && url !== current && current !== path && body.querySelector("[data-edited]") &&
+          !confirm(labels.discard)) return;
+      const focusEditor = composer && (url !== path || current !== path);
+      const editor = () => body.querySelector("textarea[name=status]");
+      if (composer && current === url && editor()) {
+        pending?.abort();
+        message.textContent = "";
+        body.inert = false;
+        editor().focus();
+        return;
+      }
+      pending?.abort();
+      const request = new AbortController();
+      pending = request;
+      message.textContent = window.plamenuText("browser-loading");
+      body.inert = composer;
+      try {
+        // Park the actual new-post form, including attachments and its bound
+        // controls, while a server-prefilled reply or quote is being written.
+        let content = composer && url === path ? original : null;
+        if (!content) {
+          content = await columnPage(url, request.signal);
+          if (path !== "/") prepareColumn(content);
+        }
+        if (request.signal.aborted || !element.isConnected || (path === "/" && element.hidden)) return;
+        if (composer) {
+          if (url === path) original = null;
+          else if (current === path) original = body.firstElementChild;
+        }
+        show(content, url);
+        body.inert = false;
+        if (focusEditor && !element.hidden) editor()?.focus();
+        if (path === "/search" && url !== path) body.querySelector("input[name=q]")?.focus();
+      } catch {
+        if (!request.signal.aborted) {
+          const fallback = document.createElement("a");
+          fallback.href = url;
+          fallback.textContent = labels.error;
+          message.replaceChildren(fallback);
+          refresh.hidden = composer && !!editor();
+        }
+      } finally {
+        if (pending === request) {
+          pending = null;
+          body.inert = false;
+        }
+      }
+    }
+    // Only a confirmed creation clears the editor. A validation response
+    // contains the server's re-rendered draft and any uploaded attachment IDs.
+    async function publish(form) {
+      if (publishing || pending) return;
+      publishing = true;
+      body.inert = exit.disabled = true;
+      message.textContent = window.plamenuText("browser-loading");
+      try {
+        const data = new FormData(form);
+        data.set("op", "post");
+        const response = await fetch(form.action, {
+          method: "POST", body: data, redirect: "error", headers: { "X-Compose-Column": "1" },
+        });
+        if (!element.isConnected) return;
+        const target = response.headers.get("Location");
+        if (response.status === 201 && target) {
+          const result = document.createElement("a");
+          result.href = target;
+          result.textContent = target.startsWith("/settings/scheduled") ? labels.scheduled : labels.posted;
+          body.replaceChildren();
+          if (original) {
+            show(original, path);
+            original = null;
+          } else {
+            current = path;
+            try {
+              const fresh = await columnPage(path);
+              prepareColumn(fresh);
+              show(fresh, path);
+            } catch {
+              link.href = path;
+              link.textContent = title;
+              refresh.hidden = false;
+              exit.hidden = true;
+            }
+          }
+          message.replaceChildren(result);
+          result.focus();
+        } else {
+          const content = columnContent(await response.text());
+          const editor = content.querySelector("[data-compose]");
+          if (!editor) throw new Error("Missing editor");
+          prepareColumn(content);
+          editor.setAttribute("data-edited", "");
+          show(content, current);
+          body.inert = false;
+          content.querySelector("[role=alert]")?.focus();
+        }
+      } catch {
+        message.textContent = labels.unconfirmed;
+      } finally {
+        body.inert = exit.disabled = publishing = false;
+      }
+    }
+
+    if (composer) {
+      for (const type of ["input", "change", "drop"]) body.addEventListener(type, event => {
+        event.target.closest("[data-compose]")?.setAttribute("data-edited", "");
+      });
+    }
+    body.addEventListener("submit", event => {
+      const form = event.target;
+      if (event.defaultPrevented) return;
+      if (composer && form.matches("[data-compose]") && (!event.submitter || event.submitter.value === "post")) {
+        event.preventDefault();
+        publish(form);
+        return;
+      }
+      if (!form.matches("form.search, form.inbox-filter")) return;
+      event.preventDefault();
+      load(form.getAttribute("action") + "?" + new URLSearchParams(new FormData(form)));
+    });
+    function start() {
+      if (started) {
+        if (path === "/" && home.parentElement !== body) body.append(home);
+        return;
+      }
+      started = true;
+      if (path === "/") show(home, path);
+      else load(path);
+    }
+    async function update(signal) {
+      if (composer || pending || !started) return;
+      const content = body.firstElementChild;
+      await updateHomeView(content, current, signal, fresh => {
+        if (pending || content !== body.firstElementChild) return;
+        if (path !== "/") prepareColumn(fresh);
+        show(fresh, current);
+      });
+    }
+    return { element, start, load, keepDraft, update };
+  }
+
   // ---- Wiring -----------------------------------------------------------
   function enhance(root) {
     bindDiscovery(root);
@@ -8063,6 +8660,7 @@
     registerAppWorker();
     bindInboxState();
     bindMusicWorkspace();
+    bindHomeColumns(document);
     enhance(document);
     watchPager(document);
     setInterval(() => refreshTimes(document), 60000);

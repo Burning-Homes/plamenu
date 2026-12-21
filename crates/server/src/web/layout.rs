@@ -329,6 +329,7 @@ fn render_with_locale(
         html lang=(locale.tag()) dir=(locale.direction()) class="no-js" {
             (head(title, meta, locale))
             body data-audio-labels=(audio_labels(locale)) data-live-notifications=(live_notifications)
+                data-viewer=[user.map(|user| user.current.account.id)]
                 data-p2p-default=[user.map(|user|user.p2p_enabled)]
                 data-p2p-configured=[user.map(|user|user.p2p_configured)]
                 data-notification-sound=(notification_sound)
@@ -446,7 +447,13 @@ fn bell_icon(unread: bool) -> Html {
 fn primary_nav(user: &WebUser) -> Html {
     let locale = user.locale;
     html! {
-        (nav_link("/", "home", &locale.text("nav-home")))
+        div.nav-home {
+            (nav_link("/", "home", &locale.text("nav-home")))
+            button.home-settings type="button" hidden aria-haspopup="dialog"
+                title=(locale.text("columns-title")) aria-label=(locale.text("columns-title")) {
+                (icon("settings")) (icon("columns"))
+            }
+        }
         (nav_link("/public", "feeds", &locale.text("nav-live-feeds")))
         (nav_link("/search", "search", &locale.text("nav-search")))
         a.nav-link href="/notifications" data-notification-nav data-inbox-label=(locale.text("nav-notifications")) data-inbox-unread=(format!("{} ({})",locale.text("nav-notifications"),locale.text("nav-new"))) aria-label=(if user.unread_notifications {format!("{} ({})",locale.text("nav-notifications"),locale.text("nav-new"))} else {locale.text("nav-notifications")}) {

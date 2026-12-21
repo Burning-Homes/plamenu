@@ -1251,6 +1251,15 @@ fn value_after<'a>(body: &'a str, marker: &str) -> &'a str {
 /// A multipart compose POST carrying the JS preview header, so the handler
 /// returns just the rendered card fragment instead of the whole page.
 async fn preview_fragment(app: &Router, cookie: &str, fields: &[(&str, &str)]) -> Resp {
+    enhanced_compose(app, cookie, fields, "X-Compose-Preview").await
+}
+
+async fn enhanced_compose(
+    app: &Router,
+    cookie: &str,
+    fields: &[(&str, &str)],
+    enhancement: &str,
+) -> Resp {
     use std::fmt::Write as _;
     const BOUNDARY: &str = "PLAMENUPREVIEWBOUNDARY";
     let mut body = String::new();
@@ -1266,7 +1275,7 @@ async fn preview_fragment(app: &Router, cookie: &str, fields: &[(&str, &str)]) -
         .method("POST")
         .uri("/web/compose")
         .header(header::COOKIE, cookie)
-        .header("X-Compose-Preview", "1")
+        .header(enhancement, "1")
         .header(
             header::CONTENT_TYPE,
             format!("multipart/form-data; boundary={BOUNDARY}"),
@@ -1376,6 +1385,29 @@ async fn compose_preview_carries_media_as_a_removable_card(pool: PgPool) {
     assert!(
         thread.body.contains(r#"alt="a warm square""#),
         "alt text lost"
+    );
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn column_compose_returns_the_published_post_without_redirecting(pool: PgPool) {
+    let app = app_with_alice(pool).await;
+    let cookie = login(&app).await;
+    let csrf = csrf_of(&get(&app, "/compose", Some(&cookie)).await.body);
+    let posted = enhanced_compose(
+        &app,
+        &cookie,
+        &[("csrf", &csrf), ("op", "post"), ("status", "From a column")],
+        "X-Compose-Column",
+    )
+    .await;
+    assert_eq!(posted.status, StatusCode::CREATED);
+    let permalink = posted.location.expect("link to the published post");
+    assert!(permalink.starts_with("/@alice/"));
+    assert!(
+        get(&app, &permalink, Some(&cookie))
+            .await
+            .body
+            .contains("From a column")
     );
 }
 
@@ -2027,6 +2059,7 @@ async fn anonymous_home_serves_the_landing_page(pool: PgPool) {
     let app = common::test_app(pool.clone());
     let resp = get(&app, "/", None).await;
     assert_eq!(resp.status, StatusCode::OK);
+    assert!(!resp.body.contains("home-layout"));
     assert!(resp.body.contains("landing__hero"));
     // The compact stats block: a local and a known-network line, but no
     // relay line while no relay subscription is accepted.
@@ -2336,6 +2369,14 @@ async fn session_cookie_unlocks_home(pool: PgPool) {
 
     let resp = get(&app, "/", Some(&cookie)).await;
     assert_eq!(resp.status, StatusCode::OK);
+    assert!(resp.body.contains(r#"class="home-layout" hidden"#));
+    assert!(resp.body.contains(r#"value="/public?local=true""#));
+    assert!(
+        !get(&app, "/?max_id=1", Some(&cookie))
+            .await
+            .body
+            .contains("home-layout")
+    );
     // The home feed no longer carries an inline composer — posting lives on
     // the dedicated /compose page, linked from the chrome.
     assert!(!resp.body.contains(r#"action="/web/compose""#));
@@ -2699,6 +2740,62 @@ async fn notifications_page_renders_every_nonstandard_payload_and_action(pool: P
     );
     assert!(page.body.contains(&format!("/admin/reports/{report_id}")));
     assert!(page.body.contains("/settings/strikes"));
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn stale_home_refresh_cannot_read_the_switched_accounts_notifications(pool: PgPool) {
+    let alice = seed_alice(&pool).await;
+    let bob = seed_user(&pool, "bob", "bob@example.com", PASSWORD).await;
+    let bob_user = user::find_by_account_id(&pool, bob.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let app = common::test_app(pool.clone());
+    let home = get(&app, "/", Some(&login(&app).await)).await;
+    let viewer = value_after(&home.body, r#"data-viewer=""#);
+    assert_eq!(viewer, alice.id.to_string());
+
+    // The tab still holds Alice's HTML, but the browser now sends Bob's cookie.
+    let cookie = login_as(&app, "bob@example.com", PASSWORD).await;
+    notification::create(&pool, bob.id, alice.id, "follow", None)
+        .await
+        .unwrap();
+    let refresh = |path: &str, expected: &str| {
+        Request::builder()
+            .uri(path)
+            .header(header::COOKIE, &cookie)
+            .header("X-Plamenu-Viewer", expected)
+            .body(Body::empty())
+            .unwrap()
+    };
+    for path in [
+        "/",
+        "/notifications",
+        "/notifications/inbox",
+        "/web/inbox/state",
+    ] {
+        let stale = send(&app, refresh(path, viewer)).await;
+        assert_eq!(stale.status, StatusCode::CONFLICT, "{path}");
+    }
+    assert!(
+        plamenu_db::marker::find(&pool, bob_user.id, "notifications")
+            .await
+            .unwrap()
+            .is_none()
+    );
+    assert!(
+        notification::has_unread_activity(&pool, bob_user.id, bob.id)
+            .await
+            .unwrap()
+    );
+
+    let current = send(&app, refresh("/notifications", &bob.id.to_string())).await;
+    assert_eq!(current.status, StatusCode::OK);
+    assert!(
+        !notification::has_unread_activity(&pool, bob_user.id, bob.id)
+            .await
+            .unwrap()
+    );
 }
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
@@ -8123,6 +8220,10 @@ async fn home_groups_a_reply_with_the_post_it_answers(pool: PgPool) {
     let cookie = login(&app).await;
     let home = get(&app, "/", Some(&cookie)).await;
     assert_eq!(home.status, StatusCode::OK);
+    assert!(
+        home.body
+            .contains(&format!(r#"data-reply-to="{}""#, root.id))
+    );
     let at = |needle: &str| home.body.find(needle).unwrap_or_else(|| panic!("{needle}"));
     assert!(
         at("the-root") < at("the-answer"),

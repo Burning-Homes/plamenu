@@ -114,7 +114,7 @@ pub async fn page(
         }
         @if page.mail.unwrap_or(false) {p {(l.text("notification-delivery-email"))}}
         @if items.is_empty() {p.empty {(l.text("page-notifications-empty"))}}
-        div.notifications data-paged {
+        div.notifications data-paged data-activity-head=[rows.first().map(|row| row.id)] {
             @for note in &items {
                 (view::notification_item(note,&ctx))
             }
