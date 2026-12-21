@@ -79,6 +79,11 @@ pub(super) fn link_mode(user: Option<&super::session::WebUser>) -> LinkMode {
     user.map_or(LinkMode::Direct, |user| user.link_mode)
 }
 
+struct LinkLookup {
+    path: String,
+    card: bool,
+}
+
 /// Keep mentions and hashtags in-app. For other HTTP(S) links, the viewer
 /// chooses a direct link, a separate lookup action, or automatic resolution.
 /// The lookup is a sibling after the closing tag, including for rich link text.
@@ -106,11 +111,15 @@ fn rewrite_content_links(html: &str, mentions: &[Value], tags: &[Value], mode: L
         let tag = &tag_onward[..tag_end];
         if tag.starts_with("<a ") && tag.ends_with('>') {
             let (anchor, action) = rewrite_anchor(tag, mentions, tags, mode);
+            // A link post's full-width target and its lookup share one row.
+            if action.as_ref().is_some_and(|action| action.card) {
+                out.push_str(r#"<span class="status__link-row">"#);
+            }
             out.push_str(&anchor);
             lookup = action;
         } else if tag == "</a>" {
             out.push_str(tag);
-            if let Some(path) = lookup.take() {
+            if let Some(LinkLookup { path, card }) = lookup.take() {
                 let label = Locale::current().text("link-lookup");
                 out.push_str(
                     &html! {
@@ -120,6 +129,9 @@ fn rewrite_content_links(html: &str, mentions: &[Value], tags: &[Value], mode: L
                     }
                     .into_string(),
                 );
+                if card {
+                    out.push_str("</span>");
+                }
             }
         } else if tag.starts_with("<img ")
             && tag.ends_with('>')
@@ -197,7 +209,7 @@ fn rewrite_anchor(
     mentions: &[Value],
     tags: &[Value],
     mode: LinkMode,
-) -> (String, Option<String>) {
+) -> (String, Option<LinkLookup>) {
     let attrs = parse_attrs(&tag[2..tag.len() - 1]);
     let raw_href = attrs
         .iter()
@@ -242,6 +254,10 @@ fn rewrite_anchor(
         }
     }
     out.push('>');
+    let lookup = lookup.map(|path| LinkLookup {
+        path,
+        card: attrs.contains(&("class", "status__external-link")),
+    });
     (out, lookup)
 }
 
@@ -7246,6 +7262,24 @@ mod tests {
         );
         assert_eq!(local.matches("target=").count(), 1);
         assert!(local.contains(r#"rel="nofollow noopener""#));
+    }
+
+    #[test]
+    fn link_post_groups_its_target_and_optional_lookup_in_one_row() {
+        let url = "https://example.org/articles/a-long-post";
+        let content = crate::entities::fold_typed_content("<p>Body</p>", Some("Title"), Some(url));
+        let both = rewrite_content_links(&content, &[], &[], LinkMode::Both);
+        assert!(both.contains(
+            r#"<p>Body</p><span class="status__link-row"><a class="status__external-link""#
+        ));
+        assert!(both.contains(r#"</span></a><a class="link-lookup" href="/web/go?"#));
+        assert!(both.ends_with("</svg></a></span>"));
+        for mode in [LinkMode::Direct, LinkMode::Resolve] {
+            let single = rewrite_content_links(&content, &[], &[], mode);
+            assert!(!single.contains("status__link-row"));
+            assert!(!single.contains("link-lookup"));
+            assert_eq!(single.contains("/web/go?"), mode == LinkMode::Resolve);
+        }
     }
 
     #[test]

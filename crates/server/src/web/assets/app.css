@@ -167,8 +167,13 @@ a[aria-busy="true"][href^="/web/go?"] {
 }
 
 .link-notice {
-  display: block;
-  margin-block: var(--space-2);
+  position: fixed;
+  z-index: 40;
+  inline-size: max-content;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
   padding: var(--space-2) var(--space-3);
   background: var(--surface-2);
   color: var(--text);
@@ -185,7 +190,7 @@ a[aria-busy="true"][href^="/web/go?"] {
   max-inline-size: 100%;
   line-height: 1.5rem;
 
-  a { font-weight: 600; }
+  a { font-weight: 600; text-decoration: underline; }
   button {
     flex: none;
     display: grid;
@@ -2797,29 +2802,42 @@ span.history__thumb--file {
   overflow-wrap: anywhere;
 }
 
-/* A link post's target URL — a bordered pill under the body. */
-.status__external-link {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
+/* With a lookup, the wrapper owns the card and both links flow inline.
+   Reserve space only for the leading external-link icon. */
+.status__content > .status__external-link,
+.status__link-row {
+  position: relative;
+  display: block;
   margin-block-start: var(--space-3);
   padding: var(--space-2) var(--space-3);
+  padding-inline-start: calc(var(--space-3) + 1.3em + var(--space-2));
   border: 1px solid var(--border);
   border-radius: var(--radius);
   font-size: var(--text-sm);
-  text-decoration: none;
-  color: var(--accent);
+  overflow-wrap: anywhere;
 
   &:hover {
     background: var(--surface-2);
   }
+}
 
-  span {
-    overflow-wrap: anywhere;
-  }
+.status__external-link > svg {
+  position: absolute;
+  inset-inline-start: var(--space-3);
+  top: 50%;
+  transform: translateY(-50%);
+}
 
-  svg {
-    flex-shrink: 0;
+/* The card padding still opens the original URL. Keep this behind the
+   selectable text and the independent inline lookup. */
+.status__link-row {
+  isolation: isolate;
+
+  > .status__external-link::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
   }
 }
 
@@ -5220,12 +5238,6 @@ img.reaction__emoji {
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 3;
     line-clamp: 3;
-
-    /* A failed lookup and its action must remain visible below the bio. */
-    &:has(.link-notice) {
-      -webkit-line-clamp: none;
-      line-clamp: none;
-    }
 
     p {
       margin: 0;

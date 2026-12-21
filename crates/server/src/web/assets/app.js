@@ -813,7 +813,90 @@
     return event.target === menu.querySelector("[data-drawer-scrim]");
   }
 
-  // ---- Standalone-app external navigation -----------------------------
+  // ---- In-app link lookup --------------------------------------------
+  let dismissLinkNotice;
+  let latestLookup = 0;
+
+  // Keep the message next to the lookup, outside clipped bios, long
+  // paragraphs and scrolling columns. Never scroll the post to show it.
+  function showLinkNotice(anchor, original, keyboard) {
+    const notice = document.createElement("div");
+    notice.className = "link-notice";
+    notice.setAttribute("role", "status");
+    document.body.append(notice);
+    const link = document.createElement("a");
+    link.href = original;
+    link.target = "_blank";
+    link.rel = "nofollow noopener noreferrer";
+    link.textContent = window.plamenuText("browser-link-open-original");
+    const close = document.createElement("button");
+    close.type = "button";
+    close.setAttribute("aria-label", window.plamenuText("browser-close"));
+    close.textContent = "×";
+    const actions = document.createElement("span");
+    actions.className = "link-notice__actions";
+    actions.append(link, close);
+    notice.append(window.plamenuText("browser-link-lookup-failed"), " ", actions);
+
+    const controller = new AbortController();
+    const { signal } = controller;
+    const viewport = window.visualViewport;
+    const pane = anchor.closest(".home-pane__body");
+    const tabbar = document.querySelector(".tabbar");
+
+    function dismiss(restoreFocus = false) {
+      controller.abort();
+      notice.remove();
+      dismissLinkNotice = null;
+      if (restoreFocus) anchor.focus({ preventScroll: true });
+    }
+    function place(event) {
+      if (!anchor.isConnected || !anchor.getClientRects().length) return dismiss();
+      const rect = anchor.getBoundingClientRect();
+      const column = pane?.getBoundingClientRect();
+      const x = viewport?.offsetLeft || 0;
+      const y = viewport?.offsetTop || 0;
+      const left = Math.max(x, column?.left ?? 0) + 8;
+      const right = Math.min(x + (viewport?.width || innerWidth),
+        document.documentElement.clientWidth, column?.right ?? Infinity) - 8;
+      const top = Math.max(y, column?.top ?? 0) + 8;
+      const bottom = Math.min(y + (viewport?.height || innerHeight), column?.bottom ?? Infinity,
+        tabbar?.offsetHeight ? tabbar.getBoundingClientRect().top : Infinity) - 8;
+      // A slow response can arrive after the reader has already scrolled.
+      // Show it at the nearest edge, then dismiss when they scroll away.
+      if (event?.type === "scroll" && (rect.bottom < top || rect.top > bottom)) return dismiss();
+      notice.style.maxWidth = `${right - left}px`;
+      notice.style.maxHeight = `${bottom - top}px`;
+      const { width, height } = notice.getBoundingClientRect();
+      const center = rect.left + rect.width / 2;
+      const below = rect.bottom + 6;
+      const above = rect.top - height - 6;
+      const preferred = below + height <= bottom || bottom - rect.bottom > rect.top - top
+        ? below : above;
+      notice.style.left = `${Math.max(left, Math.min(center - width / 2, right - width))}px`;
+      notice.style.top = `${Math.max(top, Math.min(preferred, bottom - height))}px`;
+    }
+
+    dismissLinkNotice = dismiss;
+    close.addEventListener("click", () => dismiss(true));
+    document.addEventListener("click", event => {
+      if (!notice.contains(event.target)) dismiss();
+    }, { capture: true, signal });
+    document.addEventListener("focusin", event => {
+      if (event.target !== anchor && !notice.contains(event.target)) dismiss();
+    }, { signal });
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") dismiss(true);
+    }, { signal });
+    document.addEventListener("scroll", place, { capture: true, signal });
+    window.addEventListener("resize", place, { signal });
+    window.addEventListener("pagehide", () => dismiss(), { signal });
+    viewport?.addEventListener("resize", place, { signal });
+    viewport?.addEventListener("scroll", place, { signal });
+    place();
+    if (keyboard && document.activeElement === anchor) link.focus({ preventScroll: true });
+  }
+
   // A standalone app must not open /web/go in a second app window that
   // subsequently becomes an external webview. Resolve in the current window
   // and navigate directly to the result. Normal links need no interception.
@@ -834,50 +917,25 @@
             event.shiftKey || event.altKey) return;
         event.preventDefault();
         if (anchor.hasAttribute("aria-busy")) return;
-        const paragraph = anchor.closest("p, li, td, dd") || anchor.parentElement;
-        paragraph.querySelector(":scope > .link-notice")?.remove();
+        dismissLinkNotice?.();
+        const request = ++latestLookup;
         anchor.setAttribute("aria-busy", "true");
         let path;
         try {
           const response = await fetch(lookup, { mode: "same-origin", cache: "no-store" });
-          if (response.redirected) {
-            location.assign(response.url);
-            return;
-          }
-          if (response.ok) path = await response.json();
+          if (response.redirected) path = response.url;
+          else if (response.ok) path = await response.json();
         } catch {
           // An unavailable resolver has the same fallback as a missed lookup.
         } finally {
           anchor.removeAttribute("aria-busy");
         }
-        if (!anchor.isConnected) return;
+        if (request !== latestLookup || !anchor.isConnected) return;
         if (path || automatic) {
           location.assign(path || original);
           return;
         }
-        const notice = document.createElement("span");
-        notice.className = "link-notice";
-        notice.setAttribute("role", "status");
-        // Keep the original sentence (including trailing punctuation) intact.
-        paragraph.append(notice);
-        const link = document.createElement("a");
-        link.href = original;
-        link.target = "_blank";
-        link.rel = "nofollow noopener noreferrer";
-        link.textContent = window.plamenuText("browser-link-open-original");
-        const close = document.createElement("button");
-        close.type = "button";
-        close.setAttribute("aria-label", window.plamenuText("browser-close"));
-        close.textContent = "×";
-        close.addEventListener("click", () => {
-          notice.remove();
-          anchor.focus();
-        });
-        const actions = document.createElement("span");
-        actions.className = "link-notice__actions";
-        actions.append(link, close);
-        notice.append(window.plamenuText("browser-link-lookup-failed"), " ", actions);
-        if (event.detail === 0 && document.activeElement === anchor) link.focus();
+        showLinkNotice(anchor, original, event.detail === 0);
       });
     });
   }
