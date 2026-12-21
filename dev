@@ -506,7 +506,7 @@ case "$action" in
   test)
     have cargo-nextest || {
       echo ">> cargo-nextest is required; install it with:" >&2
-      echo ">> cargo install cargo-nextest --locked --version 0.9.140" >&2
+      echo ">> cargo install cargo-nextest --locked --version 0.9.154" >&2
       exit 1
     }
     db_up
