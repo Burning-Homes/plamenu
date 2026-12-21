@@ -1743,7 +1743,7 @@ async fn post_status_transaction(
     // Event fields (E4): validated before the transaction opens, like the poll,
     // so a malformed date is a 422 rather than a rolled-back post.
     let validated_event = params.event.as_ref().map(validate_event).transpose()?;
-    if params.event.is_some() && params.title.map(str::trim).unwrap_or_default().is_empty() {
+    if params.event.is_some() && params.title.map_or_default(str::trim).is_empty() {
         // Not a nicety: Mobilizon's Event model requires a title, and a calendar
         // entry with no name is unreadable in every list view that will carry it.
         // An untitled event is refused rather than silently given a generated one.
@@ -1756,7 +1756,7 @@ async fn post_status_transaction(
         // kind already owns, or a shape the fediverse drops on the floor
         // (`LONGFORM_DESIGN.md` §3) — refusing is how the author finds out here
         // rather than from a headless post on someone else's timeline.
-        if params.title.map(str::trim).unwrap_or_default().is_empty() {
+        if params.title.map_or_default(str::trim).is_empty() {
             return Err(ApiError::Unprocessable(
                 "Validation failed: A long-form post needs a title".into(),
             ));
@@ -2191,16 +2191,13 @@ async fn post_status_transaction(
             &resolved_media[0],
             native_hls
                 .get(&publication.media_id)
-                .map(Vec::as_slice)
-                .unwrap_or_default(),
+                .map_or_default(Vec::as_slice),
             video_captions
                 .get(&publication.media_id)
-                .map(Vec::as_slice)
-                .unwrap_or_default(),
+                .map_or_default(Vec::as_slice),
             video_chapters
                 .get(&publication.media_id)
-                .map(Vec::as_slice)
-                .unwrap_or_default(),
+                .map_or_default(Vec::as_slice),
         )?;
         if let Some(metadata) =
             plamenu_db::video_metadata::for_media(&mut *conn, &[publication.media_id])
@@ -2610,8 +2607,7 @@ async fn validated_edit_media(
     let current_media_ids: Vec<i64> = media::for_statuses(&state.pool, &[stored.id])
         .await?
         .remove(&stored.id)
-        .map(|files| files.iter().map(|m| m.id).collect())
-        .unwrap_or_default();
+        .map_or_default(|files| files.iter().map(|m| m.id).collect());
     let mut media_ids = requested.unwrap_or_else(|| current_media_ids.clone());
     media_ids.sort_unstable();
     media_ids.dedup();

@@ -285,14 +285,8 @@ pub(super) async fn review_inner(
         poster_alt: draft.poster_alt,
         media_id: Some(id),
         scheduled_at: String::new(),
-        category: metadata
-            .category
-            .map(|id| id.to_string())
-            .unwrap_or_default(),
-        licence: metadata
-            .licence
-            .map(|id| id.to_string())
-            .unwrap_or_default(),
+        category: metadata.category.map_or_default(|id| id.to_string()),
+        licence: metadata.licence.map_or_default(|id| id.to_string()),
         spoiler_text: metadata.spoiler_text,
         sensitive: metadata.sensitive,
     };

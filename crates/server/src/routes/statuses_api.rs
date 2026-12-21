@@ -911,8 +911,7 @@ pub async fn context(
     let thread_order = match &viewer {
         Some(current) => user::settings_by_user_id(&state.pool, current.user.id)
             .await?
-            .map(|settings| settings.thread_order)
-            .unwrap_or_default(),
+            .map_or_default(|settings| settings.thread_order),
         None => user::ThreadOrder::default(),
     };
     let (mut ancestors, mut descendants) = match thread_order {

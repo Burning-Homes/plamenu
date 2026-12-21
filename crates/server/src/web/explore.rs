@@ -163,10 +163,7 @@ pub async fn posts(
             .await?,
             locale,
             clock: clock_for(session.as_ref(), locale),
-            admin: session
-                .as_ref()
-                .map(WebUser::admin_capabilities)
-                .unwrap_or_default(),
+            admin: session.as_ref().map_or_default(WebUser::admin_capabilities),
         };
         html! {
             @if entities.is_empty() {

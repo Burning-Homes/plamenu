@@ -113,9 +113,7 @@ fn collection_items(page: &Value) -> Vec<String> {
     let value = page.get("items").or_else(|| page.get("orderedItems"));
     match value {
         Some(Value::Array(items)) => items.iter().filter_map(id_of).map(str::to_owned).collect(),
-        Some(other) => id_of(other)
-            .map(|id| vec![id.to_owned()])
-            .unwrap_or_default(),
+        Some(other) => id_of(other).map_or_default(|id| vec![id.to_owned()]),
         None => Vec::new(),
     }
 }

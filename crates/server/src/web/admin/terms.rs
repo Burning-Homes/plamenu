@@ -74,7 +74,7 @@ pub async fn index(
                 label {
                     (admin.user.locale.text("staff-effective-date"))
                     input type="date" name="effective_date"
-                        value=(draft.as_ref().and_then(|d| d.effective_date).map(date_value).unwrap_or_default());
+                        value=(draft.as_ref().and_then(|d| d.effective_date).map_or_default(date_value));
                 }
                 div.admin-actions {
                     button type="submit" name="op" value="save" { (admin.user.locale.text("staff-save-draft")) }

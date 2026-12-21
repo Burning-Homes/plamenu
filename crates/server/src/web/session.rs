@@ -163,9 +163,7 @@ fn parse_roster(raw: &str) -> Vec<RosterEntry> {
 
 /// The roster carried by the request, empty when the cookie is absent.
 fn read_roster(headers: &HeaderMap) -> Vec<RosterEntry> {
-    cookie_value(headers, ROSTER_COOKIE)
-        .map(parse_roster)
-        .unwrap_or_default()
+    cookie_value(headers, ROSTER_COOKIE).map_or_default(parse_roster)
 }
 
 /// `Set-Cookie` value that installs the roster.
@@ -1645,7 +1643,7 @@ pub async fn logout(
     if let Some(raw) = &active {
         // `Result` so a body-less POST still reaches the handler; it then
         // fails this comparison rather than 415ing before the check.
-        if form.map(|Form(f)| f.csrf).unwrap_or_default() != csrf_token(raw) {
+        if form.map_or_default(|Form(f)| f.csrf) != csrf_token(raw) {
             return csrf_rejection();
         }
         let revoked = match ensure_web_app(&state).await {

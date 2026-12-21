@@ -871,10 +871,8 @@ fn parse_field_key(name: &str) -> Option<(String, &'static str)> {
 /// form always offers an empty slot — the profile editor's `field_rows`, for a
 /// group's `account_fields`.
 fn group_field_rows(account: &Account) -> Vec<(String, String, bool)> {
-    let mut rows: Vec<(String, String, bool)> = account
-        .fields
-        .as_array()
-        .map(|stored| {
+    let mut rows: Vec<(String, String, bool)> =
+        account.fields.as_array().map_or_default(|stored| {
             stored
                 .iter()
                 .map(|field| {
@@ -889,8 +887,7 @@ fn group_field_rows(account: &Account) -> Vec<(String, String, bool)> {
                     (get("name"), get("value"), verified)
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     rows.truncate(MAX_GROUP_FIELDS);
     rows.resize(MAX_GROUP_FIELDS, (String::new(), String::new(), false));
     rows

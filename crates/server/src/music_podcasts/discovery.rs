@@ -42,8 +42,7 @@ impl TokenSink for Sink {
             tag.attrs
                 .iter()
                 .find(|a| &*a.name.local == name)
-                .map(|a| a.value.as_ref())
-                .unwrap_or_default()
+                .map_or_default(|a| a.value.as_ref())
         };
         let kind = attr("type").split(';').next().unwrap_or_default().trim();
         if attr("rel")

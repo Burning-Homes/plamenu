@@ -702,18 +702,14 @@ async fn finish(
             bucket: label.clone(),
             count: totals.plays.get(&key).copied().unwrap_or_default(),
         });
-        let mut genres = totals
-            .genre_dates
-            .get(&key)
-            .map(|m| {
-                m.iter()
-                    .map(|(name, count)| GenreCount {
-                        name: name.clone(),
-                        count: *count,
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .unwrap_or_default();
+        let mut genres = totals.genre_dates.get(&key).map_or_default(|m| {
+            m.iter()
+                .map(|(name, count)| GenreCount {
+                    name: name.clone(),
+                    count: *count,
+                })
+                .collect::<Vec<_>>()
+        });
         genres.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.name.cmp(&b.name)));
         timeline.push(GenreBucket {
             bucket: label,

@@ -606,10 +606,7 @@ pub async fn public(
     }
     let viewer_id = session.as_ref().map(|u| u.current.account.id);
     let settings = session_settings(&state, session.as_ref()).await?;
-    let order = settings
-        .as_ref()
-        .map(|s| s.timeline_order)
-        .unwrap_or_default();
+    let order = settings.as_ref().map_or_default(|s| s.timeline_order);
     let statuses = status::public_timeline(
         &state.pool,
         local_only,
@@ -636,10 +633,7 @@ pub async fn public(
         prefs: prefs_of(&state, session.as_ref().zip(settings.as_ref()), &entities).await?,
         locale,
         clock: clock_for(session.as_ref(), locale),
-        admin: session
-            .as_ref()
-            .map(WebUser::admin_capabilities)
-            .unwrap_or_default(),
+        admin: session.as_ref().map_or_default(WebUser::admin_capabilities),
     };
     // Anonymous visitors only get tabs for the scopes their preview flags
     // allow; a lone allowed scope needs no selector at all.
@@ -1119,10 +1113,7 @@ async fn profile_tab_view_sorted(
         .await?,
         locale,
         clock: clock_for(session.as_ref(), locale),
-        admin: session
-            .as_ref()
-            .map(WebUser::admin_capabilities)
-            .unwrap_or_default(),
+        admin: session.as_ref().map_or_default(WebUser::admin_capabilities),
     };
 
     // A root-URL search can discover an already-running Owncast stream even
@@ -2306,7 +2297,7 @@ fn profile_header(
     };
     let privileged_menu = view::account_privileged_menu(
         account,
-        user.map(WebUser::admin_capabilities).unwrap_or_default(),
+        user.map_or_default(WebUser::admin_capabilities),
         manage_group_href,
         locale,
     );
@@ -2618,8 +2609,7 @@ fn follow_settings_form(
     let selected: Vec<&str> = relation
         .get("languages")
         .and_then(Value::as_array)
-        .map(|langs| langs.iter().filter_map(Value::as_str).collect())
-        .unwrap_or_default();
+        .map_or_default(|langs| langs.iter().filter_map(Value::as_str).collect());
     let mut codes: Vec<&str> = posted_languages.iter().map(String::as_str).collect();
     for code in &selected {
         if !codes.contains(code) {
@@ -3200,10 +3190,7 @@ pub async fn engagement(
                 prefs: view_prefs(&state, session.as_ref(), &quoting).await?,
                 locale,
                 clock: clock_for(session.as_ref(), locale),
-                admin: session
-                    .as_ref()
-                    .map(WebUser::admin_capabilities)
-                    .unwrap_or_default(),
+                admin: session.as_ref().map_or_default(WebUser::admin_capabilities),
             };
             // Only the quoted post's author may withdraw a quote.
             let owner_csrf = session
@@ -4244,10 +4231,7 @@ pub(crate) async fn thread_view(
     // Load settings once for both the thread-order preference and the render
     // prefs; anonymous visitors get the defaults (tree order).
     let settings = session_settings(state, session.as_ref()).await?;
-    let thread_order = settings
-        .as_ref()
-        .map(|s| s.thread_order)
-        .unwrap_or_default();
+    let thread_order = settings.as_ref().map_or_default(|s| s.thread_order);
     let (raw_ancestors, raw_descendants) = match thread_order {
         user::ThreadOrder::Tree => (
             status::ancestors(&state.pool, status_id).await?,
@@ -4318,10 +4302,7 @@ pub(crate) async fn thread_view(
         .await?,
         locale,
         clock: clock_for(session.as_ref(), locale),
-        admin: session
-            .as_ref()
-            .map(WebUser::admin_capabilities)
-            .unwrap_or_default(),
+        admin: session.as_ref().map_or_default(WebUser::admin_capabilities),
     };
     // The reply composer is the same full editor as `/compose`, so a reply has
     // the content warning, media+alt, poll and visibility controls a top-level
@@ -4766,10 +4747,7 @@ pub async fn search(
         prefs: view_prefs(&state, session.as_ref(), &statuses).await?,
         locale,
         clock: clock_for(session.as_ref(), locale),
-        admin: session
-            .as_ref()
-            .map(WebUser::admin_capabilities)
-            .unwrap_or_default(),
+        admin: session.as_ref().map_or_default(WebUser::admin_capabilities),
     };
     let body = html! {
         section.column {
@@ -4968,10 +4946,7 @@ pub async fn tag(
     }
     let viewer_id = session.as_ref().map(|u| u.current.account.id);
     let settings = session_settings(&state, session.as_ref()).await?;
-    let order = settings
-        .as_ref()
-        .map(|s| s.timeline_order)
-        .unwrap_or_default();
+    let order = settings.as_ref().map_or_default(|s| s.timeline_order);
     let statuses = tag::timeline(&state.pool, &name, viewer_id, order, page.max_id, LIMIT).await?;
     let entities = render_statuses(&state.pool, &state.config.domain, &statuses, viewer_id).await?;
     let base = format!("/tags/{name}");
@@ -4985,10 +4960,7 @@ pub async fn tag(
         prefs: prefs_of(&state, session.as_ref().zip(settings.as_ref()), &entities).await?,
         locale,
         clock: clock_for(session.as_ref(), locale),
-        admin: session
-            .as_ref()
-            .map(WebUser::admin_capabilities)
-            .unwrap_or_default(),
+        admin: session.as_ref().map_or_default(WebUser::admin_capabilities),
     };
     // The follow-this-hashtag control: following injects the tag's
     // public posts into the home timeline. State keys off the stored tag; a

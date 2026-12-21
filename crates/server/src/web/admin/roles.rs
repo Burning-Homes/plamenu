@@ -339,7 +339,7 @@ fn role_form(admin: &WebAdmin, target: Option<&Role>, limit: Option<i64>) -> Mar
             label {
                 (admin.user.locale.text("staff-upload-limit-per-user-mib"))
                 input type="number" min="0" name="upload_limit_mib" placeholder=(admin.user.locale.text("staff-unlimited"))
-                    value=(limit.map(|bytes|(bytes/1_048_576).to_string()).unwrap_or_default());
+                    value=(limit.map_or_default(|bytes|(bytes/1_048_576).to_string()));
             }
             label.admin-check {
                 input type="checkbox" name="highlighted" value="1"

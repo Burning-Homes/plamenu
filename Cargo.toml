@@ -7,7 +7,7 @@ version = "0.7.0"
 edition = "2024"
 license = "AGPL-3.0-only"
 repository = "https://codefloe.com/plamenu/plamenu"
-rust-version = "1.99.1"
+rust-version = "1.100.1"
 
 [workspace.dependencies]
 plamenu-ap = { path = "crates/ap" }

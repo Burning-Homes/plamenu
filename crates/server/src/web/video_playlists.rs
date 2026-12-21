@@ -53,7 +53,7 @@ fn hidden(p: &db::Playlist, user: &WebUser, op: &str) -> Markup {
 fn clip_fields(start: i32, stop: Option<i32>, locale: Locale) -> Markup {
     html! {
         label.settings-field {span.settings-field__label {(locale.text("playlist-start"))} input type="number" name="start_seconds" min="0" max="604800" step="1" value=(start);}
-        label.settings-field {span.settings-field__label {(locale.text("playlist-stop"))} input type="number" name="stop_seconds" min="1" max="604800" step="1" value=(stop.map(|s|s.to_string()).unwrap_or_default());}
+        label.settings-field {span.settings-field__label {(locale.text("playlist-stop"))} input type="number" name="stop_seconds" min="1" max="604800" step="1" value=(stop.map_or_default(|s|s.to_string()));}
         p.settings-field__hint {(locale.text("playlist-clip-hint"))}
     }
 }
@@ -205,10 +205,7 @@ async fn render(
                     "{}#t={}{}",
                     url.split('#').next().unwrap_or(url),
                     entry.start_seconds,
-                    entry
-                        .stop_seconds
-                        .map(|end| format!(",{end}"))
-                        .unwrap_or_default()
+                    entry.stop_seconds.map_or_default(|end| format!(",{end}"))
                 ));
             }
         }
@@ -223,7 +220,7 @@ async fn render(
         prefs: pages::view_prefs(state, user, video.iter()).await?,
         locale,
         clock: pages::clock_for(user, locale),
-        admin: user.map(WebUser::admin_capabilities).unwrap_or_default(),
+        admin: user.map_or_default(WebUser::admin_capabilities),
     };
     let page = q.page.unwrap_or(1).max(1);
     let begin = page.saturating_sub(1).saturating_mul(25);
@@ -234,7 +231,7 @@ async fn render(
         @if let Some(error)=error{p.settings__error role="alert" {(error)}}
         @if p.remote_uri.is_some(){p {(locale.text("playlist-remote-hint"))} @if let Some(user)=user{form method="post" action="/web/video-playlists/import" {input type="hidden" name="csrf" value=(user.csrf);input type="hidden" name="url" value=(service::uri(state,&p));button type="submit" {(locale.text("playlist-refresh"))}}}}
         @if let Some(entry)=selected {
-            section.video-playlist__player data-playlist-start=(entry.start_seconds) data-playlist-stop=(entry.stop_seconds.map(|v|v.to_string()).unwrap_or_default()) data-playlist-ended=(locale.text("playlist-clip-ended")) {
+            section.video-playlist__player data-playlist-start=(entry.start_seconds) data-playlist-stop=(entry.stop_seconds.map_or_default(|v|v.to_string())) data-playlist-ended=(locale.text("playlist-clip-ended")) {
                 h2 {(locale.text("playlist-now-playing")) " " (entry.position)}
                 @if entry.start_seconds>0 || entry.stop_seconds.is_some(){p {(locale.text("playlist-clip-range")) " " (entry.start_seconds) "–" (entry.stop_seconds.map_or_else(||locale.text("playlist-video-end"),|v|v.to_string())) " s"}}
                 @if let Some(video)=&video{(view::status_card(&view::Status(video),&ctx))}

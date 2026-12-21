@@ -57,10 +57,7 @@ fn size(bytes: i64) -> String {
 impl Browse {
     fn url(&self, base: &str, changes: &[(&str, String)]) -> String {
         let mut params = vec![
-            (
-                "owner",
-                self.owner.map(|id| id.to_string()).unwrap_or_default(),
-            ),
+            ("owner", self.owner.map_or_default(|id| id.to_string())),
             ("category", self.category.clone()),
             ("sort", self.sort.clone()),
             ("users_sort", self.users_sort.clone()),

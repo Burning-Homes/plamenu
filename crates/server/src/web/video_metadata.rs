@@ -116,7 +116,7 @@ async fn render(
             }
             form.settings-form method="post" action=(format!("/web/videos/{id}/metadata")) {
                 input type="hidden" name="csrf" value=(user.csrf);
-                (fields(&value.category.map(|id| id.to_string()).unwrap_or_default(), &value.licence.map(|id| id.to_string()).unwrap_or_default(), user.locale))
+                (fields(&value.category.map_or_default(|id| id.to_string()), &value.licence.map_or_default(|id| id.to_string()), user.locale))
                 button type="submit" { (user.locale.text("videos-metadata-save")) }
             }
             (super::videos::replace_poster_form(id, &user.csrf, user.locale, true))

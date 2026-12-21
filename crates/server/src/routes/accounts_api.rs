@@ -1552,8 +1552,7 @@ pub async fn familiar_followers(
     for id in requested {
         let accounts: Vec<Value> = by_target
             .get(&id)
-            .map(Vec::as_slice)
-            .unwrap_or_default()
+            .map_or_default(Vec::as_slice)
             .iter()
             .filter_map(|follower_id| by_id.get(follower_id).cloned())
             .collect();

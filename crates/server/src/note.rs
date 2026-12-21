@@ -780,18 +780,15 @@ pub fn note_in_batch(
             batch
                 .native_hls
                 .get(&media.id)
-                .map(Vec::as_slice)
-                .unwrap_or_default(),
+                .map_or_default(Vec::as_slice),
             batch
                 .video_captions
                 .get(&media.id)
-                .map(Vec::as_slice)
-                .unwrap_or_default(),
+                .map_or_default(Vec::as_slice),
             batch
                 .video_chapters
                 .get(&media.id)
-                .map(Vec::as_slice)
-                .unwrap_or_default(),
+                .map_or_default(Vec::as_slice),
         )?;
         if let Some(metadata) = batch.video_metadata.get(&media.id) {
             crate::video_metadata::enrich_object(&mut note, metadata);

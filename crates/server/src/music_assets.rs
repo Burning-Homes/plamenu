@@ -359,8 +359,7 @@ pub(crate) async fn lock_recipient(
 fn tag_metadata(tags: &std::collections::HashMap<String, String>) -> Metadata {
     let bounded = |key: &str| {
         tags.get(key)
-            .map(|v| v.replace('\0', "").chars().take(200).collect::<String>())
-            .unwrap_or_default()
+            .map_or_default(|v| v.replace('\0', "").chars().take(200).collect::<String>())
     };
     let number = |key: &str| {
         tags.get(key)

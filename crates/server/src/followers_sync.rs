@@ -351,9 +351,7 @@ fn collection_items(collection: &Value) -> Vec<String> {
 fn items_from_value(value: &Value) -> Vec<String> {
     match value {
         Value::Array(items) => items.iter().filter_map(id_of).map(str::to_owned).collect(),
-        other => id_of(other)
-            .map(|id| vec![id.to_owned()])
-            .unwrap_or_default(),
+        other => id_of(other).map_or_default(|id| vec![id.to_owned()]),
     }
 }
 

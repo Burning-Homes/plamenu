@@ -3,7 +3,7 @@
 # Build bases are pinned by manifest-list digest so a mutable tag cannot change
 # a release build silently; bump the tag
 # and digest together (`docker buildx imagetools inspect <image:tag>`).
-FROM rust:1.99.1-alpine3.22@sha256:9a744dc47d1ac2a7d17fc3cedfc8b4928b1696dfcba3274ab25bfb40988a9ff0 AS toolchain
+FROM rust:1.100.1-alpine3.22@sha256:f7a4adc938a20534620b9dc4f109444e28f0f2e23e2ceb913411eeeb94f3e732 AS toolchain
 
 RUN apk add --no-cache build-base perl
 

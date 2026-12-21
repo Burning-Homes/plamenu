@@ -361,7 +361,7 @@ fn canonical_blocks_section(
                 label {
                     (clock.locale().text("staff-test-an-address"))
                     input type="email" name="test_email"
-                        value=(test.map(|t| t.email.as_str()).unwrap_or_default())
+                        value=(test.map_or_default(|t| t.email.as_str()))
                         placeholder="user@example.com";
                 }
                 button type="submit" { (clock.locale().text("staff-test")) }

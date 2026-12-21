@@ -531,14 +531,12 @@ fn recovery_codes_page(user: &WebUser, codes: &[String]) -> Markup {
 /// emits an XML prolog that has no place inside an HTML document, so it is
 /// stripped down to the `<svg>` element.
 fn qr_svg(uri: &str) -> Markup {
-    let rendered = QrCode::new(uri.as_bytes())
-        .map(|code| {
-            code.render::<svg::Color>()
-                .min_dimensions(200, 200)
-                .quiet_zone(true)
-                .build()
-        })
-        .unwrap_or_default();
+    let rendered = QrCode::new(uri.as_bytes()).map_or_default(|code| {
+        code.render::<svg::Color>()
+            .min_dimensions(200, 200)
+            .quiet_zone(true)
+            .build()
+    });
     let svg_only = rendered
         .find("<svg")
         .map_or_else(String::new, |i| rendered[i..].to_owned());

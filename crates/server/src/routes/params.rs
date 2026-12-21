@@ -28,15 +28,13 @@ pub fn repeated_form_field(headers: &HeaderMap, body: &[u8], field: &str) -> Vec
         return Vec::new();
     }
     let bracketed = format!("{field}[]");
-    serde_urlencoded::from_bytes::<Vec<(String, String)>>(body)
-        .map(|pairs| {
-            pairs
-                .into_iter()
-                .filter(|(key, _)| key == &bracketed || key == field)
-                .map(|(_, value)| value)
-                .collect()
-        })
-        .unwrap_or_default()
+    serde_urlencoded::from_bytes::<Vec<(String, String)>>(body).map_or_default(|pairs| {
+        pairs
+            .into_iter()
+            .filter(|(key, _)| key == &bracketed || key == field)
+            .map(|(_, value)| value)
+            .collect()
+    })
 }
 
 /// Whether a form body carries `field` (or `field[]`) at all — for params

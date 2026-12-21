@@ -1361,9 +1361,7 @@ impl RemoteActor {
                 .iter()
                 .filter_map(|item| crate::activity::id_of(item).map(str::to_owned))
                 .collect(),
-            Some(other) => crate::activity::id_of(other)
-                .map(|s| vec![s.to_owned()])
-                .unwrap_or_default(),
+            Some(other) => crate::activity::id_of(other).map_or_default(|s| vec![s.to_owned()]),
             None => Vec::new(),
         }
     }

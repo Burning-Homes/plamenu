@@ -1684,13 +1684,12 @@ pub async fn translate(
         .get("poll")
         .and_then(|poll| poll.get("options"))
         .and_then(Value::as_array)
-        .map(|options| {
+        .map_or_default(|options| {
             options
                 .iter()
                 .filter_map(|option| option.get("title").and_then(Value::as_str))
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     axum::Json(serde_json::json!({
         "content": folded_content,
         "spoiler_text": text("spoiler_text"),

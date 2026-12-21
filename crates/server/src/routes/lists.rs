@@ -266,8 +266,7 @@ fn account_ids_param(headers: &HeaderMap, body: &[u8]) -> Result<Vec<i64>, ApiEr
         for entry in value
             .get("account_ids")
             .and_then(Value::as_array)
-            .map(Vec::as_slice)
-            .unwrap_or_default()
+            .map_or_default(Vec::as_slice)
         {
             let id = match entry {
                 Value::String(s) => s.parse().map_err(|_| ApiError::NotFound)?,

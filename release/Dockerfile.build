@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # Build on the target platform, natively or through Docker's local emulation.
 # The same recipe runs on native AMD64 and ARM64 workers.
-FROM rust:1.99.1-slim-bookworm@sha256:f2c004e3d2d8b547e8cf7ffbc29205385f4e71d23e53e4e383065db5e9f822cd AS builder
+FROM rust:1.100.1-slim-bookworm@sha256:47145dcd375f5f2a29b245a79009b5a341c6001cf42e9bff5f5e5ab9f4abf16a AS builder
 ARG TARGETARCH
 RUN apt-get update -qq && apt-get install -y -qq --no-install-recommends \
     build-essential musl-tools perl && rm -rf /var/lib/apt/lists/* \

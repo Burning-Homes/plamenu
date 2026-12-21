@@ -193,7 +193,7 @@ async fn show(
                     label for="entity-genres"{(l.text("music-entity-genres"))}
                     input id="entity-genres" name="genres" value=(entity.genres.join(", "));
                     label for="entity-year"{(l.text("music-year"))}
-                    input id="entity-year" name="release_year" type="number" min="1" max="9999" value=(entity.release_year.map(|v|v.to_string()).unwrap_or_default());
+                    input id="entity-year" name="release_year" type="number" min="1" max="9999" value=(entity.release_year.map_or_default(|v|v.to_string()));
                 }
                 button type="submit"{(l.text("music-entity-save"))}
             }}

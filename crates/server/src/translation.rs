@@ -738,14 +738,13 @@ async fn libre_languages(
         let targets: Vec<String> = entry
             .get("targets")
             .and_then(Value::as_array)
-            .map(|t| {
+            .map_or_default(|t| {
                 t.iter()
                     .filter_map(Value::as_str)
                     .filter(|target| *target != code)
                     .map(str::to_owned)
                     .collect()
-            })
-            .unwrap_or_default();
+            });
         map.insert(code.to_owned(), targets);
     }
     // The `auto` source can reach any target the backend offers.

@@ -238,10 +238,8 @@ pub async fn index() -> Redirect {
 /// empty rows so the form always offers every slot. `verified` reflects the
 /// rel="me" check stamped by the verification worker.
 fn field_rows(account: &Account) -> Vec<(String, String, bool)> {
-    let mut rows: Vec<(String, String, bool)> = account
-        .fields
-        .as_array()
-        .map(|stored| {
+    let mut rows: Vec<(String, String, bool)> =
+        account.fields.as_array().map_or_default(|stored| {
             stored
                 .iter()
                 .map(|field| {
@@ -256,8 +254,7 @@ fn field_rows(account: &Account) -> Vec<(String, String, bool)> {
                     (get("name"), get("value"), verified)
                 })
                 .collect()
-        })
-        .unwrap_or_default();
+        });
     rows.truncate(MAX_FIELDS);
     rows.resize(MAX_FIELDS, (String::new(), String::new(), false));
     rows

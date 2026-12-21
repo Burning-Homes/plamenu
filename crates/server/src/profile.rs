@@ -161,20 +161,16 @@ pub async fn local_actor_conn(
             .with_summary(description)
         })
     };
-    let fields = account
-        .fields
-        .as_array()
-        .map(|stored| {
-            stored
-                .iter()
-                .map(|field| {
-                    let name = field.get("name").and_then(Value::as_str).unwrap_or("");
-                    let value = field.get("value").and_then(Value::as_str).unwrap_or("");
-                    PropertyValue::new(name.to_owned(), field_value_html(account, value))
-                })
-                .collect()
-        })
-        .unwrap_or_default();
+    let fields = account.fields.as_array().map_or_default(|stored| {
+        stored
+            .iter()
+            .map(|field| {
+                let name = field.get("name").and_then(Value::as_str).unwrap_or("");
+                let value = field.get("value").and_then(Value::as_str).unwrap_or("");
+                PropertyValue::new(name.to_owned(), field_value_html(account, value))
+            })
+            .collect()
+    });
     // Custom emoji referenced anywhere in the profile text federate as
     // `Emoji` tag entries, like Mastodon's `emojifiable_text` — and each
     // featured tag rides along as a `Hashtag` object (Mastodon's

@@ -54,8 +54,7 @@ pub(super) async fn order_for(
     };
     Ok(user::settings_by_user_id(&state.pool, user_id)
         .await?
-        .map(|settings| settings.timeline_order)
-        .unwrap_or_default())
+        .map_or_default(|settings| settings.timeline_order))
 }
 
 /// Keyset pagination via the Link header, the way clients expect.

@@ -181,10 +181,7 @@ pub async fn library(
     } else {
         None
     };
-    let channel_param = query
-        .channel
-        .map(|id| format!("&channel={id}"))
-        .unwrap_or_default();
+    let channel_param = query.channel.map_or_default(|id| format!("&channel={id}"));
     let mut rows = entries(&state, user.current.account.id, &query).await?;
     let more = rows.len() > 20;
     rows.truncate(20);

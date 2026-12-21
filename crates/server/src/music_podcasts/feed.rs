@@ -145,8 +145,7 @@ fn description(node: Node<'_, '_>, atom: bool) -> String {
         value
             .children()
             .find(Node::is_element)
-            .map(|n| &n.document().input_text()[n.range()])
-            .unwrap_or_default()
+            .map_or_default(|n| &n.document().input_text()[n.range()])
     } else {
         value.text().unwrap_or_default()
     };
@@ -328,9 +327,7 @@ pub fn parse(bytes: &[u8], base: &str) -> Result<Feed, ApiError> {
     categories.dedup();
     categories.truncate(100);
     let author = if atom {
-        child(channel, Some(ATOM), "author")
-            .map(|n| text(n, Some(ATOM), "name", 512))
-            .unwrap_or_default()
+        child(channel, Some(ATOM), "author").map_or_default(|n| text(n, Some(ATOM), "name", 512))
     } else {
         text(channel, Some(ITUNES), "author", 512)
     };

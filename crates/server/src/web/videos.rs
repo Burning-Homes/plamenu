@@ -490,10 +490,7 @@ pub async fn index(
 ) -> Result<Response, ApiError> {
     selection.validate(&state, &user).await?;
     let draft = Draft {
-        channel: selection
-            .channel
-            .map(|id| id.to_string())
-            .unwrap_or_default(),
+        channel: selection.channel.map_or_default(|id| id.to_string()),
         ..Default::default()
     };
     Ok((

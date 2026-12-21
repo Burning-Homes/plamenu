@@ -201,7 +201,7 @@ pub async fn new_page(user: WebUser, Query(query): Query<SettingsQuery>) -> Resp
 
 /// The shared create/edit fields. `existing` pre-fills for the manage page.
 fn app_fieldset(legend: &str, existing: Option<&App>, locale: Locale) -> Markup {
-    let name = existing.map(|a| a.name.as_str()).unwrap_or_default();
+    let name = existing.map_or_default(|a| a.name.as_str());
     let website = existing
         .and_then(|a| a.website.as_deref())
         .unwrap_or_default();

@@ -106,14 +106,12 @@ impl Jar {
     }
 
     fn roster_ids(&self) -> Vec<i64> {
-        self.get(ROSTER_COOKIE)
-            .map(|raw| {
-                raw.split('~')
-                    .filter_map(|e| e.split_once('.'))
-                    .filter_map(|(id, _)| id.parse().ok())
-                    .collect()
-            })
-            .unwrap_or_default()
+        self.get(ROSTER_COOKIE).map_or_default(|raw| {
+            raw.split('~')
+                .filter_map(|e| e.split_once('.'))
+                .filter_map(|(id, _)| id.parse().ok())
+                .collect()
+        })
     }
 
     fn roster_token(&self, account_id: i64) -> Option<String> {

@@ -148,8 +148,7 @@ fn inline_image_with_alt_control(tag: &str) -> String {
     let alt = attrs
         .iter()
         .find(|(name, _)| *name == "alt")
-        .map(|(_, value)| *value)
-        .unwrap_or_default();
+        .map_or_default(|(_, value)| *value);
     let Some(src) = attrs
         .iter()
         .find(|(name, _)| *name == "src")
@@ -449,7 +448,7 @@ impl Account<'_> {
         self.0
             .get("roles")
             .and_then(Value::as_array)
-            .map(|roles| {
+            .map_or_default(|roles| {
                 roles
                     .iter()
                     .filter_map(|role| {
@@ -459,7 +458,6 @@ impl Account<'_> {
                     })
                     .collect()
             })
-            .unwrap_or_default()
     }
 
     /// The sigil that introduces this account's handle in the UI: `!` for a
@@ -481,7 +479,7 @@ impl Account<'_> {
         self.0
             .get("fields")
             .and_then(Value::as_array)
-            .map(|rows| {
+            .map_or_default(|rows| {
                 rows.iter()
                     .filter_map(|row| {
                         let get = |k: &str| row.get(k).and_then(Value::as_str).unwrap_or_default();
@@ -502,7 +500,6 @@ impl Account<'_> {
                     })
                     .collect()
             })
-            .unwrap_or_default()
     }
 
     pub fn followers_count(&self) -> i64 {
@@ -654,8 +651,7 @@ impl<'a> Status<'a> {
         self.0
             .get("_tag_source")
             .and_then(Value::as_array)
-            .map(|names| names.iter().filter_map(Value::as_str).collect())
-            .unwrap_or_default()
+            .map_or_default(|names| names.iter().filter_map(Value::as_str).collect())
     }
 
     /// The sanitised content HTML with the link pass and custom emoji applied.
@@ -3692,8 +3688,7 @@ pub(crate) fn poll_view(status: &Status, ctx: &Ctx) -> Markup {
     let own: Vec<i64> = poll
         .get("own_votes")
         .and_then(Value::as_array)
-        .map(|a| a.iter().filter_map(Value::as_i64).collect())
-        .unwrap_or_default();
+        .map_or_default(|a| a.iter().filter_map(Value::as_i64).collect());
     // The form is live only for a signed-in viewer who hasn't voted on a
     // poll that is still open and isn't their own.
     let can_vote = ctx.csrf.is_some() && !voted && !expired && !ctx.owns(status);
@@ -5587,7 +5582,7 @@ fn music_extra_fields(metadata: &plamenu_db::music::Metadata, locale: Locale) ->
             ("music_disc_number", "music-disc-number", metadata.disc_number),
         ] {
             label.compose__field {span.compose__legend {(locale.text(key))}
-                input type="number" name=(name) value=(value.map(|n|n.to_string()).unwrap_or_default()) min="1" max="9999";
+                input type="number" name=(name) value=(value.map_or_default(|n|n.to_string())) min="1" max="9999";
             }
         }
         label.compose__field {span.compose__legend {(locale.text("music-mbid"))}
@@ -6530,8 +6525,7 @@ pub fn conversation_row(conversation: &Value, ctx: &Ctx) -> Markup {
     let unread = conversation["unread"].as_bool().unwrap_or(false);
     let mut accounts: Vec<Account> = conversation["accounts"]
         .as_array()
-        .map(|list| list.iter().map(Account).collect())
-        .unwrap_or_default();
+        .map_or_default(|list| list.iter().map(Account).collect());
     let last_status = conversation
         .get("last_status")
         .filter(|s| !s.is_null())

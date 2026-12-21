@@ -267,8 +267,7 @@ impl Hub {
         let channels = self.channels.lock_or_recover();
         let mut viewers: Vec<i64> = channels
             .get(channel)
-            .map(|subscribers| subscribers.values().map(|s| s.viewer).collect())
-            .unwrap_or_default();
+            .map_or_default(|subscribers| subscribers.values().map(|s| s.viewer).collect());
         viewers.sort_unstable();
         viewers.dedup();
         viewers

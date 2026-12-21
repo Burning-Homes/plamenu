@@ -108,13 +108,12 @@ fn announcement_fields(ann: Option<&Announcement>, clock: &ViewerClock) -> Marku
         .map_or_else(String::new, |at| clock.input_value(at));
     let status_ids = ann
         .and_then(|a| a.status_ids.as_ref())
-        .map(|ids| {
+        .map_or_default(|ids| {
             ids.iter()
                 .map(ToString::to_string)
                 .collect::<Vec<_>>()
                 .join(", ")
-        })
-        .unwrap_or_default();
+        });
     let all_day = ann.is_some_and(|a| a.all_day);
     html! {
         label {

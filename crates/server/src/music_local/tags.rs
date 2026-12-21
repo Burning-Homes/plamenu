@@ -152,22 +152,10 @@ fn set_tags(command: &mut tokio::process::Command, asset: &Asset) {
         ("genre", asset.genre.clone()),
         (
             "track",
-            asset
-                .track_number
-                .map(|v| v.to_string())
-                .unwrap_or_default(),
+            asset.track_number.map_or_default(|v| v.to_string()),
         ),
-        (
-            "disc",
-            asset.disc_number.map(|v| v.to_string()).unwrap_or_default(),
-        ),
-        (
-            "date",
-            asset
-                .release_year
-                .map(|v| v.to_string())
-                .unwrap_or_default(),
-        ),
+        ("disc", asset.disc_number.map_or_default(|v| v.to_string())),
+        ("date", asset.release_year.map_or_default(|v| v.to_string())),
         (
             "musicbrainz_trackid",
             asset.musicbrainz_id.clone().unwrap_or_default(),

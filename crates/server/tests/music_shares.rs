@@ -1023,7 +1023,7 @@ async fn share_api_requires_read_and_media_scopes_and_redacts_listed_tokens(pool
         (Some(tokens[0].as_str()), StatusCode::OK),
         (Some(tokens[1].as_str()), StatusCode::FORBIDDEN),
     ] {
-        let headers = auth.map(|a| vec![("Authorization", a)]).unwrap_or_default();
+        let headers = auth.map_or_default(|a| vec![("Authorization", a)]);
         assert_eq!(
             request(&app, "GET", "/api/v1/music/shares", &headers, &[])
                 .await

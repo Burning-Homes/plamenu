@@ -206,7 +206,7 @@ fn schedule_form(user: &WebUser, id: i64, starts: &[time::OffsetDateTime]) -> Ma
             label.settings-field {
                 span.settings-field__label { (locale.text("videos-live-planned-start")) }
                 input type="datetime-local" name="scheduled_at"
-                    value=(starts.first().map(|at| user.clock.input_value(*at)).unwrap_or_default());
+                    value=(starts.first().map_or_default(|at| user.clock.input_value(*at)));
             }
             label.settings-field {
                 span.settings-field__label { (locale.text("videos-live-additional-starts")) }
@@ -378,8 +378,7 @@ pub async fn new_page(
     }
     let pairs = selection
         .channel
-        .map(|id| vec![("channel".to_owned(), id.to_string())])
-        .unwrap_or_default();
+        .map_or_default(|id| vec![("channel".to_owned(), id.to_string())]);
     private(
         creation_form(&state, &user, &pairs, None)
             .await

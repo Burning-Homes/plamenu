@@ -634,8 +634,7 @@ async fn favourite_dispatches_decryptable_legacy_push(pool: PgPool) {
         push.headers
             .iter()
             .find(|(n, _)| n == name)
-            .map(|(_, v)| v.as_str())
-            .unwrap_or_default()
+            .map_or_default(|(_, v)| v.as_str())
     };
     assert_eq!(header("Ttl"), "172800");
     assert_eq!(header("Urgency"), "normal");
@@ -716,8 +715,7 @@ async fn standard_subscription_gets_rfc8291_push(pool: PgPool) {
         push.headers
             .iter()
             .find(|(n, _)| n == name)
-            .map(|(_, v)| v.as_str())
-            .unwrap_or_default()
+            .map_or_default(|(_, v)| v.as_str())
     };
     assert_eq!(header("Content-Encoding"), "aes128gcm");
     let authorization = header("Authorization");

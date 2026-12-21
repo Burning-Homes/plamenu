@@ -299,23 +299,19 @@ pub(super) async fn search_people(
 pub(super) fn person_object(state: &AppState, account: &Account) -> Result<Value, LemmyError> {
     let published = rfc3339(account.created_at).map_err(LemmyError::from)?;
     let updated = rfc3339(account.updated_at).map_err(LemmyError::from)?;
-    let fields = account
-        .fields
-        .as_array()
-        .map(|fields| {
-            fields
-                .iter()
-                .enumerate()
-                .filter_map(|(index, field)| {
-                    Some(json!({
-                        "id": i64::try_from(index).ok()?,
-                        "label": field.get("name")?.as_str()?,
-                        "text": field.get("value")?.as_str()?,
-                    }))
-                })
-                .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+    let fields = account.fields.as_array().map_or_default(|fields| {
+        fields
+            .iter()
+            .enumerate()
+            .filter_map(|(index, field)| {
+                Some(json!({
+                    "id": i64::try_from(index).ok()?,
+                    "label": field.get("name")?.as_str()?,
+                    "text": field.get("value")?.as_str()?,
+                }))
+            })
+            .collect::<Vec<_>>()
+    });
     Ok(json!({
         "id": account.id,
         "name": account.username,

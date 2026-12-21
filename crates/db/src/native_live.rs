@@ -611,14 +611,11 @@ async fn activate(
     )
     .fetch_one(&mut **tx)
     .await?;
-    let rendition_hashes: Vec<String> = publication_uuid
-        .as_ref()
-        .map(|uuid| {
-            rendition_heights(mask)
-                .map(|height| crate::native_video_hls::p2p_infohash(uuid, height))
-                .collect()
-        })
-        .unwrap_or_default();
+    let rendition_hashes: Vec<String> = publication_uuid.as_ref().map_or_default(|uuid| {
+        rendition_heights(mask)
+            .map(|height| crate::native_video_hls::p2p_infohash(uuid, height))
+            .collect()
+    });
     let session_id = sqlx::query_scalar!(
         "INSERT INTO native_live_sessions (media_id, generation, p2p_infohash,rendition_hashes,recorded)
          SELECT $1,$2,$3,$4,save_replay FROM native_live_broadcasts WHERE media_id=$1 ON CONFLICT DO NOTHING RETURNING session_id",

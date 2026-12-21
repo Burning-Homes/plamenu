@@ -316,8 +316,8 @@ pub async fn leave_action(
 /// the sensitive/discoverable flags — shared by the create form and the manage
 /// page. `existing` pre-fills for an edit.
 fn collection_fieldset(legend: &str, existing: Option<&Collection>, locale: Locale) -> Markup {
-    let name = existing.map(|c| c.name.as_str()).unwrap_or_default();
-    let description = existing.map(|c| c.description.as_str()).unwrap_or_default();
+    let name = existing.map_or_default(|c| c.name.as_str());
+    let description = existing.map_or_default(|c| c.description.as_str());
     let sensitive = existing.is_some_and(|c| c.sensitive);
     let discoverable = existing.is_some_and(|c| c.discoverable);
     html! {

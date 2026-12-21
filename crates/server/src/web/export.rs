@@ -473,8 +473,7 @@ fn following_csv(rows: &[FollowingRow], local_domain: &str, with_header: bool) -
         let languages = row
             .languages
             .as_deref()
-            .map(|langs| langs.join(", "))
-            .unwrap_or_default();
+            .map_or_default(|langs| langs.join(", "));
         w.write_record([
             address.as_str(),
             if row.show_reblogs { "true" } else { "false" },

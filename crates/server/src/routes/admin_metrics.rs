@@ -512,8 +512,7 @@ impl MetricsRequest {
         self.body
             .get("keys")
             .and_then(Value::as_array)
-            .map(|arr| arr.iter().filter_map(Value::as_str).collect())
-            .unwrap_or_default()
+            .map_or_default(|arr| arr.iter().filter_map(Value::as_str).collect())
     }
 
     /// The requested `keys[]`, rejecting an over-long batch.

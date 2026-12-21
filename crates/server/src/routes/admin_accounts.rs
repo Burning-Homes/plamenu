@@ -227,8 +227,8 @@ fn link_header(
     let ascending = page.min_id.is_some();
     // Ids arrive in cursor order; `next` walks past the last, `prev` before the
     // first, regardless of direction.
-    let first = views.first().map(|v| v.account.id).unwrap_or_default();
-    let last = views.last().map(|v| v.account.id).unwrap_or_default();
+    let first = views.first().map_or_default(|v| v.account.id);
+    let last = views.last().map_or_default(|v| v.account.id);
     let (newest, oldest) = if ascending {
         (first, last)
     } else {

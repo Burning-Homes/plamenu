@@ -147,10 +147,7 @@ pub async fn prepare(
             body,
             "- {}{} ({})",
             crate::web::notification_delivery::label(l, &item.kind),
-            actor_labels
-                .get(&item.id)
-                .map(String::as_str)
-                .unwrap_or_default(),
+            actor_labels.get(&item.id).map_or_default(String::as_str),
             crate::entities::rfc3339(item.created_at)?
         );
     }

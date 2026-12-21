@@ -456,8 +456,7 @@ async fn store_post(state: &AppState, author: &Account, object: &Value) -> Resul
         .await
         .map_err(ApiError::from)
         .map_err(JobError::ingest)?
-        .map(|urls| urls.followers_url)
-        .unwrap_or_default();
+        .map_or_default(|urls| urls.followers_url);
     let visibility = visibility_from_addressing(
         object.get("to").unwrap_or(&Value::Null),
         object.get("cc").unwrap_or(&Value::Null),

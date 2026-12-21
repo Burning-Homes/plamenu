@@ -147,7 +147,7 @@ fn editor(asset: &Asset, user: &WebUser) -> Markup {
             }
             @for (key,label,value) in [("release_year","music-year",asset.release_year),("track_number","music-track-number",asset.track_number),("disc_number","music-disc-number",asset.disc_number)]{
                 label for=(format!("music-asset-{key}")){(l.text(label))}
-                input id=(format!("music-asset-{key}")) name=(key) type="number" min="1" max="9999" value=(value.map(|v|v.to_string()).unwrap_or_default());
+                input id=(format!("music-asset-{key}")) name=(key) type="number" min="1" max="9999" value=(value.map_or_default(|v|v.to_string()));
             }
             label for="music-asset-visibility"{(l.text("music-assets-visibility"))}
             select id="music-asset-visibility" name="visibility"{

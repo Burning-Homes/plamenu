@@ -2427,7 +2427,7 @@ pub fn hashtag_json(
 ) -> Value {
     let lower = name.to_lowercase();
     let mut entity = json!({
-        "id": id.map(|v| v.to_string()).unwrap_or_default(),
+        "id": id.map_or_default(|v| v.to_string()),
         "name": display_name,
         "url": format!("https://{domain}/tags/{lower}"),
     });
@@ -2782,21 +2782,17 @@ pub async fn with_source(
     account: &Account,
     settings: &UserSettings,
 ) -> Result<Value, ApiError> {
-    let raw_fields: Vec<Value> = account
-        .fields
-        .as_array()
-        .map(|stored| {
-            stored
-                .iter()
-                .map(|field| {
-                    json!({
-                        "name": field.get("name").and_then(Value::as_str).unwrap_or(""),
-                        "value": field.get("value").and_then(Value::as_str).unwrap_or(""),
-                    })
+    let raw_fields: Vec<Value> = account.fields.as_array().map_or_default(|stored| {
+        stored
+            .iter()
+            .map(|field| {
+                json!({
+                    "name": field.get("name").and_then(Value::as_str).unwrap_or(""),
+                    "value": field.get("value").and_then(Value::as_str).unwrap_or(""),
                 })
-                .collect()
-        })
-        .unwrap_or_default();
+            })
+            .collect()
+    });
     account_entity["source"] = json!({
         "privacy": settings.resolved_visibility(account.locked),
         "sensitive": settings.posting_default_sensitive,
@@ -2837,22 +2833,18 @@ pub async fn profile_json(
     let header = header_url(domain, account, false).unwrap_or_else(|| missing_image.clone());
     // The raw source fields the owner typed (name/value), carrying the same
     // `verified_at` as their formatted forms.
-    let raw_fields: Vec<Value> = account
-        .fields
-        .as_array()
-        .map(|stored| {
-            stored
-                .iter()
-                .map(|field| {
-                    json!({
-                        "name": field.get("name").and_then(Value::as_str).unwrap_or(""),
-                        "value": field.get("value").and_then(Value::as_str).unwrap_or(""),
-                        "verified_at": field.get("verified_at").and_then(Value::as_str),
-                    })
+    let raw_fields: Vec<Value> = account.fields.as_array().map_or_default(|stored| {
+        stored
+            .iter()
+            .map(|field| {
+                json!({
+                    "name": field.get("name").and_then(Value::as_str).unwrap_or(""),
+                    "value": field.get("value").and_then(Value::as_str).unwrap_or(""),
+                    "verified_at": field.get("verified_at").and_then(Value::as_str),
                 })
-                .collect()
-        })
-        .unwrap_or_default();
+            })
+            .collect()
+    });
     let featured = featured_tag::list(pool, account.id).await?;
     let featured_tags: Vec<Value> = featured
         .iter()
@@ -4883,8 +4875,7 @@ async fn render_pages(
     let media_descriptions: HashMap<i64, Vec<String>> = media_variants
         .values()
         .next()
-        .map(|(_, descriptions)| descriptions.clone())
-        .unwrap_or_default();
+        .map_or_default(|(_, descriptions)| descriptions.clone());
     // The searchable text of each item is viewer-independent: one precompute
     // serves every viewer's filter pass.
     let searchables = filter_searchables(items, &targets, &poll_rows, &media_descriptions);
@@ -4971,8 +4962,7 @@ async fn render_pages(
             .unwrap_or_default();
         let quote_values = quoted_by_viewer
             .remove(viewer)
-            .map(|p| p.statuses)
-            .unwrap_or_default();
+            .map_or_default(|p| p.statuses);
         let own_votes = viewer
             .and_then(|id| votes_by_viewer.remove(&id))
             .unwrap_or_default();
@@ -5233,8 +5223,7 @@ fn filter_searchables(
             let options = poll_rows.get(&proper.id).map_or(&[][..], |p| &p.options);
             let descriptions: Vec<&str> = media_descriptions
                 .get(&proper.id)
-                .map(|d| d.iter().map(String::as_str).collect())
-                .unwrap_or_default();
+                .map_or_default(|d| d.iter().map(String::as_str).collect());
             let searchable = crate::filters::searchable_text(
                 &proper.spoiler_text,
                 &proper.content,

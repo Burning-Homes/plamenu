@@ -290,15 +290,12 @@ mod tests {
     }
 
     fn boosters(entity: &serde_json::Value) -> Vec<String> {
-        entity[BOOSTERS]
-            .as_array()
-            .map(|accounts| {
-                accounts
-                    .iter()
-                    .map(|account| account["id"].as_str().unwrap_or_default().to_owned())
-                    .collect()
-            })
-            .unwrap_or_default()
+        entity[BOOSTERS].as_array().map_or_default(|accounts| {
+            accounts
+                .iter()
+                .map(|account| account["id"].as_str().unwrap_or_default().to_owned())
+                .collect()
+        })
     }
 
     #[test]

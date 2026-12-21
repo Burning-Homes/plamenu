@@ -220,7 +220,7 @@ pub fn parse_local_context_url(domain: &str, url: &str) -> Option<i64> {
 /// forward-only by `min_id`, matching the replies/outbox scheme.
 #[must_use]
 pub fn context_page_url(context_url: &str, min_id: Option<i64>) -> String {
-    let min_id = min_id.map(|id| format!("min_id={id}&")).unwrap_or_default();
+    let min_id = min_id.map_or_default(|id| format!("min_id={id}&"));
     format!("{context_url}?{min_id}page=true")
 }
 
@@ -296,10 +296,9 @@ pub fn replies_page_url(
     min_id: Option<i64>,
     only_other_accounts: Option<bool>,
 ) -> String {
-    let min_id = min_id.map(|id| format!("min_id={id}&")).unwrap_or_default();
-    let only_other = only_other_accounts
-        .map(|other| format!("only_other_accounts={other}&"))
-        .unwrap_or_default();
+    let min_id = min_id.map_or_default(|id| format!("min_id={id}&"));
+    let only_other =
+        only_other_accounts.map_or_default(|other| format!("only_other_accounts={other}&"));
     format!("{replies_url}?{min_id}{only_other}page=true")
 }
 
@@ -308,8 +307,8 @@ pub fn replies_page_url(
 /// byte-identical to Mastodon's.
 #[must_use]
 pub fn outbox_page_url(outbox_url: &str, max_id: Option<i64>, min_id: Option<i64>) -> String {
-    let max_id = max_id.map(|id| format!("max_id={id}&")).unwrap_or_default();
-    let min_id = min_id.map(|id| format!("min_id={id}&")).unwrap_or_default();
+    let max_id = max_id.map_or_default(|id| format!("max_id={id}&"));
+    let min_id = min_id.map_or_default(|id| format!("min_id={id}&"));
     format!("{outbox_url}?{max_id}{min_id}page=true")
 }
 

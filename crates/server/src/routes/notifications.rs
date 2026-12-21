@@ -100,8 +100,7 @@ impl TypeFilter {
         let echo = serde_urlencoded::to_string(&echo_pairs)
             .ok()
             .filter(|s| !s.is_empty())
-            .map(|s| format!("&{s}"))
-            .unwrap_or_default();
+            .map_or_default(|s| format!("&{s}"));
         Self {
             kinds,
             grouped_kinds: (!grouped_types.is_empty()).then_some(grouped),
