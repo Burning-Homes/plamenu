@@ -1874,3 +1874,264 @@ async fn russian_signup_localizes_the_pages_the_errors_and_the_mail(pool: PgPool
     assert!(landing.body.contains("lang=\"ru\""));
     assert!(landing.body.contains("Адрес подтверждён"));
 }
+
+async fn prompt_post(
+    app: &Router,
+    cookie: &str,
+    fields: &[(&str, &str)],
+) -> axum::response::Response {
+    let request = Request::builder()
+        .method("POST")
+        .uri("/signup")
+        .header(header::COOKIE, cookie)
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(serde_urlencoded::to_string(fields).unwrap()))
+        .unwrap();
+    app.clone().oneshot(request).await.unwrap()
+}
+
+fn prompt_id(page: &Page) -> &str {
+    page.body
+        .split("name=\"prompt_id\" value=\"")
+        .nth(1)
+        .unwrap()
+        .split('"')
+        .next()
+        .unwrap()
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn signup_consent_is_browser_bound_cancellable_and_single_use(pool: PgPool) {
+    set_registrations_mode(&pool, RegistrationsMode::Open).await;
+    let app = test_app(pool.clone());
+    let (client, _) = app_with_token(&pool, "Scoped Signup").await;
+    let uri = format!(
+        "/oauth/authorize?response_type=code&prompt=create&client_id={}&redirect_uri=urn:ietf:wg:oauth:2.0:oob&scope=read",
+        client.client_id
+    );
+    let a = get_page(&app, &uri).await;
+    let b = get_page(&app, &uri).await;
+    assert_eq!(a.status, StatusCode::OK);
+    assert_ne!(prompt_id(&a), prompt_id(&b));
+    let cookie = |page: &Page| {
+        page.set_cookie
+            .as_ref()
+            .unwrap()
+            .split(';')
+            .next()
+            .unwrap()
+            .to_owned()
+    };
+    let invalid = [
+        ("prompt_id", prompt_id(&a)),
+        ("username", "test"),
+        ("email", "a@example.com"),
+        ("password", "wrong"),
+        ("password_confirmation", "wrong"),
+    ];
+    assert_eq!(
+        prompt_post(&app, &cookie(&a), &invalid).await.status(),
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let cancel = [("prompt_id", prompt_id(&a)), ("cancel", "1")];
+    assert_eq!(
+        prompt_post(&app, &cookie(&b), &cancel).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        prompt_post(&app, &cookie(&a), &cancel).await.status(),
+        StatusCode::OK
+    );
+    assert_eq!(
+        prompt_post(&app, &cookie(&a), &cancel).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn oauth_signup_pkce_confirmation_and_approval(pool: PgPool) {
+    set_registrations_mode(&pool, RegistrationsMode::Approved).await;
+    let app = test_app_smtp(pool.clone());
+    let secret = generate_secret();
+    let callback = "https://client.example/return?via=app";
+    let client = oauth::create_app(
+        &pool,
+        oauth::NewApp {
+            name: "Example Reader",
+            website: None,
+            client_id: &generate_secret(),
+            client_secret_hash: &hash_secret(&secret),
+            redirect_uris: &[callback.to_owned()],
+            scopes: "read write",
+        },
+    )
+    .await
+    .unwrap();
+    let verifier = generate_secret();
+    let uri = format!(
+        "/oauth/authorize?response_type=code&prompt=create&client_id={}&redirect_uri={callback}&scope=read%20write&state=opaque%20state&code_challenge={}&code_challenge_method=S256",
+        client.client_id,
+        plamenu::auth::pkce_s256(&verifier)
+    );
+    let page = get_page(&app, &uri).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(page.body.contains("Example Reader"));
+    let cookie = page.set_cookie.as_ref().unwrap().split(';').next().unwrap();
+    let proof = altcha_payload(&app).await;
+    let fields = [
+        ("prompt_id", prompt_id(&page)),
+        ("username", "newreader"),
+        ("email", "newreader@example.com"),
+        ("password", "correct horse battery"),
+        ("password_confirmation", "correct horse battery"),
+        ("agreement", "1"),
+        ("reason", "Testing registration"),
+        ("altcha", &proof),
+        ("redirect_uri", "https://other.example/"),
+        ("scope", "admin:write"),
+    ];
+    let result = prompt_post(&app, cookie, &fields).await;
+    assert_eq!(result.status(), StatusCode::FOUND);
+    let url = url::Url::parse(result.headers()[header::LOCATION].to_str().unwrap()).unwrap();
+    assert!(url.as_str().starts_with(callback));
+    let params: std::collections::HashMap<_, _> = url.query_pairs().collect();
+    assert_eq!(params["state"], "opaque state");
+    assert_eq!(
+        prompt_post(&app, cookie, &fields).await.status(),
+        StatusCode::BAD_REQUEST
+    );
+    let exchange = json!({"grant_type":"authorization_code","client_id":client.client_id,
+        "client_secret":secret,"redirect_uri":callback,"code_verifier":verifier,"code":params["code"]});
+    let (code, token) = api(&app, "POST", "/oauth/token", None, Some(exchange.clone())).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(token["scope"], "read write");
+    assert_ne!(
+        api(&app, "POST", "/oauth/token", None, Some(exchange))
+            .await
+            .0,
+        StatusCode::OK
+    );
+    let bearer = token["access_token"].as_str();
+    let state_url = "/api/v1/accounts/verify_credentials?allow_nonfunctional=true";
+    let (code, owner) = api(&app, "GET", state_url, bearer, None).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(owner["state"]["error_code"], "pending_confirmation");
+    assert_eq!(owner["state"]["confirmed"], false);
+    assert_eq!(owner["state"]["approved"], false);
+    let created = user::find_by_email(&pool, "newreader@example.com")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        user::created_by_application_id(&pool, created.id)
+            .await
+            .unwrap(),
+        Some(client.id)
+    );
+    for scope in ["profile", "read:accounts", "write:accounts"] {
+        let own = mint_user_token(&pool, client.id, created.id, scope).await;
+        let code = api(&app, "GET", state_url, Some(&own), None).await.0;
+        assert_eq!(
+            code,
+            if scope == "write:accounts" {
+                StatusCode::FORBIDDEN
+            } else {
+                StatusCode::OK
+            }
+        );
+    }
+    for (method, path) in [
+        (
+            "GET",
+            "/api/v1/accounts/verify_credentials?allow_nonfunctional=false",
+        ),
+        ("GET", "/api/v1/timelines/home?allow_nonfunctional=true"),
+        (
+            "PATCH",
+            "/api/v1/accounts/update_credentials?allow_nonfunctional=true",
+        ),
+        ("POST", "/api/v1/statuses?allow_nonfunctional=true"),
+    ] {
+        assert_eq!(
+            api(&app, method, path, bearer, Some(json!({}))).await.0,
+            StatusCode::FORBIDDEN
+        );
+    }
+    let confirmation = confirmation_token(&take_emails(&pool).await[0].body);
+    get_page(
+        &app,
+        &format!("/auth/confirmation?confirmation_token={confirmation}"),
+    )
+    .await;
+    let (_, owner) = api(&app, "GET", state_url, bearer, None).await;
+    assert_eq!(owner["state"]["error_code"], "pending_approval");
+    assert_eq!(owner["state"]["confirmed"], true);
+    assert!(user::approve(&pool, created.account_id).await.unwrap());
+    let (_, owner) = api(&app, "GET", state_url, bearer, None).await;
+    assert_eq!(owner["state"]["functional"], true);
+    let (code, _) = api(
+        &app,
+        "POST",
+        "/api/v1/statuses",
+        bearer,
+        Some(json!({"status":"Here at last"})),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn credential_state_is_owner_only_even_after_suspension(pool: PgPool) {
+    let app = test_app(pool.clone());
+    let route = "/api/v1/accounts/verify_credentials?allow_nonfunctional=1";
+    let (client, app_only) = app_with_token(&pool, "Owner").await;
+    assert_eq!(
+        api(&app, "GET", route, Some(&app_only), None).await.0,
+        StatusCode::UNPROCESSABLE_ENTITY
+    );
+    let account = create_local_account(&pool, "reader", "Reader").await;
+    let user = user::create(
+        &pool,
+        account.id,
+        Some("reader@example.com"),
+        &hash_password("pw").unwrap(),
+    )
+    .await
+    .unwrap();
+    let bearer = mint_user_token(&pool, client.id, user.id, "read write").await;
+    user::set_disabled(&pool, account.id, true).await.unwrap();
+    for reason in ["login_disabled", "account_suspended"] {
+        if reason == "account_suspended" {
+            account::suspend(&pool, account.id, "local").await.unwrap();
+        }
+        let (code, body) = api(&app, "GET", route, Some(&bearer), None).await;
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(body["state"]["error_code"], reason);
+        assert_eq!(body["state"]["functional"], false);
+        assert_eq!(
+            api(
+                &app,
+                "GET",
+                "/api/v1/timelines/home?allow_nonfunctional=1",
+                Some(&bearer),
+                None
+            )
+            .await
+            .0,
+            StatusCode::FORBIDDEN
+        );
+    }
+    let other = mint_user_token(&pool, client.id, user.id, "profile").await;
+    account::mark_deleted(&pool, account.id).await.unwrap();
+    assert_eq!(
+        api(&app, "GET", route, Some(&other), None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    oauth::revoke_token(&pool, &hash_secret(&bearer), client.id)
+        .await
+        .unwrap();
+    assert_eq!(
+        api(&app, "GET", route, Some(&bearer), None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+}

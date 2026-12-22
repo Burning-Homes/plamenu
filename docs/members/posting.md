@@ -8,6 +8,12 @@ post. The toolbar has controls for attachments, polls, scheduling, content
 warnings, emoji, visibility, quote permissions, text format, and language.
 Use **Preview** to check formatting before publishing.
 
+With JavaScript, choose **Minimize composer** to fold the form while
+reading on the same page. **Resume writing** brings back the form and
+focuses the text. Leaving the page or changing accounts can lose the draft.
+Choose whether to open the content warning field by default in
+**Settings → Preferences**.
+
 ## Text and media
 
 Choose plain text, Markdown, or HTML from the text-format menu. HTML is

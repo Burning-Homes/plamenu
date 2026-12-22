@@ -2034,12 +2034,25 @@ pub(crate) async fn sort_anchor(
     )))
 }
 
-/// The home timeline: own statuses plus those of accepted follows, newest
-/// first, keyset-paginated (the cursor is a status id under either ordering).
-/// Direct messages never appear here — they live in `/api/v1/conversations`,
-/// like Mastodon. Statuses by (and boosts of) blocked or muted authors are
-/// hidden, and so are members of the viewer's *exclusive* lists (their posts
-/// live on the list timeline instead; the viewer's own statuses always stay).
+/// Home exclusions apply before the per-author and per-tag limits. The native
+/// timeline keeps direct posts in Conversations. API clients can explicitly
+/// include eligible messages by sending `exclude_direct=false`.
+#[derive(Clone, Copy, Debug, Default)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "independent timeline options"
+)]
+pub struct HomeOptions {
+    pub include_direct: bool,
+    pub exclude_reblogs: bool,
+    pub exclude_replies: bool,
+    pub exclude_quotes: bool,
+    pub hide_own_posts: bool,
+    pub hide_own_boosts: bool,
+    pub since_id: Option<i64>,
+    pub min_id: Option<i64>,
+}
+
 pub async fn home_timeline(
     pool: &PgPool,
     account_id: i64,
@@ -2047,13 +2060,41 @@ pub async fn home_timeline(
     max_id: Option<i64>,
     limit: i64,
 ) -> Result<Vec<Status>, DbError> {
-    match order {
+    home_page(
+        pool,
+        account_id,
+        order,
+        max_id,
+        limit,
+        HomeOptions::default(),
+    )
+    .await
+}
+
+/// A `min_id` page selects the closest newer slice, then returns newest first.
+/// A `since_id` page selects the newest slice above the lower bound.
+pub async fn home_page(
+    pool: &PgPool,
+    account_id: i64,
+    order: TimelineOrder,
+    max_id: Option<i64>,
+    limit: i64,
+    options: HomeOptions,
+) -> Result<Vec<Status>, DbError> {
+    let mut rows = match order {
         TimelineOrder::Published => {
             let anchor = sort_anchor(pool, max_id).await?;
-            home_timeline_published(pool, account_id, anchor, limit).await
+            let lower = sort_anchor(pool, options.min_id.or(options.since_id)).await?;
+            home_timeline_published(pool, account_id, anchor, lower, limit, options).await?
         }
-        TimelineOrder::Received => home_timeline_received(pool, account_id, max_id, limit).await,
+        TimelineOrder::Received => {
+            home_timeline_received(pool, account_id, max_id, limit, options).await?
+        }
+    };
+    if options.min_id.is_some() {
+        rows.reverse();
     }
+    Ok(rows)
 }
 
 // The two orderings are separate compile-checked queries whose WHERE bodies
@@ -2097,8 +2138,13 @@ async fn home_timeline_received(
     account_id: i64,
     max_id: Option<i64>,
     limit: i64,
+    options: HomeOptions,
 ) -> Result<Vec<Status>, DbError> {
-    let statuses = sqlx::query_as!(
+    // Two fixed orderings let PostgreSQL use the index in either direction
+    // even after switching to a generic prepared plan.
+    macro_rules! fetch_page {
+        ($direction:tt) => {
+            sqlx::query_as!(
         Status,
         r#"
         SELECT id AS "id!", uri, account_id AS "account_id!", content AS "content!",
@@ -2171,7 +2217,9 @@ async fn home_timeline_received(
                    -- driving row IS that follow row). MUST stay in sync with
                    -- the other ordering's copy and, semantically, with the
                    -- arm-B full filter below.
-                   AND s.visibility <> 'direct'
+                   AND (s.visibility <> 'direct' OR ($5 AND (s.account_id = $1 OR EXISTS (
+                            SELECT 1 FROM status_mentions dm
+                            WHERE dm.status_id = s.id AND dm.account_id = $1))))
                    -- The boost target's account_hidden($1, target_author),
                    -- inlined: as a function call it ran per boost row
                    -- (~0.1ms each, the dominant dense-home cost — ~2.4k
@@ -2281,7 +2329,13 @@ async fn home_timeline_received(
                           WHERE u.account_id = $1 AND u.chosen_languages IS NOT NULL
                             AND s.language <> ALL (u.chosen_languages)))
                    AND ($2::bigint IS NULL OR s.id < $2)
-                 ORDER BY s.id DESC
+                   AND ($4::bigint IS NULL OR s.id > $4)
+                   AND (NOT $6 OR s.reblog_of_id IS NULL)
+                   AND (NOT $7 OR s.in_reply_to_id IS NULL)
+                   AND (NOT $8 OR NOT EXISTS (SELECT 1 FROM quotes q WHERE q.status_id = s.id))
+                   AND (s.account_id <> $1 OR CASE WHEN s.reblog_of_id IS NULL
+                                                  THEN NOT $9 ELSE NOT $10 END)
+                 ORDER BY s.id "# + $direction + r#"
                  LIMIT $3) af)
             UNION
             -- Arm B — followed hashtags inject public, non-reblog statuses,
@@ -2309,7 +2363,7 @@ async fn home_timeline_received(
                      SELECT status_id
                      FROM status_tags
                      WHERE tag_id = tf.tag_id
-                     ORDER BY status_id DESC
+                     ORDER BY status_id "# + $direction + r#"
                      OFFSET 0
                  ) st
                  JOIN statuses s ON s.id = st.status_id
@@ -2332,7 +2386,6 @@ async fn home_timeline_received(
                    -- varies per row, so nothing can hoist). MUST stay in sync
                    -- with the other ordering's arm-B copy and, semantically,
                    -- with arm A's hoisted + row-level split.
-                   AND s.visibility <> 'direct'
                    AND NOT account_hidden($1, s.account_id)
                    AND (s.reblog_of_id IS NULL OR NOT account_hidden(
                           $1, (SELECT t.account_id FROM statuses t WHERE t.id = s.reblog_of_id)))
@@ -2360,21 +2413,40 @@ async fn home_timeline_received(
                           WHERE u.account_id = $1 AND u.chosen_languages IS NOT NULL
                             AND s.language <> ALL (u.chosen_languages)))
                    AND ($2::bigint IS NULL OR s.id < $2)
-                 ORDER BY st.status_id DESC
+                   AND ($4::bigint IS NULL OR s.id > $4)
+                   AND (NOT $6 OR s.reblog_of_id IS NULL)
+                   AND (NOT $7 OR s.in_reply_to_id IS NULL)
+                   AND (NOT $8 OR NOT EXISTS (SELECT 1 FROM quotes q WHERE q.status_id = s.id))
+                   AND (s.account_id <> $1 OR CASE WHEN s.reblog_of_id IS NULL
+                                                  THEN NOT $9 ELSE NOT $10 END)
+                 ORDER BY st.status_id "# + $direction + r#"
                  LIMIT $3
              ) tagged
              WHERE tf.account_id = $1)
         ) merged
-        ORDER BY id DESC
+        ORDER BY id "# + $direction + r#"
         LIMIT $3
         "#,
         account_id,
         max_id,
         limit,
+        options.min_id.or(options.since_id),
+        options.include_direct,
+        options.exclude_reblogs,
+        options.exclude_replies,
+        options.exclude_quotes,
+        options.hide_own_posts,
+        options.hide_own_boosts,
     )
-    .fetch_all(pool)
-    .await?;
-    Ok(statuses)
+            .fetch_all(pool)
+            .await?
+        };
+    }
+    if options.min_id.is_some() {
+        Ok(fetch_page!("ASC"))
+    } else {
+        Ok(fetch_page!("DESC"))
+    }
 }
 
 #[allow(
@@ -2385,10 +2457,17 @@ async fn home_timeline_published(
     pool: &PgPool,
     account_id: i64,
     anchor: Option<(OffsetDateTime, i64)>,
+    lower: Option<(OffsetDateTime, i64)>,
     limit: i64,
+    options: HomeOptions,
 ) -> Result<Vec<Status>, DbError> {
     let (anchor_sort_at, anchor_id) = anchor.unzip();
-    let statuses = sqlx::query_as!(
+    let (lower_sort_at, lower_id) = lower.unzip();
+    // Two fixed orderings let PostgreSQL use the index in either direction
+    // even after switching to a generic prepared plan.
+    macro_rules! fetch_page {
+        ($direction:tt) => {
+            sqlx::query_as!(
         Status,
         r#"
         SELECT id AS "id!", uri, account_id AS "account_id!", content AS "content!",
@@ -2449,7 +2528,9 @@ async fn home_timeline_published(
                    -- the inlined boost-target account_hidden rationale). MUST
                    -- stay in sync with that copy and, semantically, with the
                    -- arm-B full filter below.
-                   AND s.visibility <> 'direct'
+                   AND (s.visibility <> 'direct' OR ($7 AND (s.account_id = $1 OR EXISTS (
+                            SELECT 1 FROM status_mentions dm
+                            WHERE dm.status_id = s.id AND dm.account_id = $1))))
                    AND (s.reblog_of_id IS NULL OR NOT EXISTS (
                           SELECT 1 FROM statuses t
                           WHERE t.id = s.reblog_of_id
@@ -2534,7 +2615,13 @@ async fn home_timeline_published(
                           WHERE u.account_id = $1 AND u.chosen_languages IS NOT NULL
                             AND s.language <> ALL (u.chosen_languages)))
                    AND ($2::timestamptz IS NULL OR (s.sort_at, s.id) < ($2, $3::bigint))
-                 ORDER BY s.sort_at DESC, s.id DESC
+                   AND ($5::timestamptz IS NULL OR (s.sort_at, s.id) > ($5, $6::bigint))
+                   AND (NOT $8 OR s.reblog_of_id IS NULL)
+                   AND (NOT $9 OR s.in_reply_to_id IS NULL)
+                   AND (NOT $10 OR NOT EXISTS (SELECT 1 FROM quotes q WHERE q.status_id = s.id))
+                   AND (s.account_id <> $1 OR CASE WHEN s.reblog_of_id IS NULL
+                                                  THEN NOT $11 ELSE NOT $12 END)
+                 ORDER BY s.sort_at "# + $direction + r#", s.id "# + $direction + r#"
                  LIMIT $4) af)
             UNION
             -- Arm B — followed-hashtag injection; see the `received` variant for
@@ -2562,7 +2649,7 @@ async fn home_timeline_published(
                      SELECT status_id, sort_at
                      FROM status_tags
                      WHERE tag_id = tf.tag_id
-                     ORDER BY sort_at DESC, status_id DESC
+                     ORDER BY sort_at "# + $direction + r#", status_id "# + $direction + r#"
                      OFFSET 0
                  ) st
                  JOIN statuses s ON s.id = st.status_id
@@ -2585,7 +2672,6 @@ async fn home_timeline_published(
                    -- varies per row, so nothing can hoist). MUST stay in sync
                    -- with the other ordering's arm-B copy and, semantically,
                    -- with arm A's hoisted + row-level split.
-                   AND s.visibility <> 'direct'
                    AND NOT account_hidden($1, s.account_id)
                    AND (s.reblog_of_id IS NULL OR NOT account_hidden(
                           $1, (SELECT t.account_id FROM statuses t WHERE t.id = s.reblog_of_id)))
@@ -2613,22 +2699,42 @@ async fn home_timeline_published(
                           WHERE u.account_id = $1 AND u.chosen_languages IS NOT NULL
                             AND s.language <> ALL (u.chosen_languages)))
                    AND ($2::timestamptz IS NULL OR (s.sort_at, s.id) < ($2, $3::bigint))
-                 ORDER BY st.sort_at DESC, st.status_id DESC
+                   AND ($5::timestamptz IS NULL OR (s.sort_at, s.id) > ($5, $6::bigint))
+                   AND (NOT $8 OR s.reblog_of_id IS NULL)
+                   AND (NOT $9 OR s.in_reply_to_id IS NULL)
+                   AND (NOT $10 OR NOT EXISTS (SELECT 1 FROM quotes q WHERE q.status_id = s.id))
+                   AND (s.account_id <> $1 OR CASE WHEN s.reblog_of_id IS NULL
+                                                  THEN NOT $11 ELSE NOT $12 END)
+                 ORDER BY st.sort_at "# + $direction + r#", st.status_id "# + $direction + r#"
                  LIMIT $4
              ) tagged
              WHERE tf.account_id = $1)
         ) merged
-        ORDER BY sort_at DESC, id DESC
+        ORDER BY sort_at "# + $direction + r#", id "# + $direction + r#"
         LIMIT $4
         "#,
         account_id,
         anchor_sort_at,
         anchor_id,
         limit,
+        lower_sort_at,
+        lower_id,
+        options.include_direct,
+        options.exclude_reblogs,
+        options.exclude_replies,
+        options.exclude_quotes,
+        options.hide_own_posts,
+        options.hide_own_boosts,
     )
-    .fetch_all(pool)
-    .await?;
-    Ok(statuses)
+            .fetch_all(pool)
+            .await?
+        };
+    }
+    if options.min_id.is_some() {
+        Ok(fetch_page!("ASC"))
+    } else {
+        Ok(fetch_page!("DESC"))
+    }
 }
 
 /// The public (federated or local-only) timeline: public originals, plus

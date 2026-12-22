@@ -645,6 +645,13 @@ impl<'a> Status<'a> {
             .map_or(&[], Vec::as_slice)
     }
 
+    fn menu_tags(&self) -> impl Iterator<Item = String> + '_ {
+        self.tags()
+            .iter()
+            .filter_map(|tag| crate::routes::tags::normalize_hashtag(tag.get("name")?.as_str()?))
+            .map(|name| name.to_lowercase())
+    }
+
     /// The `deleted: true` marker on the soft-deleted thread-stub placeholder
     /// (`entities::render_plain`) — the card branches to a tombstone on it.
     fn deleted(&self) -> bool {
@@ -1146,6 +1153,8 @@ pub struct ViewPrefs {
     pub bookmark_memberships: Option<std::sync::Arc<std::collections::HashMap<String, String>>>,
     /// Reveal content-warning text without the extra click.
     pub expand_spoilers: bool,
+    pub hide_counts: bool,
+    pub subscriptions: std::sync::Arc<plamenu_db::tag::Subscriptions>,
     /// Auto-play gifv loops in the feed; off renders a still poster instead.
     pub autoplay_gifs: bool,
     /// The language the per-post Translate control targets; `None` (anonymous
@@ -1958,6 +1967,11 @@ fn status_main(
                         span.status__flag title=(ctx.locale.text("status-account-locked")) { (icon("vis-private")) }
                     }
                 }
+                @if matches!(status.visibility(), "private" | "direct" | "local") {
+                    span.status__audience {
+                        (visibility_label(status.visibility(), ctx.locale).unwrap_or_default())
+                    }
+                }
             }
             div.status__meta {
                 // The compact metadata chips stay off the detail view, where
@@ -2712,6 +2726,9 @@ fn cited_status_card_with(status: &Status, mode: LinkMode, tail: &Html, ctx: Opt
                 img.quote-card__avatar src=(account.avatar()) alt="" width="20" height="20" loading="lazy";
                 span.quote-card__name { (account.name_markup()) }
                 span.quote-card__acct { (account.handle_prefix()) (account.display_acct()) }
+                @if let Some(ctx) = ctx && matches!(status.visibility(), "private" | "direct" | "local") {
+                    span.status__audience { (visibility_label(status.visibility(), ctx.locale).unwrap_or_default()) }
+                }
             }
             div.status__content dir="auto" lang=[status.rendered_language()] {
                 @if let Some(ctx) = ctx { (status.content_with_players(ctx)) }
@@ -3785,18 +3802,19 @@ fn action_label(locale: Locale, message: &str, count: Option<i64>) -> String {
 /// enhancement turns it into an on-card popup. Existing reaction chips render
 /// below in `reactions_row`.
 fn action_row(status: &Status, ctx: &Ctx) -> Html {
+    let show_counts = !ctx.prefs.hide_counts;
     html! {
         footer.status__actions {
             a.action href=(status.permalink_anchored()) data-reply-to=(status.id())
-                aria-label=(action_label(ctx.locale, "status-action-reply", Some(status.replies_count())))
+                aria-label=(action_label(ctx.locale, "status-action-reply", show_counts.then(|| status.replies_count())))
                 title=(ctx.locale.text("status-action-reply")) {
-                (icon("reply")) span.action__count { (status.replies_count()) }
+                (icon("reply")) @if show_counts { span.action__count { (status.replies_count()) } }
             }
             @match ctx.csrf {
                 Some(token) => {
                     @if status.boostable() {
                         (action_form(status, "reblog", status.reblogged(),
-                            "boost", Some(status.reblogs_count()), token, ctx.return_to, ctx.locale))
+                            "boost", show_counts.then(|| status.reblogs_count()), token, ctx.return_to, ctx.locale))
                     } @else {
                         span.action.is-disabled
                             title=(ctx.locale.text("status-action-cannot-boost")) {
@@ -3805,9 +3823,9 @@ fn action_row(status: &Status, ctx: &Ctx) -> Html {
                     }
                     @if status.quotable() {
                         a.action.action--quote href=(format!("/compose?quote={}", status.id()))
-                            aria-label=(action_label(ctx.locale, "status-action-quote", Some(status.quotes_count())))
+                            aria-label=(action_label(ctx.locale, "status-action-quote", show_counts.then(|| status.quotes_count())))
                             title=(ctx.locale.text("status-action-quote")) {
-                            (icon("quote")) span.action__count { (status.quotes_count()) }
+                            (icon("quote")) @if show_counts { span.action__count { (status.quotes_count()) } }
                         }
                     } @else {
                         span.action.is-disabled
@@ -3816,10 +3834,10 @@ fn action_row(status: &Status, ctx: &Ctx) -> Html {
                         }
                     }
                     @if status.group_post() {
-                        (vote_cluster(status, token, ctx.return_to, ctx.locale))
+                        (vote_cluster(status, token, ctx.return_to, ctx.locale, show_counts))
                     } @else {
                         (action_form(status, "favourite", status.favourited(),
-                            "favourite", Some(status.favourites_count()), token, ctx.return_to,
+                            "favourite", show_counts.then(|| status.favourites_count()), token, ctx.return_to,
                             ctx.locale))
                     }
                     (reaction_picker(&format!("/web/statuses/{}", status.id()), token,
@@ -3836,14 +3854,14 @@ fn action_row(status: &Status, ctx: &Ctx) -> Html {
                     // remote-interaction interstitial.
                     @let interact = super::interact::interact_href(status.uri());
                     a.action href=(interact)
-                        aria-label=(action_label(ctx.locale, "status-action-boost-remote", Some(status.reblogs_count())))
+                        aria-label=(action_label(ctx.locale, "status-action-boost-remote", show_counts.then(|| status.reblogs_count())))
                         title=(ctx.locale.text("status-action-boost-remote")) {
-                        (icon("boost")) span.action__count { (status.reblogs_count()) }
+                        (icon("boost")) @if show_counts { span.action__count { (status.reblogs_count()) } }
                     }
                     a.action href=(interact)
-                        aria-label=(action_label(ctx.locale, "status-action-quote-remote", Some(status.quotes_count())))
+                        aria-label=(action_label(ctx.locale, "status-action-quote-remote", show_counts.then(|| status.quotes_count())))
                         title=(ctx.locale.text("status-action-quote-remote")) {
-                        (icon("quote")) span.action__count { (status.quotes_count()) }
+                        (icon("quote")) @if show_counts { span.action__count { (status.quotes_count()) } }
                     }
                     @if status.group_post() {
                         a.action href=(interact)
@@ -3853,9 +3871,9 @@ fn action_row(status: &Status, ctx: &Ctx) -> Html {
                         }
                     } @else {
                         a.action href=(interact)
-                            aria-label=(action_label(ctx.locale, "status-action-favourite-remote", Some(status.favourites_count())))
+                            aria-label=(action_label(ctx.locale, "status-action-favourite-remote", show_counts.then(|| status.favourites_count())))
                             title=(ctx.locale.text("status-action-favourite-remote")) {
-                            (icon("favourite")) span.action__count { (status.favourites_count()) }
+                            (icon("favourite")) @if show_counts { span.action__count { (status.favourites_count()) } }
                         }
                     }
                 }
@@ -3918,6 +3936,41 @@ pub(super) fn video_management_link(status: &Status, ctx: &Ctx) -> Option<Html> 
     Some(html! { a.status__menu-item href=(href) { (ctx.locale.text("studio-manage")) } })
 }
 
+pub(super) fn compose_minimize(locale: Locale) -> Html {
+    html! {
+        button.compose-minimize.button--quiet type="button" hidden aria-expanded="true"
+            data-minimize=(locale.text("compose-minimize")) data-resume=(locale.text("compose-resume")) {
+            (locale.text("compose-minimize"))
+        }
+    }
+}
+
+/// One ordinary POST form per card, sharing the CSRF and return path across
+/// buttons. Each action works without scripts, including in a narrow column.
+fn subscription_menu(status: &Status, ctx: &Ctx, csrf: &str) -> Html {
+    let (verb, label) = if status.muted() {
+        ("unmute", "status-unmute-conversation")
+    } else {
+        ("mute", "status-mute-conversation")
+    };
+    html! {
+        form.status__menu-form method="post" action=(format!("/web/statuses/{}/{verb}", status.id())) {
+            input type="hidden" name="csrf" value=(csrf);
+            input type="hidden" name="return_to" value=(ctx.return_to);
+            button.status__menu-item type="submit" { (ctx.locale.text(label)) }
+            @if let Ok(id) = status.account().id().parse::<i64>()
+                && let Some(showing) = ctx.prefs.subscriptions.authors.get(&id) {
+                @let (action, text) = if *showing { ("hide", "status-hide-author-boosts") } else { ("show", "status-show-author-boosts") };
+                button.status__menu-item formaction=(format!("/web/accounts/{id}/boosts/{action}")) { (ctx.locale.text(text)) }
+            }
+            @for name in status.menu_tags() {
+                @let (action, text) = if ctx.prefs.subscriptions.tags.contains(&name) { ("unfollow", "profile-unfollow") } else { ("follow", "profile-follow") };
+                button.status__menu-item formaction=(format!("/web/tags/{name}/{action}")) { (ctx.locale.text(text)) " #" (name) }
+            }
+        }
+    }
+}
+
 /// The "…" overflow menu: a `<details>` disclosure, so it opens without
 /// JavaScript too — JS only adds outside-click/Escape closing and viewport
 /// placement. The engagement-list links mean every menu has working
@@ -3956,19 +4009,11 @@ fn overflow_menu(status: &Status, ctx: &Ctx) -> Html {
                     }
                 }
                 @if let Some(csrf) = ctx.csrf {
+                    (subscription_menu(status, ctx, csrf))
                     @if ctx.admin.personal_custom_emojis && status.has_borrowable_emojis() {
                         a.status__menu-item href=(format!("/settings/custom-emojis/borrow/status/{}", status.id())) {
                             (ctx.locale.text("custom-emojis-borrow-personal"))
                         }
-                    }
-                    @if status.muted() {
-                        (menu_form(&format!("/web/statuses/{}/unmute", status.id()),
-                            &ctx.locale.text("status-unmute-conversation"), false, None, csrf,
-                            ctx.return_to))
-                    } @else {
-                        (menu_form(&format!("/web/statuses/{}/mute", status.id()),
-                            &ctx.locale.text("status-mute-conversation"), false, None, csrf,
-                            ctx.return_to))
                     }
                     @if ctx.owns(status) {
                         @match status.pinned() {
@@ -4206,12 +4251,18 @@ fn moderation_form(form: &ModForm, csrf: &str, return_to: &str) -> Html {
 /// toggle — Lemmy's ▲ n ▼ — built from the same flip-to-`un` forms as every
 /// other action. The upvote rides the favourite store, so a starred group
 /// post reads as upvoted everywhere and vice versa.
-fn vote_cluster(status: &Status, csrf: &str, return_to: &str, locale: Locale) -> Html {
+fn vote_cluster(
+    status: &Status,
+    csrf: &str,
+    return_to: &str,
+    locale: Locale,
+    show_counts: bool,
+) -> Html {
     html! {
         span.status__votes {
             (action_form(status, "upvote", status.favourited(),
                 "upvote", None, csrf, return_to, locale))
-            span.status__score title=(locale.text("status-action-score")) { (status.score()) }
+            @if show_counts { span.status__score title=(locale.text("status-action-score")) { (status.score()) } }
             (action_form(status, "downvote", status.downvoted(),
                 "downvote", None, csrf, return_to, locale))
         }
@@ -4397,6 +4448,7 @@ pub(crate) fn reaction_picker(base: &str, csrf: &str, return_to: &str, locale: L
 /// The viewer's posting defaults, surfaced as the composer's initial state so
 /// the profile preferences are actually honoured when writing a post.
 pub struct ComposeDefaults<'a> {
+    pub spoiler_field: bool,
     pub visibility: &'a str,
     pub sensitive: bool,
     pub language: &'a str,
@@ -5308,7 +5360,7 @@ pub fn full_compose_form(
 
                 // Content warning — above the text, like Mastodon. Collapsed behind
                 // the toolbar's CW toggle with JS; always shown without it.
-                div.compose__section data-compose-section="cw" {
+                div.compose__section data-compose-section="cw" data-default-open[defaults.spoiler_field] {
                     label.compose__field {
                         span.compose__legend { (locale.text("compose-content-warning")) }
                         input type="text" name="spoiler_text" data-compose-spoiler
@@ -5529,6 +5581,11 @@ pub fn full_compose_form(
                     }
                 }
 
+                @if reply.is_some() && group.is_none() && direct.is_none() {
+                    p.compose__hint data-audience-warning=(defaults.visibility) role="status" {
+                        (locale.text("compose-reply-audience"))
+                    }
+                }
                 div.compose__toolbar {
                     div.compose__tools {
                         span data-compose-note-only hidden[kind != "note"] {
@@ -5756,6 +5813,7 @@ pub fn edit_compose_form(
                         span.compose__static-vis title=(visibility_locked.as_deref().unwrap_or_default()) {
                             (icon(glyph))
                         }
+                        span.compose__hint { (visibility_locked.as_deref().unwrap_or_default()) }
                     }
                     @if status.boostable() {
                         (compose_menu("quote_policy", &locale.text("compose-quote-policy"),

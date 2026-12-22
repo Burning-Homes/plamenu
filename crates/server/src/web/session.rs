@@ -75,7 +75,7 @@ pub async fn ensure_web_app(state: &AppState) -> Result<App, crate::error::ApiEr
 }
 
 /// Reads a single cookie value out of the request's `Cookie` header.
-pub(super) fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
+pub(crate) fn cookie_value<'a>(headers: &'a HeaderMap, name: &str) -> Option<&'a str> {
     headers
         .get(header::COOKIE)?
         .to_str()
@@ -549,10 +549,7 @@ async fn resolve(parts: &mut Parts, state: &AppState) -> Result<Option<WebUser>,
         plamenu_db::conversation::has_unread(&state.pool, current.account.id)
             .await
             .unwrap_or(false);
-    let client_preferences =
-        plamenu_db::web_setting::client_preferences(&state.pool, current.user.id)
-            .await
-            .unwrap_or_default();
+    let client_preferences = preferences.client_preferences();
     Ok(Some(WebUser {
         bookmark_folders: tokio::sync::OnceCell::new(),
         current,
@@ -1032,6 +1029,9 @@ fn oauth_credentials(hidden: &[(&str, &str)], locale: Locale) -> Html {
                     autocomplete="current-password" required;
             }
             (super::webauthn::sign_in_actions(locale, "consent-sign-in"))
+            @if hidden.iter().any(|(name, _)| *name == "prompt_id") {
+                button type="submit" formnovalidate name="decision" value="deny" { (locale.text("consent-deny")) }
+            }
         }
     }
 }

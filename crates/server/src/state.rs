@@ -396,6 +396,7 @@ pub struct AppState {
     pub rate_limiter: Arc<RateLimiter>,
     /// Short-TTL cache of the `instance_settings` row for per-request reads.
     pub settings_cache: Arc<SettingsCache>,
+    pub(crate) oauth_prompts: Arc<crate::routes::oauth::prompts::Prompts>,
     /// The `WebAuthn` relying party. Its `rp_id`/origin are pinned to
     /// [`Config::domain`], so security-key ceremonies are bound to this host.
     pub webauthn: Arc<Webauthn>,
@@ -498,6 +499,7 @@ impl AppState {
             metrics_cache: Arc::new(MetricsCache::default()),
             rate_limiter: Arc::new(RateLimiter::default()),
             settings_cache: Arc::new(SettingsCache::default()),
+            oauth_prompts: Arc::default(),
             webauthn,
             altcha,
             translation_cache: Arc::new(TranslationCache::default()),

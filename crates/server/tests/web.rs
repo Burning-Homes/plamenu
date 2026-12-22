@@ -1833,6 +1833,21 @@ async fn profile_follow_button_drives_the_relationship(pool: PgPool) {
     assert!(!page.body.contains(r#"name="show_reblogs" checked"#));
     assert!(!page.body.contains(r#"name="with_replies" checked"#));
 
+    let quick = post_form(
+        &app,
+        &format!("/web/accounts/{}/boosts/show", bob.id),
+        &cookie,
+        &[("csrf", &csrf)],
+    )
+    .await;
+    assert_eq!(quick.status, StatusCode::SEE_OTHER);
+    let refreshed = follow::find(&pool, alice.id, bob.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(refreshed.show_reblogs && refreshed.notify && !refreshed.with_replies);
+    assert_eq!(refreshed.languages, edge.languages);
+
     // Re-submitting with boosts on and no languages clears the filter.
     let settings = post_form(
         &app,
@@ -8751,6 +8766,16 @@ async fn home_banner_flags_only_followed_tag_injections(pool: PgPool) {
     let home = get(&app, "/", Some(&cookie)).await;
     assert_eq!(home.status, StatusCode::OK);
 
+    assert!(home.body.contains("/web/tags/rust/unfollow"));
+    assert!(
+        home.body
+            .contains(&format!("/web/accounts/{}/boosts/hide", carol.id))
+    );
+    assert!(
+        !home
+            .body
+            .contains(&format!("/web/accounts/{}/boosts/", bob.id))
+    );
     // All three tagged posts are on the page...
     assert!(home.body.contains("stranger on rust"), "injection present");
     assert!(

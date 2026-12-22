@@ -149,7 +149,29 @@ async fn favourite_reblog_roundtrip_with_counts_and_notifications(pool: PgPool) 
     assert_eq!(boosted["reblog"]["reblogs_count"], 1);
     assert_eq!(boosted["account"]["username"], "carol");
 
-    // The boost shows up in carol's home timeline as a wrapper.
+    // A new account starts with its own boosts hidden. Opting in brings
+    // back the wrapper without changing the original or its notifications.
+    let (code, hidden) = api(
+        app(),
+        "GET",
+        "/api/v1/timelines/home",
+        Some(&carol_token),
+        None,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(hidden, json!([]));
+    let owner = user::find_by_email(&pool, "carol@plamenu.test")
+        .await
+        .unwrap()
+        .unwrap();
+    let mut prefs = user::settings_by_user_id(&pool, owner.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(!prefs.display_own_boosts);
+    prefs.display_own_boosts = true;
+    user::update_settings(&pool, owner.id, prefs).await.unwrap();
     let (_, home) = api(
         app(),
         "GET",

@@ -73,6 +73,22 @@ pub struct SearchV2Query {
     offset: Option<String>,
 }
 
+fn search_query(raw: &str) -> Result<String, ApiError> {
+    let mut q = normalize_query(raw);
+    if q.is_empty() {
+        return Err(ApiError::BadRequest(
+            "param is missing or the value is empty or invalid: q".into(),
+        ));
+    }
+    if let Some((scheme, _)) = q.split_once("://")
+        && (scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http"))
+    {
+        let end = scheme.len();
+        q[..end].make_ascii_lowercase();
+    }
+    Ok(q)
+}
+
 /// `GET /api/v2/search`. Anonymous use requires `public_search`; when allowed
 /// it runs, like Mastodon's, without pagination or remote resolution, and
 /// never over statuses.
@@ -104,7 +120,7 @@ pub async fn search_v2(
         }
     }
 
-    let q = normalize_query(raw);
+    let q = search_query(raw)?;
     let limit = limit_param(query.limit.as_deref(), RESULTS_LIMIT);
     let kind = query.kind.as_deref().filter(|k| !k.is_empty());
     // Offsets only apply to single-type searches, like Mastodon's.
@@ -121,7 +137,7 @@ pub async fn search_v2(
         "hashtags": [],
         "collections": [],
     });
-    if q.is_empty() || limit == 0 {
+    if limit == 0 {
         return Ok(Json(results));
     }
     let viewer_id = viewer.as_ref().map(|u| u.account.id);

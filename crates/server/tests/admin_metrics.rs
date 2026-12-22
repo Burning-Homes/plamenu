@@ -678,3 +678,54 @@ async fn retention_rejects_multi_year_day_span(pool: PgPool) {
         "retention day span capped"
     );
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn server_checks_require_scope_and_dashboard_role(pool: PgPool) {
+    let route = "/api/v2/admin/server_checks";
+    let mut state = common::test_state_with(pool.clone(), std::sync::Arc::default());
+    std::sync::Arc::make_mut(&mut state.config)
+        .ignored_server_checks
+        .push("rules".to_owned());
+    let app = plamenu::build_router(state);
+    let (admin, token) = user_with_scope(&pool, "operator", "read admin:read").await;
+    let (other, limited) = user_with_scope(&pool, "limited", "read").await;
+    assert_eq!(
+        api(app.clone(), "GET", route, Some(&token), None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    make_admin(&pool, admin.id).await;
+    make_admin(&pool, other.id).await;
+    assert_eq!(
+        api(app.clone(), "GET", route, Some(&limited), None).await.0,
+        StatusCode::FORBIDDEN
+    );
+    let (code, checks) = api(app, "GET", route, Some(&token), None).await;
+    assert_eq!(code, StatusCode::OK);
+    let checks = checks.as_array().unwrap();
+    assert!(
+        checks
+            .iter()
+            .any(|v| v["key"] == "workers" && v["category"] == "completed")
+    );
+    assert!(
+        checks
+            .iter()
+            .any(|v| v["key"] == "rules" && v["status"] == "pending")
+    );
+    for check in checks {
+        for field in [
+            "key",
+            "status",
+            "severity",
+            "title",
+            "explanation",
+            "category",
+            "checked_at",
+        ] {
+            assert!(check[field].is_string(), "{field}: {check}");
+        }
+        assert_eq!(check["ignored"], check["key"] == "rules");
+        assert_eq!(check["category"] == "ignored", check["key"] == "rules");
+        assert!(check["setup_url"].is_string() || check["setup_url"].is_null());
+    }
+}

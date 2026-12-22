@@ -81,7 +81,7 @@ mod people;
 mod personal_emojis;
 mod profile_media;
 mod reactions;
-mod register;
+pub(crate) mod register;
 mod relationships;
 mod scheduled;
 pub mod session;
@@ -1197,6 +1197,10 @@ pub fn router() -> Router<AppState> {
             get(actions::remote_history_state).post(actions::remote_history),
         )
         .route("/web/accounts/{id}/unfollow", post(actions::unfollow))
+        .route(
+            "/web/accounts/{id}/boosts/{verb}",
+            post(actions::author_boosts),
+        )
         .route(
             "/web/accounts/{id}/follow_settings",
             post(actions::follow_settings),

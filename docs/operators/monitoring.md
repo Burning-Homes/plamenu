@@ -12,6 +12,26 @@ Probe `/ready` through the public HTTPS origin so DNS, Caddy, TLS, the backend,
 and PostgreSQL are all exercised. Also retain a local probe to distinguish edge
 failure from application failure.
 
+## Staff checks
+
+The staff dashboard and `GET /api/v2/admin/server_checks` show checks
+allowed by the viewer's role. The API requires `admin:read` and dashboard
+access. Results include the check time. Workers are checked on demand and
+other successful probe runs can be cached for five minutes.
+
+| Key | What to check if pending | Additional permission |
+| --- | --- | --- |
+| `database_schema` | Compare applied migration versions and checksums with the running binary. | View DevOps |
+| `workers` | Look for restart loops in supervisor logs. | View DevOps |
+| `media_storage` | Check directory existence and permissions. Test actual uploads and private media access separately. | View DevOps |
+| `delivery_queue` | Review jobs overdue by five minutes and worker capacity. | Manage federation |
+| `rules` | Publish the server rules. | Manage rules |
+
+To mark a recommendation as ignored, set the top-level TOML option
+`ignored_server_checks = ["rules"]`. The check still runs and reports its
+status. Clients see `ignored: true` and category `ignored`. A check with
+status `error` could not finish. Investigate the server logs.
+
 ## Alert on
 
 - sustained `/ready` failure or elevated HTTP 5xx responses;

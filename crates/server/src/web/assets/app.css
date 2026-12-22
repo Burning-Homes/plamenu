@@ -10588,3 +10588,11 @@ html:has(.video-embed, .mirlo-frame) { scrollbar-gutter: auto; }
     flex: 1 1 0; min-inline-size: 0; overflow: hidden; text-overflow: ellipsis;
   }
 }
+
+.compose-minimize { margin: 0 0 .5rem; justify-self: end; align-self: flex-end; }
+.compose-form[hidden] { display: none; }
+.home-filters { padding: .5rem 1rem; }
+.home-filters summary { cursor: pointer; font-weight: 600; }
+.home-filters form { display: flex; align-items: center; flex-wrap: wrap; gap: .6rem 1rem; padding-block: .75rem; }
+.home-filters label { display: inline-flex; min-height: 2rem; gap: .4rem; align-items: center; }
+.status__audience { font-size: .875rem; font-weight: 600; overflow-wrap: anywhere; }

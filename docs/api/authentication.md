@@ -80,6 +80,35 @@ Add `write:media` to both requests if the client uploads files. A broad `read` o
 resource. Omitting `scope` at authorization requests `read`, which
 must be covered by the registration; it does not select all registered scopes.
 
+## Sign up or require a fresh login
+
+Discover `prompt_values_supported` at `/.well-known/oauth-authorization-server`.
+For sign-up, check both `registrations.oauth` and the actual registration
+policy at `/api/v2/instance`. A server can support OAuth registration while
+requiring an invitation or approval.
+
+- Add `prompt=create` to the authorization URL to open registration and
+  consent. Supply `invite_code` when appropriate. Use the same callback,
+  state check and PKCE exchange as for sign-in. Direct registration through
+  `POST /api/v1/accounts` remains available and is deprecated.
+- Use `prompt=login` for fresh authentication, including any required second
+  factor. Omit the prompt for the normal account chooser.
+- Keep the authorization in one browser. The request is bound to a secure
+  cookie and expires after ten minutes. Restart from the client after expiry
+  or a server restart. Deployments with multiple server processes need
+  request affinity for the prompt and form submission.
+
+A token from sign-up may belong to an account awaiting confirmation or
+approval. With `profile`, `read:accounts` or `read`, request
+`GET /api/v1/accounts/verify_credentials?allow_nonfunctional=true`.
+Read `state.functional`, `confirmed`, `approved`, `error_code` and `error`
+inside the credential response's `state` object. Display the localized
+explanation and let the member recheck after confirmation or approval.
+The codes are `pending_confirmation`, `pending_approval`,
+`account_suspended` and `login_disabled`. Both error fields are null when
+the account is functional. Revoked credentials still require a new login.
+The flag grants no additional access to other endpoints.
+
 ## Exchange the code
 
 Codes expire after ten minutes and can be used only once. Send the verifier from

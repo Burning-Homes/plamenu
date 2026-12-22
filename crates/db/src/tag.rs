@@ -691,51 +691,71 @@ pub async fn viewer_flags(
     Ok(flags)
 }
 
-/// The followed-hashtag names on each given status, keyed by status id, for the
-/// home hashtag-source banner — but returned **only** for statuses that reached
-/// the feed *solely* via a followed tag (`status::home_timeline` arm B,
-/// Mastodon's `deliver_to_hashtag_followers!`): an original (not a boost) whose
-/// author is neither the viewer nor an account the viewer follows. A post the
-/// viewer would see anyway — their own, a followed account's, or a boost — is
-/// omitted, as is a post carrying only tags the viewer does not follow, so every
-/// returned id warrants the "in your feed because you follow #tag" banner.
-///
-/// This is the typed, single-query provenance the web home page reads instead of
-/// reconstructing the reason from rendered entity JSON (QC #5): it replaces the
-/// prior followed-names lookup, the separate follow-membership probe, and the
-/// in-Rust tag intersection with one round trip, and matching by `tag_id` makes
-/// it exact where the old stored-name intersection was heuristic. Names are
-/// sorted so the banner order is stable; an empty `status_ids` returns nothing.
-pub async fn followed_tag_sources(
+/// The viewer's menu controls and Home provenance share a single snapshot.
+/// Matching by tag ID keeps the banner exact regardless of display casing.
+#[derive(Default)]
+pub struct Subscriptions {
+    pub authors: HashMap<i64, bool>,
+    pub tags: std::collections::HashSet<String>,
+    pub sources: HashMap<i64, Vec<String>>,
+}
+
+pub async fn subscriptions_for_statuses(
     pool: &PgPool,
     account_id: i64,
     status_ids: &[i64],
-) -> Result<Vec<(i64, Vec<String>)>, DbError> {
+) -> Result<Subscriptions, DbError> {
+    let mut result = Subscriptions::default();
+    if status_ids.is_empty() {
+        return Ok(result);
+    }
     let rows = sqlx::query!(
         r#"
-        SELECT s.id AS "status_id!",
-               array_agg(t.name ORDER BY t.name) AS "names!"
+        SELECT s.id AS "status_id!", s.account_id AS "author!",
+               f.show_reblogs AS "boosts?",
+               (s.reblog_of_id IS NULL AND s.account_id <> $1 AND f.account_id IS NULL) AS "injected!",
+               array_agg(t.name ORDER BY t.name) FILTER (WHERE t.id IS NOT NULL) AS "names?"
         FROM statuses s
-        JOIN status_tags st ON st.status_id = s.id
-        JOIN tag_follows tf ON tf.tag_id = st.tag_id AND tf.account_id = $1
-        JOIN tags t ON t.id = st.tag_id
-        WHERE s.id = ANY($2)
-          AND s.reblog_of_id IS NULL
-          AND s.deleted_at IS NULL -- STUBFILTER
-          AND s.account_id <> $1
-          AND NOT EXISTS (
-              SELECT 1 FROM follows f
-              WHERE f.account_id = $1
-                AND f.target_account_id = s.account_id
-                AND NOT f.pending)
-        GROUP BY s.id
+        LEFT JOIN follows f ON f.account_id = $1 AND f.target_account_id = s.account_id AND NOT f.pending
+        LEFT JOIN status_tags st ON st.status_id = s.id
+        LEFT JOIN tag_follows tf ON tf.tag_id = st.tag_id AND tf.account_id = $1
+        LEFT JOIN tags t ON t.id = tf.tag_id
+        WHERE s.id = ANY($2) AND s.deleted_at IS NULL -- STUBFILTER
+        GROUP BY s.id, f.account_id, f.show_reblogs
         "#,
         account_id,
         status_ids,
     )
     .fetch_all(pool)
     .await?;
-    Ok(rows.into_iter().map(|r| (r.status_id, r.names)).collect())
+    for row in rows {
+        if let Some(show) = row.boosts {
+            result.authors.insert(row.author, show);
+        }
+        if let Some(names) = row.names {
+            result
+                .tags
+                .extend(names.iter().map(|name| name.to_lowercase()));
+            if row.injected {
+                result.sources.insert(row.status_id, names);
+            }
+        }
+    }
+    Ok(result)
+}
+
+/// Only originals by strangers with at least one followed tag warrant a
+/// Home source banner. A follow, a boost and the viewer's own post never do.
+pub async fn followed_tag_sources(
+    pool: &PgPool,
+    account_id: i64,
+    status_ids: &[i64],
+) -> Result<Vec<(i64, Vec<String>)>, DbError> {
+    Ok(subscriptions_for_statuses(pool, account_id, status_ids)
+        .await?
+        .sources
+        .into_iter()
+        .collect())
 }
 
 /// One row of the `followed_tags` listing: the tag plus the follow row id

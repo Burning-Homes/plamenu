@@ -12,6 +12,21 @@ plamenu --config plamenu.toml config generate
 Use the [host or OCI example](../reference/deployment-config.md) as a starting
 point. The configuration tests parse both files.
 
+## Announcements and discovery
+
+Set these options at the top level of the TOML file, before any section
+headers. All three are independent.
+
+- `announcement_reactions = false` hides reactions and turns off changes
+  to them. Turning them back on restores existing reactions. Default on.
+- `opt_in_server_directory = true` advertises directory participation in
+  NodeInfo. Default off.
+- `opt_in_server_recommendation = true` permits recommendation services to
+  list the server as a suggestion. Default off.
+
+These NodeInfo flags express a preference. They cannot restrict crawlers,
+change post visibility or control which remote content Plamenu fetches.
+
 ## Settings that need an early decision
 
 `domain`

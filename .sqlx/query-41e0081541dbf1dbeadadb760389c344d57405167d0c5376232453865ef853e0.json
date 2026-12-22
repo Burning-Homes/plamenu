@@ -1,0 +1,67 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT s.id AS \"status_id!\", s.account_id AS \"author!\",\n               f.show_reblogs AS \"boosts?\",\n               (s.reblog_of_id IS NULL AND s.account_id <> $1 AND f.account_id IS NULL) AS \"injected!\",\n               array_agg(t.name ORDER BY t.name) FILTER (WHERE t.id IS NOT NULL) AS \"names?\"\n        FROM statuses s\n        LEFT JOIN follows f ON f.account_id = $1 AND f.target_account_id = s.account_id AND NOT f.pending\n        LEFT JOIN status_tags st ON st.status_id = s.id\n        LEFT JOIN tag_follows tf ON tf.tag_id = st.tag_id AND tf.account_id = $1\n        LEFT JOIN tags t ON t.id = tf.tag_id\n        WHERE s.id = ANY($2) AND s.deleted_at IS NULL -- STUBFILTER\n        GROUP BY s.id, f.account_id, f.show_reblogs\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "status_id!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "statuses",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "author!",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "statuses",
+            "name": "account_id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "boosts?",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "follows",
+            "name": "show_reblogs"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "injected!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "names?",
+        "type_info": "TextArray",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8Array"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "41e0081541dbf1dbeadadb760389c344d57405167d0c5376232453865ef853e0"
+}

@@ -28,6 +28,13 @@ test('Home fits ordered columns, preserves drafts and publishes replies in place
   const editor = panes.locator('textarea[name=status]');
   await expect(panes).toHaveCount(2);
   await editor.fill('Unfinished draft');
+  const minimize = panes.locator('.compose-minimize');
+  await minimize.click();
+  await expect(editor).toBeHidden();
+  await expect(minimize).toHaveAttribute('aria-expanded', 'false');
+  await minimize.click();
+  await expect(editor).toBeFocused();
+  await expect(editor).toHaveValue('Unfinished draft');
   expect(requests).not.toContain('/notifications');
   expect(requests).not.toContain('/search');
 

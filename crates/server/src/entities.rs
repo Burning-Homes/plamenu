@@ -50,7 +50,6 @@ pub fn application_json(app: &App) -> Value {
         "scopes": app.scopes.split_whitespace().collect::<Vec<_>>(),
         "redirect_uri": app.redirect_uris.join("\n"),
         "redirect_uris": app.redirect_uris,
-        "vapid_key": "",
     })
 }
 
@@ -795,7 +794,12 @@ pub(crate) async fn announcement_json_for_viewer_set(
                 status_by_id,
                 local_emoji,
                 &reaction_emoji,
-                groups,
+                if state.config.announcement_reactions {
+                    groups
+                } else {
+                    &[]
+                },
+                state.config.announcement_reactions,
                 read.contains(&(*viewer, ann.id)),
             )?);
         }
@@ -816,6 +820,7 @@ fn assemble_announcement(
     local_emoji: Option<&HashMap<String, CustomEmoji>>,
     reaction_emoji: &HashMap<i64, CustomEmoji>,
     groups: &[ReactionGroup],
+    reactions_allowed: bool,
     read: bool,
 ) -> Result<Value, ApiError> {
     let mentions: Vec<Value> = composed
@@ -851,6 +856,7 @@ fn assemble_announcement(
         "tags": tags,
         "emojis": emojis,
         "reactions": reaction_values,
+        "reactions_allowed": reactions_allowed,
     }))
 }
 
@@ -2773,14 +2779,16 @@ pub async fn admin_tag_json(
     Ok(page.pop().unwrap_or(Value::Null))
 }
 
-/// `verify_credentials` returns an Account with a `source` attachment:
-/// the unrendered bio and fields the user typed, plus the pending
+/// Build the owner's `CredentialAccount`, including pending registration state.
+/// The `source` attachment includes the raw bio and fields, plus the pending
 /// follow-request count (capped at 40, like Mastodon's serializer).
 pub async fn with_source(
     pool: &PgPool,
     mut account_entity: Value,
     account: &Account,
     settings: &UserSettings,
+    owner: &user::User,
+    locale: crate::web::i18n::Locale,
 ) -> Result<Value, ApiError> {
     let raw_fields: Vec<Value> = account.fields.as_array().map_or_default(|stored| {
         stored
@@ -2796,6 +2804,7 @@ pub async fn with_source(
     account_entity["source"] = json!({
         "privacy": settings.resolved_visibility(account.locked),
         "sensitive": settings.posting_default_sensitive,
+        "spoiler_field": settings.posting_default_spoiler_field,
         "language": settings.default_language(),
         "quote_policy": settings.posting_default_quote_policy.as_str(),
         // Plamenu extension: Mastodon keeps this setting web-UI-only.
@@ -2807,6 +2816,26 @@ pub async fn with_source(
         "indexable": account.indexable,
         "attribution_domains": plamenu_db::account::attribution_domains(pool, account.id).await?,
         "hide_collections": account.hide_collections,
+    });
+    let reason = if !owner.confirmed() {
+        Some(("pending_confirmation", "auth-error-unconfirmed"))
+    } else if !owner.approved {
+        Some(("pending_approval", "auth-error-pending"))
+    } else if account.suspended() {
+        Some(("account_suspended", "auth-error-suspended"))
+    } else if owner.disabled {
+        Some(("login_disabled", "auth-error-disabled"))
+    } else {
+        None
+    };
+    account_entity["state"] = json!({
+        // A migrated profile is no longer active at this server. Like
+        // Mastodon, the public moved field explains it without an error code.
+        "functional": reason.is_none() && account.moved_to_uri.is_none(),
+        "confirmed": owner.confirmed(),
+        "approved": owner.approved,
+        "error_code": reason.map(|(code, _)| code),
+        "error": reason.map(|(_, message)| locale.plain(message)),
     });
     // The owner's full role, falling back to the implicit "Everyone" role
     // like Mastodon's `User#role` (`CredentialAccountSerializer#role`).

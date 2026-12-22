@@ -297,6 +297,25 @@ async fn user_stream_carries_own_and_followed_posts(pool: PgPool) {
     let own = post(&state, "alice", "and my own").await;
     let message = next_json(&mut socket).await;
     assert_eq!(payload_json(&message)["id"], own.id.to_string());
+
+    let owner = user::find_by_account_id(&pool, alice.id)
+        .await
+        .unwrap()
+        .unwrap();
+    user::update_settings(
+        &pool,
+        owner.id,
+        user::UserSettings {
+            display_own_posts: false,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    post(&state, "alice", "hidden on my Home").await;
+    let next = post(&state, "bob", "another followed post").await;
+    let message = next_json(&mut socket).await;
+    assert_eq!(payload_json(&message)["id"], next.id.to_string());
 }
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
@@ -1325,4 +1344,34 @@ async fn listener_shutdown_cancels_a_stalled_database_connection(pool: PgPool) {
         .expect("shutdown must cancel connection startup")
         .expect("listener must not panic");
     assert!(!state.streaming.is_listening());
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn disabled_announcement_reactions_stay_off_the_stream(pool: PgPool) {
+    use plamenu_db::announcement::{self, NewAnnouncement};
+    let mut state = test_state_with(pool.clone(), std::sync::Arc::default());
+    std::sync::Arc::make_mut(&mut state.config).announcement_reactions = false;
+    let addr = start_server(&state).await;
+    let (alice, token) = user_with_token(&pool, "alice", "read").await;
+    let mut socket = connect(addr, &format!("?stream=user&access_token={token}")).await;
+    wait_subscribed(&state, 1).await;
+    let ann = announcement::create(
+        &pool,
+        NewAnnouncement {
+            text: "News",
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    announcement::create_reaction(&pool, alice.id, ann.id, "🎉", None)
+        .await
+        .unwrap();
+    plamenu::streaming::announcement_reaction(&state, ann.id, "🎉").await;
+    plamenu::streaming::announcement_published(&state, ann.id).await;
+    let message = next_json(&mut socket).await;
+    assert_eq!(message["event"], "announcement");
+    let body = payload_json(&message);
+    assert_eq!(body["reactions_allowed"], false);
+    assert_eq!(body["reactions"], json!([]));
 }

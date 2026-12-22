@@ -219,7 +219,7 @@ fn lightbox_labels(locale: Locale) -> Html {
 
 /// Which anonymous-access features the navigation should advertise. Only
 /// consulted when the visitor is signed out — a logged-out person shouldn't see
-/// a "Live feeds" or "Search" link that just bounces them to the login page when
+/// a "Public feeds" or "Search" link that just bounces them to the login page when
 /// the instance keeps those behind auth.
 #[derive(Clone, Copy, Default)]
 #[allow(clippy::struct_excessive_bools, reason = "one flag per nav entry")]
@@ -572,7 +572,7 @@ fn sidebar(user: Option<&WebUser>, anon: AnonNav, locale: Locale) -> Html {
 }
 
 /// The mobile bottom tab bar. Signed in, it holds the five most-used
-/// destinations — Home, Live feeds, New post, Notifications — plus a burger that
+/// destinations — Home, Public feeds, New post, Notifications — plus a burger that
 /// opens the full drawer (everything the desktop sidebar reaches). The bar was
 /// previously overloaded with every link; the drawer keeps it to five. Signed
 /// out it works the same way, just smaller: Home plus the burger, with every

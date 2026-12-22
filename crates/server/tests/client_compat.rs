@@ -216,6 +216,8 @@ async fn preferences_serve_mastodon_defaults(pool: PgPool) {
     .await;
     assert_eq!(status, StatusCode::OK);
     assert_eq!(prefs["posting:default:visibility"], "public");
+    assert_eq!(prefs["displaying:own:posts"], true);
+    assert_eq!(prefs["displaying:own:boosts"], false);
     assert_eq!(prefs["posting:default:sensitive"], false);
     assert_eq!(prefs["posting:default:quote_policy"], "public");
     assert_eq!(prefs["reading:expand:media"], "default");
@@ -266,6 +268,10 @@ async fn stored_preferences_feed_api_and_compose_defaults(pool: PgPool) {
             reading_allow_direct_remote_media: false,
             reading_collapse_boosts: true,
             bookmark_folders_enabled: false,
+            posting_default_spoiler_field: false,
+            display_own_posts: true,
+            display_own_boosts: false,
+            hide_interaction_counts: false,
             reading_translate_language: None,
             timeline_order: user::TimelineOrder::Received,
             thread_order: user::ThreadOrder::Flat,

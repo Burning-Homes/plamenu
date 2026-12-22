@@ -74,9 +74,11 @@ fn card(ann: &Value, user: &WebUser, return_to: &str, clock: &ViewerClock) -> Ht
                 (view::cited_status_card(&view::Status(status), user.link_mode))
             }
             div.announcement__foot {
-                (view::reaction_chips_row(
+                @if ann["reactions_allowed"] == true {
+                    (view::reaction_chips_row(
                     &base, reactions, Some(&user.csrf), return_to, user.locale))
-                (view::reaction_picker(&base, &user.csrf, return_to, user.locale))
+                    (view::reaction_picker(&base, &user.csrf, return_to, user.locale))
+                }
                 @if !read {
                     form method="post" action=(format!("{base}/dismiss"))
                         data-announcement-dismiss
@@ -189,6 +191,7 @@ pub async fn reaction_picker_page(
     Path(id): Path<i64>,
     Query(query): Query<super::pages::FragmentQuery>,
 ) -> Result<Response, ApiError> {
+    api::require_reactions(&state)?;
     if announcement::find_published(&state.pool, id)
         .await?
         .is_none()
@@ -235,6 +238,7 @@ pub async fn reactions_fragment(
     Query(query): Query<super::pages::FragmentQuery>,
 ) -> Result<Response, ApiError> {
     let viewer = user.current.account.id;
+    api::require_reactions(&state)?;
     if announcement::find_published(&state.pool, id)
         .await?
         .is_none()

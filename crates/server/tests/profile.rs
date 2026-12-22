@@ -246,7 +246,7 @@ async fn update_credentials_changes_profile_and_federates(pool: PgPool) {
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn profile_tab_settings_persist_federate_and_gate_by_endpoint(pool: PgPool) {
-    let (_alice, token) = user_with_token(&pool, "alice").await;
+    let (alice, token) = user_with_token(&pool, "alice").await;
     let app = || test_app(pool.clone());
 
     // `update_credentials` silently drops the profile-tab params (Mastodon
@@ -262,6 +262,15 @@ async fn profile_tab_settings_persist_federate_and_gate_by_endpoint(pool: PgPool
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["show_media"], true, "credentials endpoint ignores it");
     assert_eq!(body["show_featured"], true);
+
+    let active_state = json!({
+        "functional": true,
+        "confirmed": true,
+        "approved": true,
+        "error_code": null,
+        "error": null,
+    });
+    assert_eq!(body["state"], active_state);
 
     // `/api/v1/profile` accepts and persists them.
     let (status, body) = api(
@@ -299,6 +308,17 @@ async fn profile_tab_settings_persist_federate_and_gate_by_endpoint(pool: PgPool
     assert_eq!(body["noindex"], false);
     assert_eq!(body["roles"], json!([]));
     assert!(body["role"].is_object(), "credential role present");
+    assert_eq!(body["state"], active_state);
+    let (status, public) = api(
+        app(),
+        "GET",
+        &format!("/api/v1/accounts/{}", alice.id),
+        None,
+        None,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(public.get("state").is_none());
     assert!(
         body.get("memorial").is_none(),
         "memorial omitted when unset"
@@ -758,6 +778,7 @@ async fn update_credentials_source_params_change_posting_defaults(pool: PgPool) 
         Some(json!({ "source": {
             "privacy": "unlisted",
             "sensitive": true,
+            "spoiler_field": true,
             "language": "de",
             "quote_policy": "followers",
             "show_application": false,
@@ -766,13 +787,14 @@ async fn update_credentials_source_params_change_posting_defaults(pool: PgPool) 
     .await;
     assert_eq!(status, StatusCode::OK, "{entity}");
     assert_eq!(entity["source"]["privacy"], "unlisted");
+    assert_eq!(entity["source"]["spoiler_field"], true);
     assert_eq!(entity["source"]["sensitive"], true);
     assert_eq!(entity["source"]["language"], "de");
     assert_eq!(entity["source"]["quote_policy"], "followers");
     assert_eq!(entity["source"]["show_application"], false);
 
     // Form body: Rails-style bracket params. Omitted keys keep their values.
-    let form = "source%5Bquote_policy%5D=nobody";
+    let form = "source%5Bquote_policy%5D=nobody&source%5Bspoiler_field%5D=false";
     let request = Request::builder()
         .method("PATCH")
         .uri("/api/v1/accounts/update_credentials")
@@ -785,6 +807,7 @@ async fn update_credentials_source_params_change_posting_defaults(pool: PgPool) 
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
     let entity: Value = serde_json::from_slice(&bytes).unwrap();
     assert_eq!(entity["source"]["quote_policy"], "nobody");
+    assert_eq!(entity["source"]["spoiler_field"], false);
     assert_eq!(entity["source"]["privacy"], "unlisted", "kept");
     assert_eq!(entity["source"]["show_application"], false, "kept");
 

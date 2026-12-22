@@ -4,9 +4,7 @@ mastodon.local {
 	tls internal
 
 	# ActivityStreams / streaming websocket
-	handle_path /api/v1/streaming* {
-		reverse_proxy streaming:4000
-	}
+	reverse_proxy /api/v1/streaming* streaming:4000
 
 	reverse_proxy web:3000
 

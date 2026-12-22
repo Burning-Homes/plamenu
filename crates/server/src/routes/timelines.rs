@@ -75,24 +75,99 @@ pub(super) fn link_header(domain: &str, path: &str, limit: i64, page: &[Status])
     headers
 }
 
+#[derive(Deserialize, Default)]
+pub(crate) struct HomeQuery {
+    pub max_id: Option<i64>,
+    min_id: Option<i64>,
+    since_id: Option<i64>,
+    limit: Option<i64>,
+    exclude_reblogs: Option<String>,
+    exclude_replies: Option<String>,
+    exclude_quotes: Option<String>,
+    exclude_direct: Option<String>,
+}
+
+impl HomeQuery {
+    pub(crate) fn options(&self, prefs: &user::UserSettings) -> status::HomeOptions {
+        use super::params::truthy;
+        status::HomeOptions {
+            exclude_reblogs: truthy(self.exclude_reblogs.as_deref()),
+            exclude_replies: truthy(self.exclude_replies.as_deref()),
+            exclude_quotes: truthy(self.exclude_quotes.as_deref()),
+            hide_own_posts: !prefs.display_own_posts,
+            hide_own_boosts: !prefs.display_own_boosts,
+            ..Default::default()
+        }
+    }
+
+    pub(crate) fn filters(&self) -> String {
+        let mut query = url::form_urlencoded::Serializer::new(String::new());
+        for (name, value) in [
+            ("exclude_reblogs", &self.exclude_reblogs),
+            ("exclude_replies", &self.exclude_replies),
+            ("exclude_quotes", &self.exclude_quotes),
+            ("exclude_direct", &self.exclude_direct),
+        ] {
+            if let Some(value) = value {
+                query.append_pair(name, value);
+            }
+        }
+        query.finish()
+    }
+}
+
 /// `GET /api/v1/timelines/home`.
 pub async fn home(
     State(state): State<AppState>,
     current: CurrentUser,
-    Query(params): Query<TimelineParams>,
+    Query(params): Query<HomeQuery>,
 ) -> Result<impl IntoResponse, ApiError> {
     current.require_scope("read:statuses")?;
-    let limit = limit_of(&params);
-    let order = order_for(&state, Some(current.user.id)).await?;
-    let statuses =
-        status::home_timeline(&state.pool, current.account.id, order, params.max_id, limit).await?;
-    let entities = render_live_rows(&state, &statuses, Some(current.account.id)).await?;
-    let headers = link_header(
-        &state.config.domain,
-        "/api/v1/timelines/home",
+    let limit = params.limit.unwrap_or(DEFAULT_LIMIT).clamp(1, MAX_LIMIT);
+    let prefs = user::settings_by_user_id(&state.pool, current.user.id)
+        .await?
+        .unwrap_or_default();
+    let options = status::HomeOptions {
+        min_id: params.min_id,
+        since_id: params.since_id,
+        include_direct: matches!(
+            params.exclude_direct.as_deref(),
+            Some("0" | "false" | "off" | "FALSE")
+        ),
+        ..params.options(&prefs)
+    };
+    let statuses = status::home_page(
+        &state.pool,
+        current.account.id,
+        prefs.timeline_order,
+        params.max_id,
         limit,
-        &statuses,
-    );
+        options,
+    )
+    .await?;
+    let entities = render_live_rows(&state, &statuses, Some(current.account.id)).await?;
+    let mut headers = HeaderMap::new();
+    if let Some(first) = statuses.first() {
+        let mut base = format!(
+            "https://{}/api/v1/timelines/home?limit={limit}",
+            state.config.domain
+        );
+        let filters = params.filters();
+        if !filters.is_empty() {
+            base.push('&');
+            base.push_str(&filters);
+        }
+        let mut links = Vec::new();
+        if statuses.len() == usize::try_from(limit).unwrap_or_default()
+            && let Some(last) = statuses.last()
+        {
+            links.push(format!(r#"<{base}&max_id={}>; rel="next""#, last.id));
+        }
+        links.push(format!(r#"<{base}&min_id={}>; rel="prev""#, first.id));
+        if let Ok(value) = links.join(", ").parse() {
+            headers.insert(header::LINK, value);
+        }
+    }
     Ok((headers, Json(entities)))
 }
 

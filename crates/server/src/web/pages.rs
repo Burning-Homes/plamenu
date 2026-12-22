@@ -81,11 +81,14 @@ pub(super) async fn prefs_of<'a>(
     let Some((user, settings)) = viewer else {
         return Ok(view::ViewPrefs::default());
     };
-    let mut bookmarked = Vec::new();
-    let mut videos = Vec::new();
+    let mut menu = MenuTargets::default();
     for entity in statuses {
-        collect_menu_statuses(entity, &mut bookmarked, &mut videos);
+        menu.collect(entity);
     }
+    let mut bookmarked = menu.bookmarked;
+    let videos = menu.videos;
+    let subscriptions =
+        tag::subscriptions_for_statuses(&state.pool, user.current.account.id, &menu.ids).await?;
     let video_management = plamenu_db::video_channel_access::management_targets(
         &state.pool,
         user.current.account.id,
@@ -117,39 +120,53 @@ pub(super) async fn prefs_of<'a>(
             ReadingExpandMedia::ShowAll => view::MediaDisplay::ShowAll,
             ReadingExpandMedia::HideAll => view::MediaDisplay::HideAll,
         },
+        subscriptions: std::sync::Arc::new(subscriptions),
         bookmark_memberships,
         video_management: std::sync::Arc::new(video_management),
         expand_spoilers: settings.reading_expand_spoilers,
+        hide_counts: settings.hide_interaction_counts,
         autoplay_gifs: settings.reading_autoplay_gifs,
     })
 }
 
 /// Menus on boosts, quotes, conversations and notifications act on the
-/// nested publication. Collect only the IDs that need viewer-specific data.
-fn collect_menu_statuses(entity: &Value, bookmarked: &mut Vec<i64>, videos: &mut Vec<i64>) {
-    let status = view::Status(entity);
-    if status.bookmarked()
-        && let Ok(id) = status.id().parse()
-    {
-        bookmarked.push(id);
-    }
-    if status.object_type() == Some("Video")
-        && !status.is_remote()
-        && let Ok(id) = status.id().parse()
-    {
-        videos.push(id);
-    }
-    for inner in [
-        entity.get("reblog"),
-        entity.pointer("/quote/quoted_status"),
-        entity.get("last_status"),
-        entity.get("status"),
-    ]
-    .into_iter()
-    .flatten()
-    .filter(|v| v.is_object())
-    {
-        collect_menu_statuses(inner, bookmarked, videos);
+/// nested publication. Batch lookups across all of them.
+#[derive(Default)]
+struct MenuTargets {
+    bookmarked: Vec<i64>,
+    videos: Vec<i64>,
+    ids: Vec<i64>,
+}
+
+impl MenuTargets {
+    fn collect(&mut self, entity: &Value) {
+        let status = view::Status(entity);
+        if let Ok(id) = status.id().parse() {
+            self.ids.push(id);
+        }
+        if status.bookmarked()
+            && let Ok(id) = status.id().parse()
+        {
+            self.bookmarked.push(id);
+        }
+        if status.object_type() == Some("Video")
+            && !status.is_remote()
+            && let Ok(id) = status.id().parse()
+        {
+            self.videos.push(id);
+        }
+        for inner in [
+            entity.get("reblog"),
+            entity.pointer("/quote/quoted_status"),
+            entity.get("last_status"),
+            entity.get("status"),
+        ]
+        .into_iter()
+        .flatten()
+        .filter(|v| v.is_object())
+        {
+            self.collect(inner);
+        }
     }
 }
 
@@ -197,6 +214,7 @@ struct ComposeCtx {
     csrf: String,
     visibility: String,
     sensitive: bool,
+    spoiler_field: bool,
     language: String,
     languages: Vec<&'static languages::Language>,
     quote_policy: &'static str,
@@ -227,6 +245,7 @@ impl ComposeCtx {
                 .resolved_visibility(user.current.account.locked)
                 .to_owned(),
             sensitive: settings.posting_default_sensitive,
+            spoiler_field: settings.posting_default_spoiler_field,
             language: settings.posting_default_language.clone(),
             languages: languages::enabled(enabled.as_deref()),
             quote_policy: settings.posting_default_quote_policy.as_str(),
@@ -240,6 +259,7 @@ impl ComposeCtx {
         view::ComposeDefaults {
             visibility: &self.visibility,
             sensitive: self.sensitive,
+            spoiler_field: self.spoiler_field,
             language: &self.language,
             languages: &self.languages,
             quote_policy: self.quote_policy,
@@ -289,33 +309,13 @@ fn older_link_localized(base: &str, statuses: &[Status], limit: i64, locale: Loc
     html! { nav.pager { a.pager__more href=(href) { (locale.text("pager-older-posts")) } } }
 }
 
-/// Flags, per home-timeline entity, the followed hashtag(s) that pulled it into
-/// the feed, stashing them on the entity as `_tag_source` — a web-only render
-/// hint the card turns into a banner, the same convention as `_group_mod`. The
-/// provenance comes typed from a single query keyed on the page's status ids
-/// (`tag::followed_tag_sources`) rather than being reconstructed from the
-/// rendered JSON: it already returns only posts that reached the feed *solely*
-/// because of a followed tag (an original whose author is neither the viewer nor
-/// a followed account), so a boost, the viewer's own post, or a followed
-/// account's post is never flagged even when it also carries a followed tag.
-/// `statuses[i]` renders to `entities[i]` one-for-one (see
-/// [`render_statuses`]), so the typed row supplies the id and the entity is
-/// annotated in lockstep — no author ids are parsed back out of the JSON.
-async fn annotate_tag_sources(
-    pool: &plamenu_db::PgPool,
-    viewer_id: i64,
+/// Stash a web-only source banner on the top-level card before boost collapse.
+fn annotate_tag_sources(
+    subscriptions: &tag::Subscriptions,
     statuses: &[Status],
     entities: &mut [Value],
-) -> Result<(), ApiError> {
-    let ids: Vec<i64> = statuses.iter().map(|status| status.id).collect();
-    let sources: std::collections::HashMap<i64, Vec<String>> =
-        tag::followed_tag_sources(pool, viewer_id, &ids)
-            .await?
-            .into_iter()
-            .collect();
-    if sources.is_empty() {
-        return Ok(());
-    }
+) {
+    let sources = &subscriptions.sources;
     for (status, entity) in statuses.iter().zip(entities.iter_mut()) {
         if let Some(names) = sources.get(&status.id)
             && let Some(object) = entity.as_object_mut()
@@ -327,7 +327,6 @@ async fn annotate_tag_sources(
             object.insert("_tag_source".to_owned(), Value::Array(names));
         }
     }
-    Ok(())
 }
 
 /// Only the first page offers the browser-local layout. The normal timeline
@@ -370,6 +369,7 @@ fn home_columns(locale: Locale) -> Html {
                         }
                         button type="button" data-add { (locale.text("columns-add")) }
                     }
+                    div.home-layout__actions data-create-views {}
                     p.muted data-read hidden { (locale.text("columns-read")) }
                     div role="alert" {}
                     div.home-layout__actions {
@@ -389,7 +389,7 @@ pub async fn home(
     State(state): State<AppState>,
     MaybeWebUser(session): MaybeWebUser,
     request_locale: Locale,
-    Query(page): Query<Page>,
+    Query(page): Query<crate::routes::timelines::HomeQuery>,
 ) -> Result<Response, ApiError> {
     let Some(user) = session else {
         return super::landing::landing(&state, request_locale).await;
@@ -397,31 +397,42 @@ pub async fn home(
     let viewer_id = user.current.account.id;
     let settings = settings_for(&user, &state).await?;
     let collapse_policy = collapse::Policy::resolve(&state, &settings).await;
-    let statuses = status::home_timeline(
+    let options = page.options(&settings);
+    let filters = page.filters();
+    let filtered = options.exclude_quotes || options.exclude_reblogs || options.exclude_replies;
+    let base = if filtered {
+        format!("/?{filters}")
+    } else {
+        "/".to_owned()
+    };
+    let statuses = status::home_page(
         &state.pool,
         viewer_id,
         settings.timeline_order,
         page.max_id,
         LIMIT,
+        options,
     )
     .await?;
     let mut entities = render_live_rows(&state, &statuses, Some(viewer_id)).await?;
     // Flag posts that reached the feed via a followed hashtag so the card
     // can say so; a no-op for the common case of an account following no tags.
     // Runs before the collapse, which is what breaks the row-to-entity pairing.
-    annotate_tag_sources(&state.pool, viewer_id, &statuses, &mut entities).await?;
+    let prefs = prefs_of(&state, Some((&user, &settings)), &entities).await?;
+    annotate_tag_sources(&prefs.subscriptions, &statuses, &mut entities);
     // Merge repeated boosts of one post into a single card. The pager
     // below reads `statuses`, the uncollapsed rows, so the cursor is unaffected
     // by cards moving.
     let entities = if collapse_policy.enabled {
         let seen = match collapse_policy.window_for(page.max_id) {
             Some((lookback, cursor)) => {
-                let head = status::home_timeline(
+                let head = status::home_page(
                     &state.pool,
                     viewer_id,
                     settings.timeline_order,
                     None,
                     lookback,
+                    options,
                 )
                 .await?;
                 collapse::seen_targets(&head, cursor)
@@ -442,9 +453,9 @@ pub async fn home(
     let ctx = view::Ctx {
         csrf: Some(&user.csrf),
         viewer_id: Some(&viewer),
-        return_to: "/",
+        return_to: &base,
         filter_context: Some(view::FilterContext::Home),
-        prefs: prefs_of(&state, Some((&user, &settings)), &entities).await?,
+        prefs,
         locale: user.locale,
         clock: user.clock.clone(),
         admin: user.admin_capabilities(),
@@ -457,8 +468,26 @@ pub async fn home(
         @if page.max_id.is_none() { (home_columns(user.locale)) }
         section.column {
             (announcements)
-            (view::threaded_feed(&cards, &ctx))
-            (older_link_localized("/", &statuses, LIMIT, user.locale))
+            details.home-filters {
+                summary { (user.locale.text(if filtered { "home-filters-active" } else { "home-filters" })) }
+                form method="get" action="/" {
+                    @for (key, message, checked) in [
+                        ("exclude_replies","home-hide-replies", options.exclude_replies),
+                        ("exclude_reblogs","home-hide-boosts", options.exclude_reblogs),
+                        ("exclude_quotes","home-hide-quotes", options.exclude_quotes),
+                    ] {
+                        label { input type="checkbox" name=(key) value="true" checked[checked]; " " (user.locale.text(message)) }
+                    }
+                    button type="submit" { (user.locale.text("home-apply")) }
+                    @if filtered { a href="/" { (user.locale.text("home-clear")) } }
+                }
+            }
+            @if filtered && statuses.is_empty() {
+                p.muted { (user.locale.text("home-filter-empty")) }
+            } @else {
+                (view::threaded_feed(&cards, &ctx))
+            }
+            (older_link_localized(&base, &statuses, LIMIT, user.locale))
         }
     };
     Ok(layout::shell(&user.locale.text("page-home"), Some(&user), &body).into_response())
@@ -5293,6 +5322,7 @@ pub async fn compose_page(
             @if let Some(target) = &context {
                 div.compose__context { (view::status_card(&view::Status(target), &ctx)) }
             }
+            (view::compose_minimize(user.locale))
             (view::full_compose_form(&compose.csrf, reply.as_deref(), quote.as_deref(),
                 group_compose.as_ref(), direct.as_ref(), &defaults, compose.limits,
                 &prefill, user.locale))
@@ -5404,6 +5434,7 @@ pub(crate) async fn render_composer(
     let defaults = view::ComposeDefaults {
         visibility: echo.visibility,
         sensitive: echo.sensitive,
+        spoiler_field: !echo.spoiler_text.is_empty(),
         language: echo.language.unwrap_or_default(),
         languages: &languages,
         quote_policy: echo.quote_policy,
@@ -5531,6 +5562,7 @@ pub(crate) async fn render_composer(
             @if let Some(target) = &context {
                 div.compose__context { (view::status_card(&view::Status(target), &ctx)) }
             }
+            (view::compose_minimize(user.locale))
             (view::full_compose_form(&user.csrf, echo.reply, echo.quote,
                 group_compose.as_ref(), direct.as_ref(), &defaults, limits, &prefill,
                 user.locale))

@@ -523,6 +523,8 @@ async fn nodeinfo_is_discoverable_and_counts_users(pool: PgPool) {
     // Fresh installs default to closed registrations.
     assert_eq!(body["openRegistrations"], false);
     // FEP-0151-style instance identity keys crawlers read.
+    assert_eq!(body["metadata"]["optInServerDirectory"], false);
+    assert_eq!(body["metadata"]["optInServerRecommendation"], false);
     assert!(body["metadata"]["nodeName"].is_string());
     assert!(body["metadata"]["nodeDescription"].is_string());
 
@@ -614,7 +616,14 @@ async fn instance_v2_has_mastodon_shape(pool: PgPool) {
     assert_eq!(body["registrations"]["enabled"], false);
     assert!(body["configuration"]["statuses"]["max_characters"].is_u64());
     // Clients feature-detect grouped notifications & co. from this marker.
-    assert_eq!(body["api_versions"]["mastodon"], 11);
+    assert_eq!(body["api_versions"]["mastodon"], 12);
+    assert_eq!(
+        body["configuration"]["collections"],
+        serde_json::json!({
+            "max_items":25,"max_name_length":40,"max_description_length":100
+        })
+    );
+    assert_eq!(body["registrations"]["oauth"], true);
 }
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]

@@ -194,7 +194,7 @@ async fn remote_direct_replies_notify_addressed_participants_without_mention_tag
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn direct_statuses_stay_between_participants(pool: PgPool) {
     let (alice, alice_token) = user_with_token(&pool, "alice").await;
-    let (_bob, bob_token) = user_with_token(&pool, "bob").await;
+    let (bob, bob_token) = user_with_token(&pool, "bob").await;
     let (carol, carol_token) = user_with_token(&pool, "carol").await;
     // Carol follows alice: she may see private posts, but never DMs.
     follow::create(&pool, carol.id, alice.id, None)
@@ -218,8 +218,43 @@ async fn direct_statuses_stay_between_participants(pool: PgPool) {
     let (code, _) = api(app(), "GET", &show, None, None).await;
     assert_eq!(code, StatusCode::NOT_FOUND);
 
-    // DMs live in conversations, not in home timelines.
-    for token in [&alice_token, &carol_token] {
+    // Explicit opt-in includes the sender's message but never grants a
+    // follower access to direct posts that do not name them.
+    for (token, visible) in [
+        (&alice_token, true),
+        (&bob_token, false),
+        (&carol_token, false),
+    ] {
+        let (code, page) = api(
+            app(),
+            "GET",
+            "/api/v1/timelines/home?exclude_direct=false",
+            Some(token),
+            None,
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(
+            page.as_array()
+                .unwrap()
+                .iter()
+                .any(|s| s["id"] == status_id.as_str()),
+            visible
+        );
+    }
+    follow::create(&pool, bob.id, alice.id, None).await.unwrap();
+    let (code, home) = api(
+        app(),
+        "GET",
+        "/api/v1/timelines/home?exclude_direct=0",
+        Some(&bob_token),
+        None,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(home[0]["id"], status_id.as_str());
+    // By default DMs live in conversations, not in home timelines.
+    for token in [&alice_token, &bob_token, &carol_token] {
         let (_, home) = api(app(), "GET", "/api/v1/timelines/home", Some(token), None).await;
         assert!(
             home.as_array()

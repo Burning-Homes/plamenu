@@ -1284,7 +1284,7 @@
         (el) =>
           (el.type === "text" || el.type === "datetime-local") && el.value.trim()
       );
-      setSectionOpen(button, section, filled);
+      setSectionOpen(button, section, filled || section.hasAttribute("data-default-open"));
       button.addEventListener("click", () => {
         const open = !section.classList.contains("is-open");
         setSectionOpen(button, section, open);
@@ -3252,8 +3252,30 @@
       const textarea = form.querySelector("textarea[name=status]");
       const counter = form.querySelector("[data-compose-count]");
       const spoiler = form.querySelector("[data-compose-spoiler]");
+      const toggle = form.previousElementSibling;
+      if (toggle?.matches(".compose-minimize")) {
+        if (!form.id) form.id = "compose-" + crypto.randomUUID();
+        toggle.setAttribute("aria-controls", form.id);
+        toggle.hidden = false;
+        toggle.addEventListener("click", () => {
+          form.hidden = !form.hidden;
+          toggle.setAttribute("aria-expanded", String(!form.hidden));
+          toggle.textContent = form.hidden ? toggle.dataset.resume : toggle.dataset.minimize;
+          if (form.hidden) toggle.focus();
+          else textarea?.focus();
+        });
+      }
       bindComposeToggles(form);
       bindComposeMenus(form);
+      const warning = form.querySelector("[data-audience-warning]");
+      const audience = form.querySelector('select[name="visibility"]');
+      if (warning && audience) {
+        const update = () => {
+          warning.hidden = audience.value === warning.dataset.audienceWarning || audience.value === "direct";
+        };
+        audience.addEventListener("change", update);
+        update();
+      }
       bindComposeCombo(form);
       bindComposeEmoji(form);
       bindComposeMedia(form);
@@ -8179,7 +8201,8 @@
       list.replaceChildren();
       draft.forEach((path, index) => {
         const row = document.createElement("li");
-        const name = document.createElement("span");
+        const name = document.createElement(isDirectoryView(path) ? "a" : "span");
+        if (isDirectoryView(path)) name.href = path;
         name.textContent = views.get(path);
         if (path === "/") {
           const fixed = document.createElement("small");
@@ -8224,6 +8247,11 @@
       group.dataset.loading = "1";
       try {
         const directory = await columnPage(url);
+        // Use the directory's permission-checked create link, including its localized label.
+        if (!more) {
+          const create = directory.querySelector('a.pill-button[href="/lists/new"], a.pill-button[href="/groups/new"]');
+          if (create) form.querySelector("[data-create-views]").append(create.cloneNode(true));
+        }
         const existing = new Set([...group.children].map(option => option.value));
         for (const link of directory.querySelectorAll(".list-index__link, .account-card")) {
           const path = link.getAttribute("href");
@@ -8320,7 +8348,7 @@
             const visible = [...panes.values()].filter(pane => !pane.element.hidden);
             await Promise.all(visible.map(pane => pane.update(request.signal)));
           } else {
-            await updateHomeView(home, "/", request.signal, fresh => {
+            await updateHomeView(home, location.pathname + location.search, request.signal, fresh => {
               home.replaceChildren(...fresh.childNodes);
               homeRevisions.set(home, homeRevision(home));
               enhance(home);
@@ -8608,7 +8636,7 @@
         return;
       }
       started = true;
-      if (path === "/") show(home, path);
+      if (path === "/") show(home, path + location.search);
       else load(path);
     }
     async function update(signal) {

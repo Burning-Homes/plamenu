@@ -390,6 +390,9 @@ pub async fn status_edited(state: &AppState, status_id: i64) {
 
 /// Publishes an announcement-reaction-changed event for one emoji.
 pub async fn announcement_reaction(state: &AppState, announcement_id: i64, name: &str) {
+    if !state.config.announcement_reactions {
+        return;
+    }
     publish(
         state,
         &Event::AnnouncementReaction {
@@ -682,6 +685,9 @@ async fn route_announcement_reaction(
     announcement_id: i64,
     name: &str,
 ) -> Result<(), ApiError> {
+    if !state.config.announcement_reactions {
+        return Ok(());
+    }
     let hub = &state.streaming;
     let viewers = hub.user_stream_viewers();
     if viewers.is_empty() {

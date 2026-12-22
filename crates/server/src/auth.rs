@@ -679,13 +679,19 @@ impl FromRequestParts<AppState> for MaybeUser {
 /// callable where the token arrives outside the `Authorization` header
 /// (the streaming handshake's query parameter / websocket subprotocol).
 pub async fn user_for_token(state: &AppState, bearer: &str) -> Result<CurrentUser, ApiError> {
-    user_for_token_with_ip(state, bearer, None).await
+    user_for_token_with_ip(state, bearer, None, OwnerAccess::Active).await
+}
+
+enum OwnerAccess {
+    Active,
+    Credentials { allow_nonfunctional: bool },
 }
 
 async fn user_for_token_with_ip(
     state: &AppState,
     bearer: &str,
     remote_addr: Option<std::net::IpAddr>,
+    access: OwnerAccess,
 ) -> Result<CurrentUser, ApiError> {
     let token = oauth::find_active_token(&state.pool, &hash_secret(bearer))
         .await?
@@ -715,6 +721,26 @@ async fn user_for_token_with_ip(
         let ip = remote_addr.map(|ip| ip.to_string());
         let _ = oauth::touch_token(&state.pool, token.id, ip.as_deref()).await;
     }
+    let allow_nonfunctional = match access {
+        OwnerAccess::Active => false,
+        OwnerAccess::Credentials {
+            allow_nonfunctional,
+        } => {
+            if !scopes_satisfy(&token.scopes, "read:accounts")
+                && !scopes_satisfy(&token.scopes, "profile")
+            {
+                return Err(ApiError::Forbidden(
+                    "This action is outside the authorized scopes".into(),
+                ));
+            }
+            if token.user_id.is_none() {
+                return Err(ApiError::Unprocessable(
+                    "This method requires an authenticated user".into(),
+                ));
+            }
+            allow_nonfunctional
+        }
+    };
     let user_id = token
         .user_id
         .ok_or_else(|| ApiError::Unauthorized(INVALID_TOKEN.into()))?;
@@ -724,17 +750,17 @@ async fn user_for_token_with_ip(
     // A non-functional login's tokens stop resolving — Mastodon's
     // `require_user!` ladder, in its order and wording. The registration
     // e-mail endpoints use [`user_for_token_any_state`] instead.
-    if !user.confirmed() {
+    if !allow_nonfunctional && !user.confirmed() {
         return Err(ApiError::Forbidden(
             "Your login is missing a confirmed e-mail address".into(),
         ));
     }
-    if !user.approved {
+    if !allow_nonfunctional && !user.approved {
         return Err(ApiError::Forbidden(
             "Your login is currently pending approval".into(),
         ));
     }
-    if user.disabled {
+    if !allow_nonfunctional && user.disabled {
         return Err(ApiError::Forbidden(
             "Your login is currently disabled".into(),
         ));
@@ -749,7 +775,13 @@ async fn user_for_token_with_ip(
     // A suspension disables every existing bearer token immediately.  The
     // account row remains available to render the public suspended stub, but
     // it may no longer act locally until an administrator restores it.
-    if account.suspended() {
+    if allow_nonfunctional
+        && account.suspended()
+        && account::is_deleted(&state.pool, account.id).await?
+    {
+        return Err(ApiError::Unauthorized(INVALID_TOKEN.into()));
+    }
+    if !allow_nonfunctional && account.suspended() {
         return Err(ApiError::Forbidden(
             "Your login is currently disabled".into(),
         ));
@@ -770,16 +802,48 @@ impl FromRequestParts<AppState> for CurrentUser {
         parts: &mut Parts,
         state: &AppState,
     ) -> Result<Self, Self::Rejection> {
-        let bearer = bearer_from_parts(parts)?;
-        let remote_addr = crate::instance_policy::client_ip(
-            &parts.headers,
-            crate::instance_policy::ip_from_connect_info(
-                parts.extensions.get::<ConnectInfo<SocketAddr>>(),
-            ),
-            &state.config.trusted_proxies,
-        );
-        user_for_token_with_ip(state, bearer, remote_addr).await
+        authenticated_owner(parts, state, OwnerAccess::Active).await
     }
+}
+
+/// Only credential reads can opt into a nonfunctional account. All bearer,
+/// session lifetime and instance policy checks still apply.
+pub(crate) struct CredentialOwner(pub CurrentUser);
+
+impl FromRequestParts<AppState> for CredentialOwner {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let allow = url::form_urlencoded::parse(parts.uri.query().unwrap_or_default().as_bytes())
+            .any(|(key, value)| {
+                key == "allow_nonfunctional" && matches!(value.as_ref(), "true" | "1")
+            });
+        authenticated_owner(
+            parts,
+            state,
+            OwnerAccess::Credentials {
+                allow_nonfunctional: allow,
+            },
+        )
+        .await
+        .map(Self)
+    }
+}
+
+async fn authenticated_owner(
+    parts: &Parts,
+    state: &AppState,
+    access: OwnerAccess,
+) -> Result<CurrentUser, ApiError> {
+    let bearer = bearer_from_parts(parts)?;
+    let remote_addr = crate::instance_policy::client_ip(
+        &parts.headers,
+        crate::instance_policy::ip_from_connect_info(
+            parts.extensions.get::<ConnectInfo<SocketAddr>>(),
+        ),
+        &state.config.trusted_proxies,
+    );
+    user_for_token_with_ip(state, bearer, remote_addr, access).await
 }
 
 fn bearer_from_parts(parts: &Parts) -> Result<&str, ApiError> {

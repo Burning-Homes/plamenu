@@ -227,6 +227,24 @@ async fn react_then_unreact(pool: PgPool) {
     assert_eq!(reactions[0]["count"], json!(1));
     assert_eq!(reactions[0]["me"], json!(true));
 
+    assert_eq!(body[0]["reactions_allowed"], true);
+    let mut state = common::test_state_with(pool.clone(), std::sync::Arc::default());
+    std::sync::Arc::make_mut(&mut state.config).announcement_reactions = false;
+    let disabled = plamenu::build_router(state);
+    let (_, hidden) = api(
+        disabled.clone(),
+        "GET",
+        "/api/v1/announcements",
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(hidden[0]["reactions_allowed"], false);
+    assert_eq!(hidden[0]["reactions"], json!([]));
+    for method in ["PUT", "DELETE"] {
+        let (status, _) = api(disabled.clone(), method, &path, Some(&token), None).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+    }
     // Removing it returns 200; removing again is a 404 (no such reaction).
     let (status, _) = api(test_app(pool.clone()), "DELETE", &path, Some(&token), None).await;
     assert_eq!(status, StatusCode::OK);

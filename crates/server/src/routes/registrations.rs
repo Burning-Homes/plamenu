@@ -54,7 +54,7 @@ pub async fn create(
     RemoteIp(remote_ip): RemoteIp,
     headers: HeaderMap,
     body: Bytes,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<impl axum::response::IntoResponse, ApiError> {
     // Mastodon: `doorkeeper_authorize! :write, :'write:accounts'`.
     token.require_scope("write:accounts")?;
 
@@ -97,12 +97,16 @@ pub async fn create(
         },
     )
     .await?;
-    Ok(Json(json!({
-        "access_token": access_token,
-        "token_type": "Bearer",
-        "scope": stored.scopes,
-        "created_at": stored.created_at.unix_timestamp(),
-    })))
+    // Upstream deprecated direct registration on 2026-10-01 (RFC 9745).
+    Ok((
+        [("deprecation", "@1790812800")],
+        Json(json!({
+            "access_token": access_token,
+            "token_type": "Bearer",
+            "scope": stored.scopes,
+            "created_at": stored.created_at.unix_timestamp(),
+        })),
+    ))
 }
 
 /// `GET /invite/{code}` — the shareable invite link (Mastodon's
@@ -153,5 +157,9 @@ pub fn registrations_json(settings: &plamenu_db::instance_settings::InstanceSett
         "enabled": mode != plamenu_db::instance_settings::RegistrationsMode::None,
         "approval_required": mode == plamenu_db::instance_settings::RegistrationsMode::Approved,
         "message": Value::Null,
+        "reason_required": false,
+        "min_age": (settings.min_age > 0).then_some(settings.min_age),
+        "url": Value::Null,
+        "oauth": true,
     })
 }

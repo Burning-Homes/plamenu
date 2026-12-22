@@ -10,6 +10,37 @@ app opens Plamenu's authorization page, where you sign in and approve access.
 On a split-domain installation, use the hosting domain (for example,
 `social.example.com`), even if your handle ends in `@example.com`.
 
+## Mastodon API 12
+
+Use `GET /api/v2/instance` and read `api_versions.mastodon` for the API
+revision. The compatibility prefix in `version` remains 4.7.1. Check actual
+server settings and test the endpoints your client uses.
+
+- See [authentication](authentication.md) for registration, login prompts
+  and pending account state. Read collection limits from
+  `configuration.collections` and the Web Push key from
+  `configuration.vapid.public_key`. Application responses omit `vapid_key`.
+- Respect each announcement's `reactions_allowed`. When disabled the
+  reaction list is empty and reaction changes return 400. Supply a nonblank
+  `q` to `/api/v2/search`, even when requesting zero results.
+- `GET /api/v1/timelines/home` supports `exclude_replies`,
+  `exclude_reblogs`, `exclude_quotes` and `exclude_direct`. Send `true` or
+  `1` to exclude, `false` or `0` to allow. Omit a false filter for clients
+  targeting both Plamenu and Mastodon 5.0.4, which can interpret those
+  strings as true. **Direct messages stay off Plamenu Home by default.**
+  An explicit `exclude_direct=false` includes eligible messages you sent
+  or received from followed authors. Use Conversations for the inbox.
+- Follow the returned Link URLs to preserve filters and page size.
+  `max_id` goes older, `min_id` gets the nearest newer page, and `since_id`
+  gets the newest results above an anchor. Bounds are exclusive. Respect
+  server ordering, which can use publication or receipt time.
+- `GET /api/v1/preferences` includes `displaying:own:posts` and
+  `displaying:own:boosts`. Plamenu also supports `source[spoiler_field]`
+  on credential updates. This opens the warning input independently of
+  warning text and sensitive media. Mastodon 5.0.4 omits this field.
+- Staff clients can read [server checks](../operators/monitoring.md)
+  with the appropriate scope and role.
+
 ## Build a client
 
 - [OAuth and authentication](authentication.md)

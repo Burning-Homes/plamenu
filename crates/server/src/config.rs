@@ -129,6 +129,12 @@ database_url = ""
 # root-level setting, before any TOML section. No viewer identities are stored.
 # video_analytics = true
 
+# Allow members to react to staff announcements.
+# announcement_reactions = true
+# opt_in_server_recommendation = false
+# opt_in_server_directory = false
+# ignored_server_checks = []
+
 # Reverse proxies whose X-Forwarded-For values are trusted. Bare IP addresses
 # are accepted and converted to host routes. Defaults to loopback only; behind
 # a proxy on another address, list that proxy's exact address or subnet — do NOT
@@ -345,6 +351,10 @@ pub struct Config {
     pub video_redundancy: Option<VideoRedundancyConfig>,
     /// Operator kill switch. Channels still opt in individually; no tracking IDs.
     pub video_analytics: bool,
+    pub announcement_reactions: bool,
+    pub ignored_server_checks: Vec<String>,
+    pub opt_in_server_recommendation: bool,
+    pub opt_in_server_directory: bool,
     pub ffmpeg_path: String,
     pub ffprobe_path: String,
     /// Native RTMP publisher listener.
@@ -699,6 +709,13 @@ impl std::fmt::Debug for Config {
             .field("media_mirror", &self.media_mirror)
             .field("video_redundancy", &self.video_redundancy)
             .field("video_analytics", &self.video_analytics)
+            .field("opt_in_server_directory", &self.opt_in_server_directory)
+            .field(
+                "opt_in_server_recommendation",
+                &self.opt_in_server_recommendation,
+            )
+            .field("ignored_server_checks", &self.ignored_server_checks)
+            .field("announcement_reactions", &self.announcement_reactions)
             .field("native_video", &self.native_video)
             .field("music", &self.music)
             .field("notifications", &self.notifications)
@@ -819,6 +836,10 @@ struct FileConfig {
     media_mirror: Option<MediaMirrorConfig>,
     video_redundancy: Option<VideoRedundancyConfig>,
     video_analytics: Option<bool>,
+    announcement_reactions: Option<bool>,
+    ignored_server_checks: Option<Vec<String>>,
+    opt_in_server_recommendation: Option<bool>,
+    opt_in_server_directory: Option<bool>,
     ffmpeg_path: Option<String>,
     ffprobe_path: Option<String>,
     live_ingest_bind: Option<SocketAddr>,
@@ -1302,6 +1323,10 @@ impl Config {
                 .map(VideoRedundancyConfig::validate)
                 .transpose()?,
             video_analytics: file.video_analytics.unwrap_or(true),
+            announcement_reactions: file.announcement_reactions.unwrap_or(true),
+            ignored_server_checks: file.ignored_server_checks.unwrap_or_default(),
+            opt_in_server_recommendation: file.opt_in_server_recommendation.unwrap_or(false),
+            opt_in_server_directory: file.opt_in_server_directory.unwrap_or(false),
             ffprobe_path: file.ffprobe_path.unwrap_or_else(|| "ffprobe".to_owned()),
             live_ingest_bind,
             live_ingest_public_addr: file.live_ingest_public_addr,

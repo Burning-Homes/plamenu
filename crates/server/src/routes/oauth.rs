@@ -6,6 +6,8 @@
 //! also creates a first-party browser session so a restarted request can reuse
 //! that login (including the browser's multi-account roster).
 
+pub(crate) mod prompts;
+use prompts::Prompt;
 use std::net::IpAddr;
 
 use axum::Json;
@@ -85,6 +87,8 @@ async fn known_app(state: &AppState, client_id: &str, redirect_uri: &str) -> Res
 #[derive(Deserialize)]
 pub struct AuthorizeParams {
     pub response_type: String,
+    pub prompt: Option<String>,
+    pub invite_code: Option<String>,
     pub client_id: String,
     pub redirect_uri: String,
     pub scope: Option<String>,
@@ -145,6 +149,34 @@ pub async fn authorize_form(
     // consent screen for access the grant would go on to refuse. The submit
     // handler re-checks: these hidden fields are client-controlled.
     let scopes = granted_scopes(&app, params.scope.as_deref())?;
+    let prompt = match params.prompt.as_deref() {
+        Some("login") => Some(Prompt::Login),
+        Some("create") => Some(Prompt::Create),
+        _ => None,
+    };
+    let flow = if let Some(prompt) = prompt {
+        let request = OauthChallengeRequest {
+            client_id: params.client_id.clone(),
+            redirect_uri: params.redirect_uri.clone(),
+            scope: scopes.clone(),
+            state: params.state.clone(),
+            code_challenge: params.code_challenge.clone(),
+        };
+        let (pending, cookie) =
+            state
+                .oauth_prompts
+                .start(&app, request, prompt, params.invite_code)?;
+        if prompt == Prompt::Create {
+            let mut response =
+                crate::web::register::oauth_signup(&state, pending, web_session.is_some(), locale)
+                    .await?;
+            append_cookie(&mut response, &cookie)?;
+            return Ok(response);
+        }
+        Some((pending, cookie))
+    } else {
+        None
+    };
     let scopes = scopes.as_str();
     // The authorization-request parameters that must round-trip into the POST
     // so the submit handler can re-validate and mint the grant.
@@ -160,21 +192,31 @@ pub async fn authorize_form(
         hidden.push(("code_challenge", challenge));
     }
 
-    Ok(session::consent_page(
+    // Fresh authentication never selects a browser-rostered account.
+    let empty = HeaderMap::new();
+    if let Some((pending, _)) = &flow {
+        hidden.push(("prompt_id", &pending.id));
+    }
+    let mut response = session::consent_page(
         &state,
-        &headers,
-        web_session.as_ref(),
+        if flow.is_some() { &empty } else { &headers },
+        web_session.as_ref().filter(|_| flow.is_none()),
         &app.name,
         scopes,
         &hidden,
         locale,
     )
     .await
-    .into_response())
+    .into_response();
+    if let Some((_, cookie)) = flow {
+        append_cookie(&mut response, &cookie)?;
+    }
+    Ok(response)
 }
 
 #[derive(Deserialize)]
 pub struct AuthorizeSubmit {
+    pub prompt_id: Option<String>,
     pub client_id: String,
     pub redirect_uri: String,
     pub scope: Option<String>,
@@ -252,7 +294,7 @@ fn authorization_path(request: &OauthChallengeRequest) -> Result<String, ApiErro
 
 /// Standard OAuth denial: send an error to a normal registered callback, or
 /// show a terminal page for the out-of-band callback convention.
-fn deny_authorization(
+pub(crate) fn deny_authorization(
     request: &OauthChallengeRequest,
     locale: Locale,
 ) -> Result<Response, ApiError> {
@@ -298,6 +340,20 @@ async fn browser_decision(
     web_session: Option<&session::WebUser>,
     headers: &HeaderMap,
 ) -> Result<Option<Response>, ApiError> {
+    if let Some(id) = &form.prompt_id {
+        let pending = state.oauth_prompts.take(id, headers, Prompt::Login)?;
+        if request != &pending.request || pending.app(state).await?.id != app.id {
+            return Err(ApiError::BadRequest("Authorization request changed".into()));
+        }
+        match form.decision.as_deref() {
+            Some("deny") => {
+                return deny_authorization(request, Locale::from_headers(headers)).map(Some);
+            }
+            None if form.challenge_token.is_none() => {}
+            _ => return Err(ApiError::BadRequest("Fresh authentication required".into())),
+        }
+    }
+
     match form.decision.as_deref() {
         Some("allow" | "deny") => {
             let web_user = web_session
@@ -498,7 +554,10 @@ pub async fn authorize_submit(
 /// `form-action` across redirects after a POST; without this exception it
 /// blocks the ordinary OAuth redirect even though the form itself posts to
 /// `/oauth/authorize` on this origin.
-fn allow_callback_form_action(security: &crate::RequestSecurityContext, redirect_uri: &str) {
+pub(crate) fn allow_callback_form_action(
+    security: &crate::RequestSecurityContext,
+    redirect_uri: &str,
+) {
     if redirect_uri == OOB_REDIRECT {
         return;
     }
@@ -690,7 +749,7 @@ async fn create_grant_outcome(
 
 /// Mints the code and returns the redirect back to the client (or the
 /// out-of-band code page) — the form (password / TOTP) submission flow.
-async fn mint_grant(
+pub(crate) async fn mint_grant(
     state: &AppState,
     app: &App,
     user_id: i64,

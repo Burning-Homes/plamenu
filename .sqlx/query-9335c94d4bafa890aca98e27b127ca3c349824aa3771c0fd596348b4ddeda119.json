@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT posting_default_visibility, posting_default_sensitive,\n               posting_default_language, posting_default_quote_policy,\n               posting_default_content_type, reading_expand_media,\n               reading_expand_spoilers, reading_autoplay_gifs,\n               reading_allow_direct_remote_media, reading_collapse_boosts, bookmark_folders_enabled,\n               reading_translate_language,\n               timeline_order,\n               thread_order, noindex, show_application, time_zone\n        FROM users\n        WHERE account_id = $1\n        ",
+  "query": "\n        UPDATE users\n        SET posting_default_visibility = $2,\n            posting_default_sensitive = $3,\n            posting_default_language = $4,\n            posting_default_quote_policy = $5,\n            posting_default_content_type = $6,\n            reading_expand_media = $7,\n            reading_expand_spoilers = $8,\n            reading_autoplay_gifs = $9,\n            reading_allow_direct_remote_media = $10,\n            timeline_order = $11,\n            thread_order = $12,\n            noindex = $13,\n            show_application = $14,\n            reading_translate_language = $15,\n            reading_collapse_boosts = $16,\n            bookmark_folders_enabled = $17,\n            posting_default_spoiler_field = $18,\n            display_own_posts = $19,\n            display_own_boosts = $20,\n            hide_interaction_counts = $21\n        WHERE id = $1\n        RETURNING posting_default_visibility, posting_default_sensitive,\n                  posting_default_language, posting_default_quote_policy,\n                  posting_default_content_type, reading_expand_media,\n                  reading_expand_spoilers, reading_autoplay_gifs,\n                  reading_allow_direct_remote_media, reading_collapse_boosts, bookmark_folders_enabled,\n               posting_default_spoiler_field, display_own_posts, display_own_boosts, hide_interaction_counts,\n                  reading_translate_language,\n                  timeline_order,\n                  thread_order, noindex, show_application, time_zone\n        ",
   "describe": {
     "columns": [
       {
@@ -126,6 +126,50 @@
       },
       {
         "ordinal": 11,
+        "name": "posting_default_spoiler_field",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "posting_default_spoiler_field"
+          }
+        }
+      },
+      {
+        "ordinal": 12,
+        "name": "display_own_posts",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "display_own_posts"
+          }
+        }
+      },
+      {
+        "ordinal": 13,
+        "name": "display_own_boosts",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "display_own_boosts"
+          }
+        }
+      },
+      {
+        "ordinal": 14,
+        "name": "hide_interaction_counts",
+        "type_info": "Bool",
+        "origin": {
+          "Table": {
+            "table": "users",
+            "name": "hide_interaction_counts"
+          }
+        }
+      },
+      {
+        "ordinal": 15,
         "name": "reading_translate_language",
         "type_info": "Text",
         "origin": {
@@ -136,7 +180,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 16,
         "name": "timeline_order",
         "type_info": "Text",
         "origin": {
@@ -147,7 +191,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 17,
         "name": "thread_order",
         "type_info": "Text",
         "origin": {
@@ -158,7 +202,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 18,
         "name": "noindex",
         "type_info": "Bool",
         "origin": {
@@ -169,7 +213,7 @@
         }
       },
       {
-        "ordinal": 15,
+        "ordinal": 19,
         "name": "show_application",
         "type_info": "Bool",
         "origin": {
@@ -180,7 +224,7 @@
         }
       },
       {
-        "ordinal": 16,
+        "ordinal": 20,
         "name": "time_zone",
         "type_info": "Text",
         "origin": {
@@ -193,10 +237,34 @@
     ],
     "parameters": {
       "Left": [
-        "Int8"
+        "Int8",
+        "Text",
+        "Bool",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Text",
+        "Text",
+        "Bool",
+        "Bool",
+        "Text",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool",
+        "Bool"
       ]
     },
     "nullable": [
+      false,
+      false,
+      false,
+      false,
       false,
       false,
       false,
@@ -216,5 +284,5 @@
       true
     ]
   },
-  "hash": "211047270fa1c2dc1ab9bcb3c73a7754e3434abe99dc127cd8f83bde0524a00c"
+  "hash": "9335c94d4bafa890aca98e27b127ca3c349824aa3771c0fd596348b4ddeda119"
 }

@@ -291,6 +291,11 @@ pub struct UserSettings {
     /// only: the API always serves every boost row.
     pub reading_collapse_boosts: bool,
     pub bookmark_folders_enabled: bool,
+    pub posting_default_spoiler_field: bool,
+    pub display_own_posts: bool,
+    pub display_own_boosts: bool,
+    pub hide_interaction_counts: bool,
+
     /// The language on-demand status translation targets; `None` follows
     /// `posting_default_language` (the pre-preference behavior).
     pub reading_translate_language: Option<String>,
@@ -323,6 +328,10 @@ impl Default for UserSettings {
             reading_allow_direct_remote_media: true,
             reading_collapse_boosts: true,
             bookmark_folders_enabled: false,
+            posting_default_spoiler_field: false,
+            display_own_posts: true,
+            display_own_boosts: false,
+            hide_interaction_counts: false,
             reading_translate_language: None,
             timeline_order: TimelineOrder::Published,
             thread_order: ThreadOrder::Tree,
@@ -381,6 +390,8 @@ impl UserSettings {
             "reading:expand:media": self.reading_expand_media.as_str(),
             "reading:expand:spoilers": self.reading_expand_spoilers,
             "reading:autoplay:gifs": self.reading_autoplay_gifs,
+            "displaying:own:posts": self.display_own_posts,
+            "displaying:own:boosts": self.display_own_boosts,
             // Plamenu extension: Mastodon has no such key (its timelines are
             // always publish-time-ordered via snowflake ids).
             "reading:timeline:order": self.timeline_order.as_str(),
@@ -1013,6 +1024,7 @@ pub async fn settings_by_user_id(
                posting_default_content_type, reading_expand_media,
                reading_expand_spoilers, reading_autoplay_gifs,
                reading_allow_direct_remote_media, reading_collapse_boosts, bookmark_folders_enabled,
+               posting_default_spoiler_field, display_own_posts, display_own_boosts, hide_interaction_counts,
                reading_translate_language,
                timeline_order,
                thread_order, noindex, show_application, time_zone
@@ -1039,6 +1051,11 @@ pub async fn settings_by_user_id(
         reading_allow_direct_remote_media: row.reading_allow_direct_remote_media,
         reading_collapse_boosts: row.reading_collapse_boosts,
         bookmark_folders_enabled: row.bookmark_folders_enabled,
+        posting_default_spoiler_field: row.posting_default_spoiler_field,
+        display_own_posts: row.display_own_posts,
+        display_own_boosts: row.display_own_boosts,
+        hide_interaction_counts: row.hide_interaction_counts,
+
         reading_translate_language: row.reading_translate_language,
         timeline_order: TimelineOrder::parse(&row.timeline_order),
         thread_order: ThreadOrder::parse(&row.thread_order),
@@ -1059,6 +1076,7 @@ pub async fn settings_by_account_id(
                posting_default_content_type, reading_expand_media,
                reading_expand_spoilers, reading_autoplay_gifs,
                reading_allow_direct_remote_media, reading_collapse_boosts, bookmark_folders_enabled,
+               posting_default_spoiler_field, display_own_posts, display_own_boosts, hide_interaction_counts,
                reading_translate_language,
                timeline_order,
                thread_order, noindex, show_application, time_zone
@@ -1085,6 +1103,11 @@ pub async fn settings_by_account_id(
         reading_allow_direct_remote_media: row.reading_allow_direct_remote_media,
         reading_collapse_boosts: row.reading_collapse_boosts,
         bookmark_folders_enabled: row.bookmark_folders_enabled,
+        posting_default_spoiler_field: row.posting_default_spoiler_field,
+        display_own_posts: row.display_own_posts,
+        display_own_boosts: row.display_own_boosts,
+        hide_interaction_counts: row.hide_interaction_counts,
+
         reading_translate_language: row.reading_translate_language,
         timeline_order: TimelineOrder::parse(&row.timeline_order),
         thread_order: ThreadOrder::parse(&row.thread_order),
@@ -1195,13 +1218,18 @@ pub async fn update_settings(
             show_application = $14,
             reading_translate_language = $15,
             reading_collapse_boosts = $16,
-            bookmark_folders_enabled = $17
+            bookmark_folders_enabled = $17,
+            posting_default_spoiler_field = $18,
+            display_own_posts = $19,
+            display_own_boosts = $20,
+            hide_interaction_counts = $21
         WHERE id = $1
         RETURNING posting_default_visibility, posting_default_sensitive,
                   posting_default_language, posting_default_quote_policy,
                   posting_default_content_type, reading_expand_media,
                   reading_expand_spoilers, reading_autoplay_gifs,
                   reading_allow_direct_remote_media, reading_collapse_boosts, bookmark_folders_enabled,
+               posting_default_spoiler_field, display_own_posts, display_own_boosts, hide_interaction_counts,
                   reading_translate_language,
                   timeline_order,
                   thread_order, noindex, show_application, time_zone
@@ -1223,6 +1251,11 @@ pub async fn update_settings(
         settings.reading_translate_language,
         settings.reading_collapse_boosts,
         settings.bookmark_folders_enabled,
+        settings.posting_default_spoiler_field,
+        settings.display_own_posts,
+        settings.display_own_boosts,
+        settings.hide_interaction_counts,
+
     )
     .fetch_optional(pool)
     .await?;
@@ -1242,6 +1275,11 @@ pub async fn update_settings(
         reading_allow_direct_remote_media: row.reading_allow_direct_remote_media,
         reading_collapse_boosts: row.reading_collapse_boosts,
         bookmark_folders_enabled: row.bookmark_folders_enabled,
+        posting_default_spoiler_field: row.posting_default_spoiler_field,
+        display_own_posts: row.display_own_posts,
+        display_own_boosts: row.display_own_boosts,
+        hide_interaction_counts: row.hide_interaction_counts,
+
         reading_translate_language: row.reading_translate_language,
         timeline_order: TimelineOrder::parse(&row.timeline_order),
         thread_order: ThreadOrder::parse(&row.thread_order),
@@ -1425,6 +1463,7 @@ pub async fn web_preferences(
 /// the existing unconfigured opt-in default.
 #[derive(Debug, sqlx::FromRow)]
 pub struct WebPreferences {
+    client_data: Option<serde_json::Value>,
     pub locale: Option<String>,
     pub time_zone: Option<String>,
     pub allow_direct_remote_media: bool,
@@ -1432,9 +1471,20 @@ pub struct WebPreferences {
     pub p2p_configured: bool,
 }
 
+impl WebPreferences {
+    /// Resolve client settings from the same snapshot as locale and media permissions.
+    #[must_use]
+    pub fn client_preferences(&self) -> crate::web_setting::ClientPreferences {
+        self.client_data
+            .as_ref()
+            .map_or_default(crate::web_setting::ClientPreferences::from_data)
+    }
+}
+
 impl Default for WebPreferences {
     fn default() -> Self {
         Self {
+            client_data: None,
             locale: None,
             time_zone: None,
             allow_direct_remote_media: false,
@@ -1453,12 +1503,13 @@ pub async fn web_preferences_with_video(
     account_id: i64,
 ) -> Result<WebPreferences, DbError> {
     Ok(sqlx::query_as(
-        "SELECT u.locale, u.time_zone,
+        "SELECT u.locale, u.time_zone, w.data AS client_data,
                 COALESCE(u.reading_allow_direct_remote_media, false) AS allow_direct_remote_media,
                 COALESCE(v.p2p_enabled, true) AS p2p_enabled,
                 COALESCE(v.p2p_configured, false) AS p2p_configured
          FROM (SELECT $1::bigint AS user_id, $2::bigint AS account_id) requested
          LEFT JOIN users u ON u.id = requested.user_id
+         LEFT JOIN web_settings w ON w.user_id = u.id
          LEFT JOIN video_viewer_preferences v ON v.account_id = requested.account_id",
     )
     .bind(user_id)
@@ -1863,6 +1914,15 @@ mod tests {
             .unwrap();
         assert!(initial.p2p_enabled);
         assert!(!initial.p2p_configured);
+        let mut client = initial.client_preferences();
+        client.live_updates = !client.live_updates;
+        crate::web_setting::update_client_preferences(&pool, user.id, client)
+            .await
+            .unwrap();
+        let saved = web_preferences_with_video(&pool, user.id, owner)
+            .await
+            .unwrap();
+        assert_eq!(saved.client_preferences().live_updates, client.live_updates);
         let ordinary_initial = web_preferences(&pool, user.id).await.unwrap();
         assert_eq!(initial.allow_direct_remote_media, ordinary_initial.2);
         assert!(
@@ -2686,6 +2746,10 @@ mod tests {
             reading_allow_direct_remote_media: false,
             reading_collapse_boosts: false,
             bookmark_folders_enabled: true,
+            posting_default_spoiler_field: true,
+            display_own_posts: false,
+            display_own_boosts: true,
+            hide_interaction_counts: true,
             reading_translate_language: Some(" de ".to_owned()),
             timeline_order: TimelineOrder::Received,
             thread_order: ThreadOrder::Flat,
@@ -2719,6 +2783,10 @@ mod tests {
         assert!(!stored.show_application);
         assert!(!stored.reading_collapse_boosts);
         assert!(stored.bookmark_folders_enabled);
+        assert!(stored.posting_default_spoiler_field);
+        assert!(!stored.display_own_posts);
+        assert!(stored.display_own_boosts);
+        assert!(stored.hide_interaction_counts);
 
         let updated = UserSettings {
             posting_default_visibility: PostingDefaultVisibility::Local,

@@ -153,6 +153,7 @@ pub async fn oauth_metadata(State(state): State<AppState>) -> impl IntoResponse 
         "scopes_supported": crate::oauth_app::SUPPORTED_SCOPES,
         "response_types_supported": ["code"],
         "response_modes_supported": ["query"],
+        "prompt_values_supported": ["login", "create"],
         "grant_types_supported": ["authorization_code", "client_credentials"],
         "token_endpoint_auth_methods_supported": ["client_secret_post"],
         "code_challenge_methods_supported": ["S256"],
@@ -197,6 +198,14 @@ async fn nodeinfo(state: &AppState, schema: &str) -> Result<Response, ApiError> 
             == plamenu_db::instance_settings::RegistrationsMode::Open,
     };
     let mut info = NodeInfo::for_plamenu(schema, VERSION, counters);
+    info.metadata.insert(
+        "optInServerDirectory".to_owned(),
+        serde_json::json!(state.config.opt_in_server_directory),
+    );
+    info.metadata.insert(
+        "optInServerRecommendation".to_owned(),
+        serde_json::json!(state.config.opt_in_server_recommendation),
+    );
     // The Pleroma/Mitra-convention instance identity keys crawlers read
     // (fediverse.observer, FediDB) — FEP-0151 instance metadata.
     info.metadata.insert(

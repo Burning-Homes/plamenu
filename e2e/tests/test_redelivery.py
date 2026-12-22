@@ -68,6 +68,7 @@ def _notification_ids(api) -> list:
 
 
 @pytest.mark.federation(
+    peer="pleroma",
     direction="inbound",
     one_way_reason="inbound replay-dedup: a replayed backlog of activities is ignored on re-delivery; a receive-side idempotency guarantee with no outbound counterpart.",
 )
@@ -198,6 +199,7 @@ def test_replayed_backlog_is_ignored(
 
 
 @pytest.mark.federation(
+    peer="pleroma",
     direction="inbound",
     one_way_reason="inbound replay-dedup refinement: de-duplication must not drop a genuine later edit; receive-side only, no outbound counterpart.",
 )

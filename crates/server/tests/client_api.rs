@@ -318,7 +318,12 @@ async fn client_credentials_token_has_no_user(pool: PgPool) {
         Some(token),
     )
     .await;
-    assert_eq!(me.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(me.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(
+        me.json["error"],
+        "This method requires an authenticated user"
+    );
+    assert!(me.json.get("state").is_none());
 }
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
@@ -1119,4 +1124,91 @@ async fn app_registration_accepts_and_normalizes_scopes(pool: PgPool) {
         .unwrap()
         .unwrap();
     assert_eq!(app.scopes, "read read:statuses write");
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn home_filters_before_pagination_in_both_orders(pool: PgPool) {
+    create_user(&pool, "alice", "alice@plamenu.test", "pw").await;
+    let token = user_token(&pool, "alice@plamenu.test", "pw").await;
+    let owner = user::find_by_email(&pool, "alice@plamenu.test")
+        .await
+        .unwrap()
+        .unwrap();
+    let app = test_app(pool.clone());
+    let route = "/api/v1/timelines/home";
+    let mut ids: Vec<Value> = Vec::new();
+    for n in 0..6 {
+        let mut body = json!({"status":format!("test post {n}"),"visibility":"public"});
+        match n {
+            2 => body["in_reply_to_id"] = ids[0].clone(),
+            4 => body["quoted_status_id"] = ids[0].clone(),
+            _ => {}
+        }
+        let post = post_json(app.clone(), "/api/v1/statuses", Some(&token), body).await;
+        assert_eq!(post.status, StatusCode::OK, "{:?}", post.json);
+        ids.push(post.json["id"].clone());
+    }
+    let read_ids = |page: &ApiResponse| {
+        assert_eq!(page.status, StatusCode::OK, "{:?}", page.json);
+        page.json
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| row["id"].clone())
+            .collect::<Vec<_>>()
+    };
+    for order in [
+        user::TimelineOrder::Received,
+        user::TimelineOrder::Published,
+    ] {
+        user::update_settings(
+            &pool,
+            owner.id,
+            user::UserSettings {
+                timeline_order: order,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let url =
+            format!("{route}?limit=2&exclude_replies=true&exclude_quotes=1&exclude_reblogs=0");
+        let first = get(app.clone(), &url, Some(&token)).await;
+        assert_eq!(read_ids(&first), [ids[5].clone(), ids[3].clone()]);
+        let links = first.headers[header::LINK].to_str().unwrap();
+        assert!(links.contains("rel=\"prev\""));
+        let next =
+            url::Url::parse(links.split('>').next().unwrap().trim_start_matches('<')).unwrap();
+        assert!(next.query().unwrap().contains("exclude_quotes=1"));
+        let second = get(
+            app.clone(),
+            &next[url::Position::BeforePath..],
+            Some(&token),
+        )
+        .await;
+        assert_eq!(read_ids(&second), [ids[1].clone(), ids[0].clone()]);
+        let base = ids[0].as_str().unwrap();
+        let oldest = get(app.clone(), &format!("{url}&min_id={base}"), Some(&token)).await;
+        assert_eq!(read_ids(&oldest), [ids[3].clone(), ids[1].clone()]);
+        let newest = get(app.clone(), &format!("{url}&since_id={base}"), Some(&token)).await;
+        assert_eq!(read_ids(&first), read_ids(&newest));
+        let all = get(
+            app.clone(),
+            &format!("{route}?exclude_replies=0&exclude_quotes=false"),
+            Some(&token),
+        )
+        .await;
+        assert_eq!(read_ids(&all).len(), 6);
+    }
+    user::update_settings(
+        &pool,
+        owner.id,
+        user::UserSettings {
+            display_own_posts: false,
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    assert!(read_ids(&get(app, route, Some(&token)).await).is_empty());
 }

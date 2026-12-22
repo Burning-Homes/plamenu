@@ -11,7 +11,7 @@ search for their full `@name@server.example` handle or public profile URL.
 | Task | Where to go |
 | --- | --- |
 | Read accounts you follow | Home; Lists for selected followed accounts |
-| Browse local and federated public posts | Live feeds |
+| Browse local and federated public posts | Public feeds |
 | Find people, communities, posts and videos | [Search and Discover](discovery.md) |
 | Write, reply, quote, schedule or edit | [Posting](posting.md) |
 | Join discussions or organize an event | [Groups and events](groups-and-events.md) |
@@ -25,6 +25,16 @@ Post and profile menus provide follow, reply, quote, boost, favourite, bookmark,
 mute, block and report actions where permitted. Bookmarks keep posts for you;
 favourites also send a social interaction to the author. Private mentions are
 messages addressed to accounts; they are **not end-to-end encrypted**.
+
+Use **Filter Home** to leave replies, boosts or quotes out of the current
+view. Open the filter again to clear it. In **Settings → Preferences** you
+can choose whether Home includes your own posts and boosts. New accounts
+start with own boosts hidden. Existing accounts keep both. You can also
+hide the numbers beside post actions while keeping the buttons available.
+
+Open a post's **More** menu to follow or unfollow its hashtags. For an
+author you already follow, you can show or hide their boosts without
+changing notifications, replies or language choices.
 
 To organize saved posts, turn on **Use bookmark folders** in **Settings →
 Preferences**. **Bookmarks → All Bookmarks** includes everything you saved,

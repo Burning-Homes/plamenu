@@ -417,6 +417,34 @@ fn is_chat_document(path: &str) -> bool {
     })
 }
 
+fn is_public_embed(path: &str) -> bool {
+    path.strip_prefix("/web/statuses/")
+        .and_then(|rest| rest.strip_suffix("/embed"))
+        .is_some_and(|id| id.parse::<i64>().is_ok())
+        || web::music_embeds::is_frame_path(path)
+}
+
+fn set_referrer_policy(headers: &mut axum::http::HeaderMap, private: bool) {
+    use axum::http::{HeaderValue, header};
+    // Keep paths and query strings — password-reset and confirmation links
+    // carry their token there — out of cross-origin referrers. The untrusted
+    // Webxdc origin and explicit sensitive-route responses have the stricter
+    // contract that they send no referrer at all. Preserve only that exact
+    // stronger policy, never an arbitrary handler-supplied weaker policy.
+    let no_referrer = private
+        || headers
+            .get(header::REFERRER_POLICY)
+            .is_some_and(|value| value == "no-referrer");
+    headers.insert(
+        header::REFERRER_POLICY,
+        HeaderValue::from_static(if no_referrer {
+            "no-referrer"
+        } else {
+            "strict-origin-when-cross-origin"
+        }),
+    );
+}
+
 /// Global response hardening. Denies framing of every HTML page except the
 /// public, read-only status and music embeds; this blocks clickjacking of login, OAuth
 /// consent, and settings actions, and marks credential-bearing responses
@@ -434,19 +462,12 @@ async fn security_headers(
     let has_session = web::session::raw_session_token(request.headers()).is_some();
     let sensitive = is_credential_path(request.uri().path());
     let music_share = is_music_share_path(request.uri().path());
-    let embeddable_status = request
-        .uri()
-        .path()
-        .strip_prefix("/web/statuses/")
-        .and_then(|rest| rest.strip_suffix("/embed"))
-        .is_some_and(|id| id.parse::<i64>().is_ok());
     let chat_document = is_chat_document(request.uri().path());
-    let embeddable_music = web::music_embeds::is_frame_path(request.uri().path());
+    let embeddable = chat_document || is_public_embed(request.uri().path());
     let security = RequestSecurityContext::default();
     request.extensions_mut().insert(security.clone());
     let mut response = browser_login_throttle(next.run(request).await, login_locale);
-    let embeddable_response =
-        (embeddable_status || embeddable_music || chat_document) && response.status().is_success();
+    let embeddable_response = embeddable && response.status().is_success();
     let player_frame = response
         .extensions_mut()
         .remove::<web::mirlo::PlayerFrame>();
@@ -473,25 +494,7 @@ async fn security_headers(
             .or_insert(HeaderValue::from_static("private, no-store"));
     }
     let webxdc_runtime = headers.remove("x-plamenu-webxdc-runtime").is_some();
-    // Keep paths and query strings — password-reset and confirmation links
-    // carry their token there — out of cross-origin referrers. The untrusted
-    // Webxdc origin and explicit sensitive-route responses have the stricter
-    // contract that they send no referrer at all. Preserve only that exact
-    // stronger policy, never an arbitrary handler-supplied weaker policy.
-    let no_referrer = chat_document
-        || music_share
-        || webxdc_runtime
-        || headers
-            .get(header::REFERRER_POLICY)
-            .is_some_and(|value| value == "no-referrer");
-    headers.insert(
-        header::REFERRER_POLICY,
-        HeaderValue::from_static(if no_referrer {
-            "no-referrer"
-        } else {
-            "strict-origin-when-cross-origin"
-        }),
-    );
+    set_referrer_policy(headers, chat_document || music_share || webxdc_runtime);
     if is_html && webxdc_runtime {
         // Asset loaders (including Three.js ImageBitmapLoader) fetch local
         // blob/data URLs before decoding them. These schemes do not contact

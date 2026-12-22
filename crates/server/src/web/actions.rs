@@ -2677,6 +2677,35 @@ pub async fn unfollow(
     }
 }
 
+/// Update one flag atomically. A stale card cannot reset other preferences or create a follow.
+pub async fn author_boosts(
+    State(state): State<AppState>,
+    user: WebUser,
+    Path((id, verb)): Path<(i64, String)>,
+    body: Bytes,
+) -> Result<Response, ApiError> {
+    let pairs = form_pairs(&body);
+    if !user.csrf_ok(field(&pairs, "csrf").unwrap_or_default()) {
+        return Ok(csrf_rejection());
+    }
+    let show = match verb.as_str() {
+        "show" => true,
+        "hide" => false,
+        _ => return Err(ApiError::NotFound),
+    };
+    plamenu_db::follow::update_settings(
+        &state.pool,
+        user.current.account.id,
+        id,
+        Some(show),
+        None,
+        None,
+        None,
+    )
+    .await?;
+    Ok(redirect_to(&safe_return(field(&pairs, "return_to"), "/")))
+}
+
 /// `POST /web/accounts/{id}/follow_settings` — the per-follow settings
 /// (M32 plus the replies switch): notify on new posts, show boosts, show
 /// replies, language filter. The checkboxes are absent-when-off and the

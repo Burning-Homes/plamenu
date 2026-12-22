@@ -16,6 +16,10 @@ and [Mastodon-compatible surface](api/index.md), without equating API compatibil
 with ActivityPub interoperability. Preserve source identity, permissions and
 moderation across any new workflow.
 
+The [Mastodon API 12 implementation plan](MASTODON_API_12_PLAN.md) covers
+client registration, account state, Home filters and the related interface
+changes. It includes acceptance criteria for advertising API 12.
+
 A proposal should state the user problem, current behavior, proposed task flow,
 data/security/migration effects, explicit exclusions and how completion will be
 verified. New supported behavior must be documented in the relevant member,

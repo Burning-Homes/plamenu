@@ -65,7 +65,7 @@ impl Default for ClientPreferences {
 }
 
 impl ClientPreferences {
-    fn from_data(data: &Value) -> Self {
+    pub(crate) fn from_data(data: &Value) -> Self {
         let defaults = Self::default();
         let plamenu = data.get("plamenu").and_then(Value::as_object);
         Self {

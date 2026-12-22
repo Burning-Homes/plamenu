@@ -133,7 +133,7 @@ def test_accounts_shapes_match_mastodon(alice, plamenu_api, plamenu_user):
             # Deliberate Plamenu extension: Mastodon keeps the
             # show-posting-app toggle web-UI-only; Plamenu surfaces it in
             # `source` so third-party clients can offer it too (8cf6c84).
-            allow_extra=ACCOUNT_EXT | {"show_application"},
+            allow_extra=ACCOUNT_EXT | {"show_application", "spoiler_field"},
         )
         log("CredentialAccount shape identical")
 

@@ -125,6 +125,9 @@ pub async fn home_stream_recipients(
                   SELECT 1 FROM follows f
                   WHERE f.account_id = v.viewer
                     AND f.target_account_id = $2 AND NOT f.pending))
+          AND (v.viewer <> $2 OR NOT EXISTS (
+                SELECT 1 FROM users u WHERE u.account_id = v.viewer
+                  AND NOT CASE WHEN $3::bigint IS NULL THEN u.display_own_posts ELSE u.display_own_boosts END))
           AND NOT account_hidden(v.viewer, $2)
           AND ($3::bigint IS NULL OR NOT account_hidden(v.viewer, $3))
           AND (v.viewer = $2 OR NOT EXISTS (
@@ -192,6 +195,8 @@ pub async fn tag_follow_stream_recipients(
         JOIN statuses s ON s.id = $2 -- STUBKEEP: delivery-time probe on a live post
         WHERE s.reblog_of_id IS NULL
           AND s.visibility = 'public'
+          AND (v.viewer <> s.account_id OR NOT EXISTS (
+                SELECT 1 FROM users u WHERE u.account_id = v.viewer AND NOT u.display_own_posts))
           AND NOT account_hidden(v.viewer, s.account_id)
           AND (s.in_reply_to_id IS NULL
                OR EXISTS (

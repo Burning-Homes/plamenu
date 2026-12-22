@@ -127,10 +127,8 @@ pub async fn instance_v2(State(state): State<AppState>) -> Result<Json<Value>, A
         "account_domain": account_domain,
         "title": settings.site_title,
         "version": compat_version(),
-        // Mastodon 4.6's API revision marker; clients feature-detect
-        // collections, grouped notifications & co. from it rather than the
-        // version.
-        "api_versions": { "mastodon": 11 },
+        // Client capabilities follow Mastodon 5.0, independent of the version prefix.
+        "api_versions": { "mastodon": 12 },
         "source_url": SOURCE_URL,
         "description": settings.site_short_description,
         "usage": { "users": { "active_month": active_month } },
@@ -152,6 +150,11 @@ pub async fn instance_v2(State(state): State<AppState>) -> Result<Json<Value>, A
             "statuses": statuses_config(&settings),
             "media_attachments": media_attachments_config(),
             "polls": polls_config(&settings),
+            "collections": {
+                "max_items": plamenu_db::collection::MAX_ITEMS,
+                "max_name_length": plamenu_db::collection::NAME_LENGTH_LIMIT,
+                "max_description_length": plamenu_db::collection::DESCRIPTION_LENGTH_LIMIT,
+            },
             "translation": { "enabled": crate::translation::configured(&state) },
             "timelines_access": timelines_access_config(&settings),
             // Clients subscribe to Web Push with this key.

@@ -18,11 +18,16 @@ use super::session::{MaybeWebUser, ensure_web_app};
 use crate::error::ApiError;
 use crate::instance_policy::RemoteIp;
 use crate::registration::{self, SignUpParams};
+use crate::routes::oauth::{
+    self,
+    prompts::{Pending, Prompt},
+};
 use crate::state::AppState;
 
 /// The pre-filled values a failed submission round-trips back into the form.
 #[derive(Default)]
 struct FormValues {
+    pending: Option<Pending>,
     username: String,
     email: String,
     reason: String,
@@ -65,7 +70,7 @@ pub async fn signup_form(
             .await
             .map_err(IntoResponse::into_response)?
     {
-        return Ok(closed_page(&state, locale).await.into_response());
+        return Ok(closed_page(&state, locale, None).await.into_response());
     }
     let values = FormValues {
         invite_code: invite_code.unwrap_or_default(),
@@ -84,12 +89,58 @@ pub async fn signup_form(
     .into_response())
 }
 
-async fn closed_page(state: &AppState, locale: Locale) -> Html {
+/// Render the real signup form on the authorization URL. No callback,
+/// client identity or permissions are taken from the submitted form.
+pub(crate) async fn oauth_signup(
+    state: &AppState,
+    pending: Pending,
+    signed_in: bool,
+    locale: Locale,
+) -> Result<Response, ApiError> {
+    let settings = instance_settings::get(&state.pool).await?;
+    let invite = pending.invite.as_deref().unwrap_or_default().trim();
+    if !invite.is_empty()
+        && plamenu_db::invite::find_valid_by_code(&state.pool, invite)
+            .await?
+            .is_none()
+    {
+        return Err(ApiError::Unauthorized(
+            "Invalid or expired invitation".into(),
+        ));
+    }
+    if invite.is_empty() && !registration::open_for_registrations(state).await? {
+        return Ok(closed_page(state, locale, Some(&pending))
+            .await
+            .into_response());
+    }
+    let values = FormValues {
+        invite_code: invite.to_owned(),
+        pending: Some(pending),
+        ..Default::default()
+    };
+    Ok(signup_page(
+        state,
+        settings.registrations_mode(),
+        settings.min_age,
+        &values,
+        &[],
+        signed_in,
+        locale,
+    )
+    .await
+    .into_response())
+}
+
+async fn closed_page(state: &AppState, locale: Locale, flow: Option<&Pending>) -> Html {
     let content = html! {
         section.auth-card {
             h1 { (locale.text("signup-closed-title")) }
             p { (locale.text("signup-closed-body")) }
-            p { a href="/login" { (locale.text("nav-sign-in")) } }
+            @if let Some(flow) = flow {
+                (cancel_signup(flow, locale))
+            } @else {
+                p { a href="/login" { (locale.text("nav-sign-in")) } }
+            }
         }
     };
     layout::shell_visitor_localized(
@@ -211,6 +262,29 @@ fn signup_identity_fields(
     }
 }
 
+fn signup_consent(flow: &Pending, locale: Locale) -> Html {
+    html! {
+        p.consent-lead {
+            (locale.markup("consent-lead", &[("app", html! { strong { (&flow.app_name) } })]))
+        }
+        ul.consent-scopes {
+            @for scope in flow.request.scope.split_whitespace() {
+                li { code { (scope) } }
+            }
+        }
+        (cancel_signup(flow, locale))
+    }
+}
+
+fn cancel_signup(flow: &Pending, locale: Locale) -> Html {
+    html! {
+        form method="post" action="/signup" {
+            input type="hidden" name="prompt_id" value=(&flow.id);
+            button type="submit" name="cancel" value="1" { (locale.text("consent-deny")) }
+        }
+    }
+}
+
 async fn signup_page(
     state: &AppState,
     mode: RegistrationsMode,
@@ -241,8 +315,13 @@ async fn signup_page(
                     }
                 }
             }
+            @if let Some(flow) = &values.pending {
+                (signup_consent(flow, locale))
+            }
             form.auth-form method="post" action="/signup" {
-                @if !values.invite_code.is_empty() {
+                @if let Some(flow) = &values.pending {
+                    input type="hidden" name="prompt_id" value=(&flow.id);
+                } @else if !values.invite_code.is_empty() {
                     input type="hidden" name="invite_code" value=(values.invite_code);
                 }
                 (signup_identity_fields(state, values, errors, locale))
@@ -290,7 +369,7 @@ async fn signup_page(
                     language=(locale.tag().split('-').next().unwrap_or("en"))
                     aria-invalid=[field_invalid(errors, "altcha").then_some("true")]
                     aria-describedby=[field_description(errors, "altcha", None)] {}
-                button type="submit" { (locale.text("auth-sign-up")) }
+                button type="submit" { (locale.text(if values.pending.is_some() { "signup-authorize" } else { "auth-sign-up" })) }
             }
             script type="module"
                 src={ "/assets/altcha.min.js?v=" (super::assets::ALTCHA_VERSION) } {}
@@ -311,6 +390,8 @@ async fn signup_page(
 
 #[derive(Deserialize)]
 pub struct SignupForm {
+    prompt_id: Option<String>,
+    cancel: Option<String>,
     #[serde(default)]
     username: String,
     #[serde(default)]
@@ -374,6 +455,7 @@ pub async fn altcha_challenge(State(state): State<AppState>) -> Result<Response,
     reason = "the handler preserves form state across origin, proof, and account validation"
 )]
 pub async fn signup_submit(
+    axum::Extension(security): axum::Extension<crate::RequestSecurityContext>,
     State(state): State<AppState>,
     RemoteIp(remote_ip): RemoteIp,
     MaybeWebUser(session): MaybeWebUser,
@@ -396,11 +478,49 @@ pub async fn signup_submit(
         |user| user.locale,
     );
     let settings = instance_settings::get(&state.pool).await.map_err(api_err)?;
+    let pending = form
+        .prompt_id
+        .as_deref()
+        .map(|id| state.oauth_prompts.take(id, &headers, Prompt::Create))
+        .transpose()
+        .map_err(IntoResponse::into_response)?;
+    let mut invite_code = form.invite_code.trim().to_owned();
+    let app = if let Some(flow) = &pending {
+        let app = flow
+            .app(&state)
+            .await
+            .map_err(IntoResponse::into_response)?;
+        oauth::allow_callback_form_action(&security, &flow.request.redirect_uri);
+        if form.cancel.is_some() {
+            let mut response = oauth::deny_authorization(&flow.request, interface_locale)
+                .map_err(IntoResponse::into_response)?;
+            flow.clear_cookie(&mut response)
+                .map_err(IntoResponse::into_response)?;
+            return Ok(response);
+        }
+        invite_code = flow.invite.as_deref().unwrap_or_default().trim().to_owned();
+        if !invite_code.is_empty()
+            && plamenu_db::invite::find_valid_by_code(&state.pool, &invite_code)
+                .await
+                .map_err(api_err)?
+                .is_none()
+        {
+            return Err(
+                ApiError::Unauthorized("Invalid or expired invitation".into()).into_response(),
+            );
+        }
+        app
+    } else {
+        ensure_web_app(&state)
+            .await
+            .map_err(IntoResponse::into_response)?
+    };
     let values = FormValues {
+        pending,
         username: form.username.trim().to_owned(),
         email: form.email.trim().to_owned(),
         reason: form.reason.clone(),
-        invite_code: form.invite_code.trim().to_owned(),
+        invite_code,
         // Normalised so a re-render never re-selects a value the inventory
         // doesn't offer; `NewUser` stores the same normalised form.
         time_zone: crate::time_zones::normalize(&form.time_zone)
@@ -417,6 +537,12 @@ pub async fn signup_submit(
     if (mode != RegistrationsMode::None || !values.invite_code.is_empty())
         && state.altcha.verify_and_consume(&form.altcha).is_err()
     {
+        if let Some(flow) = &values.pending {
+            state
+                .oauth_prompts
+                .insert(flow)
+                .map_err(IntoResponse::into_response)?;
+        }
         let page = signup_page(
             &state,
             mode,
@@ -434,6 +560,12 @@ pub async fn signup_submit(
     }
 
     if form.password != form.password_confirmation {
+        if let Some(flow) = &values.pending {
+            state
+                .oauth_prompts
+                .insert(flow)
+                .map_err(IntoResponse::into_response)?;
+        }
         let page = signup_page(
             &state,
             mode,
@@ -450,9 +582,6 @@ pub async fn signup_submit(
         return Ok((StatusCode::UNPROCESSABLE_ENTITY, page).into_response());
     }
 
-    let app = ensure_web_app(&state)
-        .await
-        .map_err(IntoResponse::into_response)?;
     let signup_locale = crate::auth::accept_language_primary(&headers);
     let result = registration::sign_up(
         &state,
@@ -474,6 +603,16 @@ pub async fn signup_submit(
     .await;
 
     match result {
+        Ok(user) if values.pending.is_some() => {
+            let flow = values.pending.as_ref().expect("checked by match guard");
+            let mut response =
+                oauth::mint_grant(&state, &app, user.id, &flow.request, interface_locale)
+                    .await
+                    .map_err(IntoResponse::into_response)?;
+            flow.clear_cookie(&mut response)
+                .map_err(IntoResponse::into_response)?;
+            Ok(response)
+        }
         // Which page fits depends on what the sign-up still has pending: a
         // mailed confirmation, the approval queue, or nothing at all — a
         // ready account is signed in on the spot (joining the switcher
@@ -492,6 +631,12 @@ pub async fn signup_submit(
         .await),
         Err(ApiError::Validation { details, .. }) => {
             let errors = validation_messages(&details, interface_locale);
+            if let Some(flow) = &values.pending {
+                state
+                    .oauth_prompts
+                    .insert(flow)
+                    .map_err(IntoResponse::into_response)?;
+            }
             let page = signup_page(
                 &state,
                 mode,
@@ -505,7 +650,17 @@ pub async fn signup_submit(
             Ok((StatusCode::UNPROCESSABLE_ENTITY, page).into_response())
         }
         Err(ApiError::Forbidden(_)) => {
-            Ok(closed_page(&state, interface_locale).await.into_response())
+            if let Some(flow) = &values.pending {
+                state
+                    .oauth_prompts
+                    .insert(flow)
+                    .map_err(IntoResponse::into_response)?;
+            }
+            Ok(
+                closed_page(&state, interface_locale, values.pending.as_ref())
+                    .await
+                    .into_response(),
+            )
         }
         Err(other) => Err(other.into_response()),
     }

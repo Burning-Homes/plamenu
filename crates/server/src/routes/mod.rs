@@ -75,12 +75,13 @@ mod remote_cache_store;
 mod reports;
 pub(crate) mod scheduled_statuses;
 pub(crate) mod search;
+pub(crate) mod server_checks;
 pub(crate) mod statuses;
 mod statuses_api;
 mod streaming;
 pub(crate) mod suggestions;
 pub(crate) mod tags;
-mod timelines;
+pub(crate) mod timelines;
 mod trends;
 mod video;
 pub(crate) mod video_playlists;
@@ -694,6 +695,7 @@ fn media_routes() -> Router<AppState> {
 fn admin_routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/admin/accounts", get(admin_accounts::index_v1))
+        .route("/api/v2/admin/server_checks", get(server_checks::index))
         .route("/api/v2/admin/accounts", get(admin_accounts::index_v2))
         .route(
             "/api/v1/admin/accounts/{id}",

@@ -125,7 +125,9 @@
 "stream/route_status_1" = { ms = 14.3, calibrated = "2026-07-28" }
 "stream/route_status_50" = { ms = 579, ratio_of = "stream/route_status_1", ratio = 61.0, calibrated = "2026-07-28" }
 "web/web_explore" = { ms = 24.2, queries = 42, bytes = 201098, calibrated = "2026-08-22" }
-"web/web_home" = { ms = 42.8, queries = 45, bytes = 195513, calibrated = "2026-08-22" }
+# Session settings share one lookup. The Home provenance query also supplies
+# author and tag menu state. Query count measured on 2026-12-22.
+"web/web_home" = { ms = 42.8, queries = 44, bytes = 195513, calibrated = "2026-08-22" }
 "web/web_list" = { ms = 70.6, queries = 44, bytes = 203035, calibrated = "2026-08-22" }
 
 # Current 40-item inbox, including advancing the read marker and all controls.

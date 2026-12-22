@@ -16,7 +16,7 @@ dataset changes can lower counts without improving code.
 | `ingest-thread-ancestor-backfill` | low | 5 ancestors | Each missing ancestor requires guarded network fetch and full ingest. |
 | `music-download-selections` | medium | up to 51 downloads × 500 selected items | Rechecks container and playable access for the owner; do not reuse a stale authorization result. |
 
-See the [November pass](PERFORMANCE-2026-11.md) for workload sizes, measured
+See the [November pass](https://codefloe.com/plamenu/plamenu/src/branch/main/docs/PERFORMANCE-2026-11.md) for workload sizes, measured
 fixes, and additional read and worker paths to investigate.
 
 ## Details

@@ -62,6 +62,8 @@
 - [Contributing](contributing/index.md)
 - [Development and checks](DEVELOPMENT.md)
   - [Interoperability testing](INTEROPERABILITY.md)
+    - [Mastodon 5 comparison](MASTODON_5.md)
+    - [Mastodon API 12 plan and progress](MASTODON_API_12_PLAN.md)
   - [Accessibility requirements](ACCESSIBILITY.md)
   - [Accessibility release verification](ACCESSIBILITY_RELEASE.md)
   - [Video scale verification](VIDEO_SCALE_VERIFICATION.md)

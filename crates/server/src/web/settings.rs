@@ -910,6 +910,10 @@ pub async fn preferences(
                     &interface_locale.text("settings-preferences-sensitive"),
                     &interface_locale.text("settings-preferences-sensitive-hint"),
                     settings.posting_default_sensitive))
+                (checkbox("posting_default_spoiler_field",
+                    &interface_locale.text("settings-posting-default-spoiler-field"),
+                    &interface_locale.text("settings-posting-default-spoiler-field-hint"),
+                    settings.posting_default_spoiler_field))
                 (checkbox("show_application",
                     &interface_locale.text("settings-preferences-show-application"),
                     &interface_locale.text("settings-preferences-show-application-hint"),
@@ -957,6 +961,18 @@ pub async fn preferences(
                     &interface_locale.text("settings-preferences-direct-media"),
                     &interface_locale.text("settings-preferences-direct-media-hint"),
                     settings.reading_allow_direct_remote_media))
+                (checkbox("display_own_posts",
+                    &interface_locale.text("settings-display-own-posts"),
+                    &interface_locale.text("settings-display-own-posts-hint"),
+                    settings.display_own_posts))
+                (checkbox("display_own_boosts",
+                    &interface_locale.text("settings-display-own-boosts"),
+                    &interface_locale.text("settings-display-own-boosts-hint"),
+                    settings.display_own_boosts))
+                (checkbox("hide_interaction_counts",
+                    &interface_locale.text("settings-hide-interaction-counts"),
+                    &interface_locale.text("settings-hide-interaction-counts-hint"),
+                    settings.hide_interaction_counts))
                 (checkbox("bookmark_folders_enabled",
                     &interface_locale.text("bookmark-folders-enable"),
                     &interface_locale.text("bookmark-folders-enable-hint"),
@@ -1046,6 +1062,11 @@ pub async fn update_preferences_action(
         reading_autoplay_gifs: checked(&pairs, "reading_autoplay_gifs"),
         reading_allow_direct_remote_media: checked(&pairs, "reading_allow_direct_remote_media"),
         bookmark_folders_enabled: checked(&pairs, "bookmark_folders_enabled"),
+        posting_default_spoiler_field: checked(&pairs, "posting_default_spoiler_field"),
+        display_own_posts: checked(&pairs, "display_own_posts"),
+        display_own_boosts: checked(&pairs, "display_own_boosts"),
+        hide_interaction_counts: checked(&pairs, "hide_interaction_counts"),
+
         reading_collapse_boosts: checked(&pairs, "reading_collapse_boosts"),
         reading_translate_language: stored.reading_translate_language.clone(),
         timeline_order: TimelineOrder::parse(field(&pairs, "timeline_order").unwrap_or_default()),

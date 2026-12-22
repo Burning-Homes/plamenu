@@ -34,7 +34,11 @@ pub(crate) async fn announcements_json(
     }
     let ids: Vec<i64> = announcements.iter().map(|a| a.id).collect();
 
-    let reactions = announcement::reactions_for(&state.pool, &ids, Some(viewer)).await?;
+    let reactions = if state.config.announcement_reactions {
+        announcement::reactions_for(&state.pool, &ids, Some(viewer)).await?
+    } else {
+        std::collections::HashMap::default()
+    };
     let read: std::collections::HashSet<i64> =
         announcement::muted_announcement_ids(&state.pool, viewer, &ids)
             .await?
@@ -55,6 +59,16 @@ pub async fn index(
     )))
 }
 
+pub(crate) fn require_reactions(state: &AppState) -> Result<(), ApiError> {
+    if state.config.announcement_reactions {
+        Ok(())
+    } else {
+        Err(ApiError::BadRequest(
+            "Emoji reactions are currently not supported on this server".into(),
+        ))
+    }
+}
+
 /// Adds `account_id`'s reaction to a published announcement — the shared core
 /// of the API `react` handler and the web verb. Idempotent; enforces the
 /// distinct-emoji cap and broadcasts the streaming event on a fresh insert.
@@ -64,6 +78,7 @@ pub(crate) async fn add_reaction(
     announcement_id: i64,
     name: &str,
 ) -> Result<(), ApiError> {
+    require_reactions(state)?;
     let ann = announcement::find_published(&state.pool, announcement_id)
         .await?
         .ok_or(ApiError::NotFound)?;
@@ -108,6 +123,7 @@ pub(crate) async fn remove_reaction(
     announcement_id: i64,
     name: &str,
 ) -> Result<(), ApiError> {
+    require_reactions(state)?;
     let ann = announcement::find_published(&state.pool, announcement_id)
         .await?
         .ok_or(ApiError::NotFound)?;

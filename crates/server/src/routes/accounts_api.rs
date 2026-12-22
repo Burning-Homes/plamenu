@@ -29,13 +29,9 @@ const MAX_LIMIT: i64 = 40;
 /// `GET /api/v1/accounts/verify_credentials`.
 pub async fn verify_credentials(
     State(state): State<AppState>,
-    current: CurrentUser,
+    crate::auth::CredentialOwner(current): crate::auth::CredentialOwner,
+    locale: crate::web::i18n::Locale,
 ) -> Result<Json<Value>, ApiError> {
-    // Mastodon allows either `read` (or finer) or the dedicated `profile`
-    // scope for this endpoint.
-    if current.require_scope("read:accounts").is_err() {
-        current.require_scope("profile")?;
-    }
     let entity = account_json(
         &state.pool,
         &state.config.domain,
@@ -47,7 +43,15 @@ pub async fn verify_credentials(
         .await?
         .unwrap_or_default();
     Ok(Json(
-        with_source(&state.pool, entity, &current.account, &settings).await?,
+        with_source(
+            &state.pool,
+            entity,
+            &current.account,
+            &settings,
+            &current.user,
+            locale,
+        )
+        .await?,
     ))
 }
 
@@ -106,6 +110,7 @@ pub(crate) fn apply_text_param(
 pub(crate) struct SourceChanges {
     privacy: Option<String>,
     sensitive: Option<bool>,
+    spoiler_field: Option<bool>,
     language: Option<String>,
     quote_policy: Option<String>,
     show_application: Option<bool>,
@@ -115,6 +120,7 @@ impl SourceChanges {
     fn any(&self) -> bool {
         self.privacy.is_some()
             || self.sensitive.is_some()
+            || self.spoiler_field.is_some()
             || self.language.is_some()
             || self.quote_policy.is_some()
             || self.show_application.is_some()
@@ -130,6 +136,9 @@ impl SourceChanges {
                 ));
             }
             settings.posting_default_visibility = user::PostingDefaultVisibility::parse(&privacy);
+        }
+        if let Some(open) = self.spoiler_field {
+            settings.posting_default_spoiler_field = open;
         }
         if let Some(sensitive) = self.sensitive {
             settings.posting_default_sensitive = sensitive;
@@ -160,6 +169,7 @@ fn apply_source_param(sources: &mut SourceChanges, key: &str, value: &str) -> bo
     };
     match rest {
         "privacy]" => sources.privacy = Some(value.to_owned()),
+        "spoiler_field]" => sources.spoiler_field = Some(truthy(Some(value))),
         "sensitive]" => sources.sensitive = Some(truthy(Some(value))),
         "language]" => sources.language = Some(value.to_owned()),
         "quote_policy]" => sources.quote_policy = Some(value.to_owned()),
@@ -311,6 +321,11 @@ async fn parse_profile_request(
                 sources.privacy = source_str("privacy");
                 sources.language = source_str("language");
                 sources.quote_policy = source_str("quote_policy");
+                sources.spoiler_field = match source.get("spoiler_field") {
+                    Some(Value::Bool(flag)) => Some(*flag),
+                    Some(Value::String(s)) => Some(truthy(Some(s))),
+                    _ => None,
+                };
                 sources.sensitive = match source.get("sensitive") {
                     Some(Value::Bool(flag)) => Some(*flag),
                     Some(Value::String(s)) => Some(truthy(Some(s))),
@@ -368,7 +383,15 @@ pub async fn update_credentials(
             .ok_or(ApiError::NotFound)?;
     }
     Ok(Json(
-        with_source(&state.pool, entity, &updated, &settings).await?,
+        with_source(
+            &state.pool,
+            entity,
+            &updated,
+            &settings,
+            &current.user,
+            crate::web::i18n::Locale::default(),
+        )
+        .await?,
     ))
 }
 
@@ -439,7 +462,15 @@ async fn delete_profile_image(
         .await?
         .unwrap_or_default();
     Ok(Json(
-        with_source(&state.pool, entity, &updated, &settings).await?,
+        with_source(
+            &state.pool,
+            entity,
+            &updated,
+            &settings,
+            &current.user,
+            crate::web::i18n::Locale::default(),
+        )
+        .await?,
     ))
 }
 

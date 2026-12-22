@@ -374,6 +374,7 @@ async fn overview(State(state): State<AppState>, admin: WebAdmin) -> Html {
     } else {
         None
     };
+    let checks = crate::routes::server_checks::checks(&state, &admin.role, admin.user.locale).await;
     let dashboard = if admin.role.can(permission::VIEW_DASHBOARD) {
         dashboard_metrics(admin.user.locale, &state).await
     } else {
@@ -481,6 +482,25 @@ async fn overview(State(state): State<AppState>, admin: WebAdmin) -> Html {
         }
         @if let Some(retention) = retention {
             (retention)
+        }
+        @if !checks.is_empty() {
+            section id="server-health" {
+                h2 { (admin.user.locale.text("staff-server-health")) }
+                dl {
+                    @for check in &checks {
+                        dt { strong { (&check.title) } @if check.ignored { " " (admin.user.locale.text("staff-check-ignored")) } }
+                        dd {
+                            @if let Some(url) = check.setup_url {
+                                a href=(url) { (&check.explanation) }
+                            } @else {
+                                (&check.explanation)
+                            }
+                            " " small { (admin.user.locale.text("staff-check-time")) " "
+                                (clock.element_iso(&check.checked_at)) }
+                        }
+                    }
+                }
+            }
         }
         @if let Some(dashboard) = dashboard {
             (dashboard)
