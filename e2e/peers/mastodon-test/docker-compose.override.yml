@@ -29,6 +29,7 @@ services:
           - funkwhale.local
           - songhive.local
           - bookwyrm.local
+          - pixelfed.local
           - doomed.local
           - plamenu2.local
 

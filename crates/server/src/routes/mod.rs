@@ -69,6 +69,7 @@ mod p2p_tracker;
 pub(crate) mod params;
 mod pleroma_reactions;
 mod polls_api;
+mod post_collections;
 mod progressive;
 mod push;
 pub(crate) mod registrations;
@@ -137,7 +138,7 @@ pub(crate) async fn local_actor_account(
 
 /// Rejects requests whose `Accept` header does not ask for an `ActivityPub`
 /// representation — the gate on every server-to-server GET endpoint.
-fn require_ap_accept(headers: &HeaderMap) -> Result<(), ApiError> {
+pub(crate) fn require_ap_accept(headers: &HeaderMap) -> Result<(), ApiError> {
     if ap_requested(headers) {
         Ok(())
     } else {
@@ -400,6 +401,25 @@ fn account_routes() -> Router<AppState> {
 /// Account collections (Mastodon 4.6 / FEP-7aa9): CRUD and membership.
 fn collection_routes() -> Router<AppState> {
     Router::new()
+        .route(
+            "/api/v1/accounts/{id}/post_collections",
+            get(post_collections::index),
+        )
+        .route("/api/v1/post_collections", post(post_collections::create))
+        .route(
+            "/api/v1/post_collections/{id}",
+            get(post_collections::show)
+                .patch(post_collections::update)
+                .delete(post_collections::delete),
+        )
+        .route(
+            "/api/v1/post_collections/{id}/items",
+            post(post_collections::add),
+        )
+        .route(
+            "/api/v1/post_collections/{id}/items/{sid}",
+            axum::routing::delete(post_collections::remove).patch(post_collections::reorder),
+        )
         .route("/api/v1/collections", post(account_collections::create))
         .route(
             "/api/v1/collections/{id}",
@@ -1313,6 +1333,22 @@ pub fn router(state: AppState) -> Router {
         .route(
             "/ap/accounts/{username}/collections/tags",
             get(actors::get_featured_tags),
+        )
+        .route(
+            "/users/{username}/post_collections",
+            get(crate::post_collections::index_ap),
+        )
+        .route(
+            "/users/{username}/pinned_collections",
+            get(crate::post_collections::index_ap),
+        )
+        .route(
+            "/ap/accounts/{username}/post_collections",
+            get(crate::post_collections::index_ap),
+        )
+        .route(
+            "/ap/accounts/{username}/pinned_collections",
+            get(crate::post_collections::index_ap),
         )
         .route(
             "/users/{username}/featured_collections",

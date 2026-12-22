@@ -297,6 +297,10 @@ pub struct Actor {
     /// The account's `featuredCollections` endpoint (FEP-7aa9). Emitted as a
     /// bare property, like Mastodon (no JSON-LD term defines it).
     pub featured_collections: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub post_collections: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pinned_collections: Option<String>,
     /// Public Video playlists (`PeerTube` collection discovery).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub playlists: Option<String>,
@@ -619,6 +623,8 @@ impl Actor {
             featured: urls.featured,
             featured_tags: urls.featured_tags,
             featured_collections: urls.featured_collections,
+            post_collections: None,
+            pinned_collections: None,
             playlists: None,
             library: None,
             published: params.published.clone(),
@@ -811,6 +817,10 @@ pub struct RemoteActor {
     /// collection object. Read on actor refresh to populate `in_collections`.
     #[serde(default)]
     pub featured_collections: Option<Value>,
+    #[serde(default)]
+    pub post_collections: Option<Value>,
+    #[serde(default)]
+    pub pinned_collections: Option<Value>,
     /// Locked account; absent on actors that never lock.
     #[serde(default)]
     pub manually_approves_followers: bool,

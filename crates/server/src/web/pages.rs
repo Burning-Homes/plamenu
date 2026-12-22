@@ -1247,6 +1247,11 @@ async fn profile_tab_view_sorted(
     }
     let identity_proofs = crate::identity::list(state, &account).await?;
     let manage_group = group_manage_href(state, session.as_ref(), &account).await?;
+    let post_lists = if first_page {
+        super::post_collections::profile(state, &account, viewer_id, locale).await?
+    } else {
+        html! {}
+    };
     let actor_connections =
         super::actor_profiles::panel(state, &account, session.as_ref(), locale).await?;
     // A moderator of this (local) group gets the per-post Moderate actions in
@@ -1261,6 +1266,7 @@ async fn profile_tab_view_sorted(
             @if silenced { (silenced_notice(locale)) }
             (profile_header(&account_entity, session.as_ref(), relation.as_ref(), &sanctions, &posted_languages, None, &ctx.clock, locale))
             (actor_connections)
+            (post_lists)
             @if video_channel && account.is_local() {
                 p {
                     a href=(format!("/videos/explore?channel={}", account.id)) {
@@ -4726,7 +4732,8 @@ async fn search_by_url(
     state: &AppState,
     q: &str,
     viewer_id: Option<i64>,
-) -> Result<(Vec<Value>, Vec<Value>, Option<(String, String)>), ApiError> {
+    locale: Locale,
+) -> Result<(Vec<Value>, Vec<Value>, Option<Html>), ApiError> {
     let (mut accounts, mut statuses) = (Vec::new(), Vec::new());
     let mut collection = None;
     match resolve_web_url(state, q, viewer_id).await? {
@@ -4748,15 +4755,28 @@ async fn search_by_url(
             )
             .await?;
         }
+        Some(crate::routes::search::UrlResource::PostCollection(c)) => {
+            let owner = crate::post_collections::owner(state, c.owner_id, viewer_id).await?;
+            let handle = crate::entities::account_display_acct(&state.config.domain, &owner);
+            collection = Some(html! {
+                section.results {
+                    h2 { (locale.text("pc-title")) }
+                    (super::post_collections::entry(&c, locale, Some(&handle)))
+                }
+            });
+        }
         Some(crate::routes::search::UrlResource::Collection(c, owner)) => {
-            collection = Some((
-                format!(
-                    "{}/collections/{}",
-                    account_local_path(&owner, &state.config.domain),
-                    c.id
-                ),
-                c.name,
-            ));
+            let path = format!(
+                "{}/collections/{}",
+                account_local_path(&owner, &state.config.domain),
+                c.id
+            );
+            collection = Some(html! {
+                section.results {
+                    h2 { (locale.text("collections-title")) }
+                    a href=(path) { (c.name) }
+                }
+            });
         }
         None => {}
     }
@@ -4789,7 +4809,7 @@ pub async fn search(
     let mut collection = None;
     let is_url = q.starts_with("https://") || q.starts_with("http://");
     if !q.is_empty() && is_url && viewer_id.is_some() {
-        (accounts, statuses, collection) = search_by_url(&state, &q, viewer_id).await?;
+        (accounts, statuses, collection) = search_by_url(&state, &q, viewer_id, locale).await?;
     } else if !q.is_empty() {
         // Same account search the API (`/api/v2/search`) uses: an exact
         // `user@domain` match first — webfinger-resolved for signed-in
@@ -4903,9 +4923,7 @@ pub async fn search(
             } @else if !has_results {
                 p.empty { (empty_result_message.as_deref().unwrap_or_default()) }
             } @else {
-                @if let Some((path,name))=&collection {
-                    section.results { h2 { (locale.text("collections-title")) } a href=(path) { (name) } }
-                }
+                @if let Some(result) = collection { (result) }
                 @if !accounts.is_empty() {
                     section.results {
                         h2 { (locale.text("page-search-people")) }
@@ -4996,6 +5014,7 @@ pub async fn go(
         Some(UrlResource::Account(account)) => {
             Some(account_local_path(&account, &state.config.domain))
         }
+        Some(UrlResource::PostCollection(c)) => Some(c.path()),
         Some(UrlResource::Collection(c, owner)) => Some(format!(
             "{}/collections/{}",
             account_local_path(&owner, &state.config.domain),

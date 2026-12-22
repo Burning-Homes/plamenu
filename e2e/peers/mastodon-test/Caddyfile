@@ -174,3 +174,8 @@ songhive.local {
 	tls internal
 	reverse_proxy songhive-web:8000
 }
+
+pixelfed.local {
+	tls internal
+	reverse_proxy pixelfed-web:8080
+}

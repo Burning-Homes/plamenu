@@ -374,6 +374,28 @@ the normal rate limits and delivery assertions intact.
 See [`docs/INTEROPERABILITY.md`](../docs/INTEROPERABILITY.md) for the scope of
 the release matrix and how to report a peer-specific correctness gap.
 
+## Pixelfed photo and post collection peer
+
+Pixelfed is required by the full matrix. Provision the pinned source, shared
+Mastodon Caddy proxy and host entry for `pixelfed.local` first. The fixture
+copies default profile images from the pinned tree because the image omits them.
+After adding the alias to an existing fleet, run `./dev up mastodon` to apply
+the proxy changes. Then run
+
+```sh
+./dev up pixelfed
+./dev e2e tests/test_pixelfed_federation.py -v
+```
+
+The fixture uses the official Pixelfed v0.16.0-beta1 image pinned by digest,
+MariaDB, Redis and a Horizon worker. Only the local TLS proxy address is
+allowed for private federation requests. Set `PIXELFED_TEST_SUBNET` if
+`10.234.243.0/24` is taken. The disposable login at `https://pixelfed.local`
+is `petra` with password `pixelfed-petra-pass-123`. Startup refreshes the
+ignored `.petra-token`. Keep the generated `.env` with the volumes.
+`./dev down pixelfed` preserves them. See [the protocol notes](PIXELFED.md)
+for tested behavior, limitations and a proposed Plamenu reader and publisher.
+
 ## BookWyrm reading peer
 
 `./dev up bookwyrm` starts and seeds BookWyrm 0.9.3 at

@@ -68,6 +68,7 @@ server settings and test the endpoints your client uses.
   reviewed hashtags. Exact names still match unless hidden from listings.
   To look up a shared account collection, send its URL as `q` with
   `resolve=true` and an authenticated token. Read the `collections` array.
+  For [post collections](#post-collections), read `post_collections` when present.
 - `GET /api/v1/mutes` includes `mute_expires_at` on each returned account.
   A permanent mute has a null expiry.
 
@@ -158,6 +159,33 @@ are short-lived and local to the serving process. The crawl survives a restart.
 Test authentication, timelines, posting, uploads, and notifications against the
 exact Plamenu version you intend to support. Plamenu-specific APIs may change
 incompatibly during the experimental release series.
+
+## Post collections
+
+A post collection is an ordered list of public original posts. Each post
+retains its author. Clients can mix text, articles, events, polls and media in
+one list. Removing a reference leaves the original intact.
+
+| Client request | Result |
+| --- | --- |
+| `GET /api/v1/accounts/{id}/post_collections` | Actor's lists, including private lists for the owner |
+| `POST /api/v1/post_collections` | Create with `title`, optional `description`, `visibility`, `pinned`, `sensitive` and initial `status_id` |
+| `GET /api/v1/post_collections/{id}` | Metadata and 20 statuses per page, starting at `page=1`. Use `refresh=true` to revalidate a remote snapshot |
+| `PATCH` or `DELETE /api/v1/post_collections/{id}` | Edit metadata or delete |
+| `POST /api/v1/post_collections/{id}/items` | Append a public original by `status_id` |
+| `PATCH /api/v1/post_collections/{id}/items/{status_id}` | Move using `direction=up` or `direction=down` |
+| `DELETE /api/v1/post_collections/{id}/items/{status_id}` | Remove as curator or withdraw as post author |
+| `GET /api/v2/search?resolve=true&q=…` | Exact URL matches in `post_collections`, separate from account `collections` |
+
+Use an authenticated token with `read:collections` to browse and
+`write:collections` to make changes. Reading status bodies also requires
+`read:statuses`. Send IDs as decimal strings. The local `id` identifies a
+collection on this server. Share the canonical `uri` with other servers.
+
+Visibility defaults to `private`. Choose `public` to publish. Each account
+can have up to 100 collections with up to 200 posts each and can pin six
+public collections. Remote posts that cannot be resolved may appear on a
+later refresh. Remote servers may restrict the types they display.
 
 ## Video playlists (experimental)
 

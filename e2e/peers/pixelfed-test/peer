@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+compose() { docker compose -f compose.yml "$@"; }
+case "${1:-up}" in
+  up)
+    umask 077
+    if [[ ! -e .env ]]; then
+      printf 'APP_KEY=base64:%s\nDB_PASSWORD=%s\n' \
+        "$(openssl rand -base64 32)" "$(openssl rand -hex 24)" >.env
+    fi
+    # Permit only the shared TLS proxy through Pixelfed's private-IP filter.
+    if [[ -z ${PIXELFED_PROXY_IP:-} ]]; then
+      proxy=$(cd ../mastodon-test && docker compose ps -q caddy)
+      [[ -n "$proxy" ]] || { echo 'Start the Mastodon proxy first' >&2; exit 1; }
+      # Follow the selected Compose project even with a custom project name.
+      read -r PIXELFED_SHARED_NETWORK PIXELFED_PROXY_IP < <(
+        docker inspect -f '{{range $name, $net := .NetworkSettings.Networks}}{{range $net.Aliases}}{{if eq . "pixelfed.local"}}{{println $name $net.IPAddress}}{{end}}{{end}}{{end}}' "$proxy"
+      ) || { echo 'Recreate the shared proxy with ./dev up mastodon' >&2; exit 1; }
+      export PIXELFED_SHARED_NETWORK PIXELFED_PROXY_IP
+    fi
+    [[ -f ${PIXELFED_CA:-../mastodon-test/ca-bundle.crt} ]] || {
+      echo 'Missing local CA bundle. Start the Mastodon proxy first.' >&2
+      exit 1
+    }
+    compose run --rm -T pixelfed-web php artisan migrate --force
+    compose up -d --wait pixelfed-web
+    compose exec -T pixelfed-web sh -ec '
+      test -L public/storage || php artisan storage:link
+      php artisan instance:actor
+      test -f storage/oauth-private.key || php artisan passport:keys
+    '
+    # The upstream image omits these default profile assets from storage.
+    git -C ../pixelfed-source archive HEAD storage/app/public/{avatars,headers} |
+      compose exec -T pixelfed-web tar -xf -
+    token=$(compose exec -T pixelfed-web php <seed.php)
+    [[ "$token" == eyJ* ]] || { echo 'Pixelfed token setup failed' >&2; exit 1; }
+    printf '%s' "$token" >.petra-token
+    compose up -d --wait worker
+    ;;
+  down) compose down ;;
+  status) compose ps ;;
+  logs) shift; compose logs -f "$@" ;;
+  *) echo 'usage: peer {up|down|status|logs}' >&2; exit 2 ;;
+esac

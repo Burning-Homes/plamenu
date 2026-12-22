@@ -7,11 +7,16 @@ const layout = readFileSync(new URL('../../crates/server/src/web/layout.rs', imp
 const primary = layout.slice(layout.indexOf('fn primary_nav('), layout.indexOf('fn anon_primary_nav('));
 const staffCount = [...primary.matchAll(/\(nav_link\(|a\.nav-link\s/g)].length;
 const icon = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>';
-const labels = ['Home', 'Public feeds', 'Search', 'Notifications', 'Messages', 'Bookmarks', 'Favourites', 'Custom Feeds', 'Groups', 'Music', 'Videos', 'Apps', 'People', 'Discover', 'Settings', 'Admin'];
+const labels = ['Home', 'Public Feeds', 'Search', 'Notifications', 'Messages', 'Bookmarks', 'Post Collections', 'Favourites', 'Custom Feeds', 'Groups', 'Music', 'Videos', 'Apps', 'People', 'Discover', 'Settings', 'Admin'];
 const menu = count => Array.from({ length: count }, (_, index) => `<a class="nav-link" href="#destination-${index}" aria-label="${labels[index] || `Destination ${index}`}">${icon}<span class="nav-link__label">${labels[index] || `Destination ${index}`}</span></a>`).join('');
 const contents = count => `<a class="brand" href="#home"><span class="brand__mark">P</span><span class="brand__name">Plamenu</span></a>
   <nav class="nav" aria-label="Primary">${menu(count)}</nav><a class="compose-btn" href="#compose">${icon}<span>New post</span></a>
   <div class="account"><a class="account__link" href="#profile"><img class="account__avatar" alt="" width="32" height="32" src="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg'/%3E"><span class="account__name">Also lnkr</span><span class="account__handle">@lnkr</span></a><a class="account__switch" href="#switch" aria-label="Switch account">${icon}</a><form class="logout"><button class="logout__btn" title="Sign out">${icon}</button></form></div>`;
+
+// These pages and assets are entirely served by page.route. Sending the
+// live fixture's localhost Origin to plamenu-nav.test causes Chromium to
+// reject both the stylesheet and the script before interception.
+test.use({ extraHTTPHeaders: {} });
 
 async function fixture(page, count = staffCount, { holdBundle = false } = {}) {
   const errors = [];

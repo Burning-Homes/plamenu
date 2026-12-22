@@ -105,6 +105,111 @@
     restoreActionFocus(button, hadFocus);
   }
 
+  // Keep the post nodes (including playing media, polls and open disclosures)
+  // when the server changes their order. Only a page boundary needs new cards.
+  function updateCollection(list, next, button) {
+    const current = list.querySelector(".pc-contents");
+    const feed = current.querySelector(".feed");
+    const rows = [...feed.children];
+    const item = button.closest(".pc-item");
+    const index = rows.indexOf(item);
+    const focus = document.activeElement === button;
+    const incoming = [...next.querySelector(".feed").children];
+    const ids = new Set(incoming.map(row => row.dataset.pcId));
+    const existing = new Map(rows.map(row => [row.dataset.pcId, row]));
+    for (const row of rows) {
+      if (!ids.has(row.dataset.pcId)) row.remove();
+    }
+    incoming.forEach((fresh, i) => {
+      const row = existing.get(fresh.dataset.pcId);
+      const before = feed.children[i] || null;
+      if (!row) {
+        feed.insertBefore(fresh, before);
+        enhance(fresh);
+        return;
+      }
+      if (row !== before) {
+        if (feed.moveBefore) feed.moveBefore(row, before);
+        else feed.insertBefore(row, before);
+      }
+      const tools = row.querySelector(".pc-tools");
+      const updated = fresh.querySelector(".pc-tools");
+      if (tools && updated) {
+        tools.elements.page.value = updated.elements.page.value;
+        for (const control of tools.querySelectorAll(".pc-order button")) {
+          control.disabled = updated.querySelector('[value="' + control.value + '"]').disabled;
+        }
+      }
+    });
+    current.querySelector("nav")?.remove();
+    if (next.querySelector("nav")) current.append(next.querySelector("nav"));
+    if (!incoming.length) current.replaceWith(next);
+    if (current.dataset.page !== next.dataset.page) {
+      current.dataset.page = next.dataset.page;
+      const url = new URL(location.href);
+      if (next.dataset.page === "1") url.searchParams.delete("page");
+      else url.searchParams.set("page", next.dataset.page);
+      history.replaceState(history.state, "", url);
+    }
+    if (!focus) return;
+    const neighbor = feed.children[index] || feed.lastElementChild;
+    const target = item.isConnected
+      ? (button.disabled ? item.querySelector(".pc-order button:enabled") : button)
+      : neighbor?.querySelector(".pc-tools button:enabled");
+    const fallback = neighbor || next.querySelector("p");
+    if (!target && fallback) fallback.tabIndex = -1;
+    const anchor = target || fallback;
+    anchor?.focus({ preventScroll: true });
+    anchor?.scrollIntoView({ block: "nearest" });
+  }
+
+  function bindCollectionForms(root) {
+    root.querySelectorAll(".pc-list, form[data-pc-picker]").forEach(container => {
+      if (container.dataset.bound) return;
+      container.dataset.bound = "1";
+      container.addEventListener("submit", async event => {
+        const form = event.target;
+        const button = event.submitter;
+        if (!form.matches(".pc-tools, [data-pc-picker]") || !button) return;
+        event.preventDefault();
+        if (container.hasAttribute("aria-busy")) return;
+        container.setAttribute("aria-busy", "true");
+        container.querySelector(".pc-error")?.remove();
+        const notice = container.querySelector(":scope > [role=status]");
+        if (notice) notice.textContent = "";
+        const body = new URLSearchParams(new FormData(form));
+        body.set("action", button.value);
+        body.set("inline", "1");
+        try {
+          const response = await fetch(form.getAttribute("action"), {
+            method: "POST", body, mode: "same-origin", redirect: "error",
+          });
+          if (!response.ok) throw new Error(response.statusText);
+          if (form === container) {
+            if (response.status !== 204) throw new Error("Missing picker confirmation");
+            button.value = button.value === "add" ? "remove" : "add";
+            button.textContent = button.dataset[button.value];
+          } else {
+            const template = document.createElement("template");
+            template.innerHTML = await response.text();
+            const next = template.content.querySelector(".pc-contents");
+            if (!next) throw new Error("Missing collection");
+            updateCollection(container, next, button);
+            notice.textContent = button.closest(".pc-order") ? form.dataset.moved : form.dataset.removed;
+          }
+        } catch {
+          const error = document.createElement("p");
+          error.className = "pc-error";
+          error.setAttribute("role", "alert");
+          error.textContent = container.dataset.error;
+          form.append(error);
+        } finally {
+          container.removeAttribute("aria-busy");
+        }
+      });
+    });
+  }
+
   function restoreActionFocus(button, hadFocus) {
     // Disabling a pending control can drop focus to the document. Restore
     // that position, but never take focus back from a user who moved on.
@@ -956,16 +1061,19 @@
     root.querySelectorAll("[data-copy-link]").forEach((button) => {
       if (button.dataset.bound) return;
       button.dataset.bound = "1";
+      const label = button.querySelector("[data-copy-label]") || button;
+      const original = label.textContent;
+      let reset;
       button.addEventListener("click", async () => {
         try {
           await navigator.clipboard.writeText(button.dataset.copyLink);
         } catch (_err) {
           return; // clipboard denied: leave the menu open, nothing to undo
         }
-        const label = button.textContent;
-        button.textContent = window.plamenuText("browser-copied");
-        setTimeout(() => {
-          button.textContent = label;
+        clearTimeout(reset);
+        label.textContent = window.plamenuText("browser-copied");
+        reset = setTimeout(() => {
+          label.textContent = original;
           const menu = button.closest("details[data-status-menu]");
           if (menu) menu.open = false;
         }, 900);
@@ -8771,6 +8879,7 @@
     bindLibraryFilters(root);
     bindWebxdcCreate(root);
     bindActionForms(root);
+    bindCollectionForms(root);
     bindBookmarkPickers(root);
     bindPollForms(root);
     bindRsvpForms(root);

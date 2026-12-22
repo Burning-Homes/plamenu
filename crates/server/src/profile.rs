@@ -248,6 +248,33 @@ pub async fn local_actor_conn(
         keys,
     );
     crate::video::channel_actor(state, conn, account, &mut actor).await?;
+    if !account.is_group() {
+        let rule = crate::post_collections::policy(conn, account.id).await?;
+        let approval = match rule.as_str() {
+            "self" => actor.id.as_str(),
+            "followers" => actor.followers.as_str(),
+            _ => "https://www.w3.org/ns/activitystreams#Public",
+        };
+        actor.interaction_policy["canCollect"] =
+            serde_json::json!({"automaticApproval":[approval]});
+        if let Some(context) = actor.context.as_array_mut() {
+            context.push(serde_json::json!({
+                "pixelfed":"http://pixelfed.org/ns#",
+                "canCollect":{"@id":"pixelfed:canCollect","@type":"@id"}
+            }));
+        }
+    }
+    if !account.locked && !account.is_group() {
+        actor.post_collections = Some(format!("{}/post_collections", actor.id));
+        actor.pinned_collections = Some(format!("{}/pinned_collections", actor.id));
+        if let Some(context) = actor.context.as_array_mut() {
+            context.push(serde_json::json!({
+                "pixelfed": "http://pixelfed.org/ns#",
+                "postCollections": {"@id":"pixelfed:postCollections","@type":"@id"},
+                "pinnedCollections": {"@id":"pixelfed:pinnedCollections","@type":"@id"}
+            }));
+        }
+    }
     actor.playlists = Some(format!("{}/playlists", actor.id));
     if account.is_local() && !account.is_group() {
         actor.library = Some(format!("{}/library", actor.id));

@@ -1516,12 +1516,16 @@ pub fn icon(name: &str) -> Html {
             r#"<path d="M12 17.3l-6.2 3.7 1.6-7L2 9.2l7.1-.6L12 2l2.9 6.6 7.1.6-5.4 4.8 1.6 7z"/>"#
         }
         "bookmark" => r#"<path d="M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z"/>"#,
-        // The group-post vote arrows.
+        "minus-circle" => r#"<circle cx="12" cy="12" r="9"/><path d="M8 12h8"/>"#,
+        // Direction arrows for votes and reordering.
         "upvote" => r#"<path d="M12 19V5"/><path d="M5 12l7-7 7 7"/>"#,
         "downvote" => r#"<path d="M12 5v14"/><path d="M19 12l-7 7-7-7"/>"#,
         // Custom Feeds and other list views.
         "list" => {
             r#"<path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/>"#
+        }
+        "post-collection" => {
+            r#"<rect x="3" y="9" width="18" height="12" rx="2"/><path d="M5 6h14M8 3h8"/>"#
         }
         // Account collections (FEP-7aa9): a curated set, drawn as a star.
         "collection" => {
@@ -1606,6 +1610,9 @@ pub fn icon(name: &str) -> Html {
         }
         // The pinned-post marker atop profiles: a thumbtack.
         "pin" => r#"<path d="M12 17v5"/><path d="M9 3h6l-1 6 3 3v2H7v-2l3-3z"/>"#,
+        "copy" => {
+            r#"<rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h1"/>"#
+        }
         // A link post's external target: box with an out-arrow.
         "link" => {
             r#"<path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6"/><path d="M10 14L21 3"/>"#
@@ -3982,6 +3989,9 @@ fn overflow_menu(status: &Status, ctx: &Ctx) -> Html {
             div.status__menu-pop {
                 @if let Some(link) = video_management_link(status, ctx) { (link) }
                 (video_settings_link(status, ctx.locale))
+                @if ctx.csrf.is_some() && status.visibility()=="public" && status.reblog().is_none() {
+                    a.status__menu-item href=(format!("/post-collections/add/{}",status.id())) {(ctx.locale.text("pc-add-to"))}
+                }
                 @if !url.is_empty() {
                     button.status__menu-item.status__menu-item--js type="button"
                         data-copy-link=(url) { (ctx.locale.text("status-copy-link")) }

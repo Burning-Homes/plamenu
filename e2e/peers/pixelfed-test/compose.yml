@@ -1,0 +1,79 @@
+name: plamenu-pixelfed
+x-app: &app
+  image: ghcr.io/pixelfed/pixelfed:v0.16.0-beta1@sha256:56bc7320f934f4c17a940b95c33012ef7b9d72fe57a0a123628da61b1f5773aa
+  environment:
+    APP_ENV: production
+    APP_KEY: ${APP_KEY:-}
+    APP_URL: https://pixelfed.local
+    APP_DOMAIN: pixelfed.local
+    ADMIN_DOMAIN: pixelfed.local
+    TRUST_PROXIES: "*"
+    SSL_MODE: "off"
+    DB_CONNECTION: mysql
+    DB_DATABASE: pixelfed
+    DB_USERNAME: pixelfed
+    DB_PASSWORD: ${DB_PASSWORD:-}
+    DB_HOST: pixel-db
+    REDIS_HOST: pixel-redis
+    CACHE_STORE: redis
+    QUEUE_CONNECTION: redis
+    SESSION_DRIVER: database
+    MAIL_MAILER: log
+    LOG_CHANNEL: stderr
+    OPEN_REGISTRATION: "false"
+    ACTIVITY_PUB: "true"
+    AP_ALLOWED_PRIVATE_ADDRESSES: ${PIXELFED_PROXY_IP:-}
+    OAUTH_ENABLED: "true"
+    OAUTH_PAT_ENABLED: "true"
+    IMAGE_DRIVER: vips
+    AUTORUN_ENABLED: "false"
+  volumes:
+    - storage:/var/www/html/storage
+    - ${PIXELFED_CA:-../mastodon-test/ca-bundle.crt}:/etc/ssl/certs/ca-certificates.crt:ro
+  networks: [default, shared]
+  depends_on:
+    pixel-db:
+      condition: service_healthy
+    pixel-redis:
+      condition: service_healthy
+services:
+  pixel-db:
+    image: mariadb:11.4@sha256:67873d30a17f6a9c331f06363b2fa15f38abca415529966d67c84f87f82439fe
+    environment:
+      MARIADB_DATABASE: pixelfed
+      MARIADB_USER: pixelfed
+      MARIADB_PASSWORD: ${DB_PASSWORD:-}
+      MARIADB_RANDOM_ROOT_PASSWORD: "yes"
+    volumes: [db:/var/lib/mysql]
+    healthcheck:
+      test: [CMD, healthcheck.sh, --connect, --innodb_initialized]
+      interval: 2s
+      retries: 40
+  pixel-redis:
+    image: redis:8-alpine@sha256:978f0e01593e65eed801f2402944efcd936d43b5027e4908a7897baf88ed6241
+    healthcheck:
+      test: [CMD, redis-cli, ping]
+      interval: 2s
+      retries: 30
+  pixelfed-web:
+    <<: *app
+    healthcheck:
+      test: [CMD, curl, -fsS, http://localhost:8080/api/v1/instance]
+      interval: 3s
+      retries: 30
+  worker:
+    <<: *app
+    command: [php, artisan, horizon]
+    healthcheck:
+      disable: true
+volumes:
+  storage:
+  db:
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${PIXELFED_TEST_SUBNET:-10.234.243.0/24}
+  shared:
+    external: true
+    name: ${PIXELFED_SHARED_NETWORK:-mastodon-test_internal}

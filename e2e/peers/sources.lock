@@ -17,6 +17,8 @@ mitra-source|https://codeberg.org/silverpill/mitra.git|17340ef09d4a902f301acdcfd
 owncast-source|https://github.com/owncast/owncast.git|4b09a1b11693977400fb6f6cb06a7b9891bdca6d
 # peertube-source: stable v8.3.1; verified 2026-10-01
 peertube-source|https://github.com/Chocobozzz/PeerTube.git|3324876a0b0f846f8b6632470b3d9d53ef74b8b7
+# Pixelfed v0.16.0-beta1 includes federated PostCollection. Run the matching official image.
+pixelfed-source|https://github.com/pixelfed/pixelfed.git|68b94434fbbe2efef3ac7b3067da0d7ff44f066e
 # pleroma-source: stable v2.10.2; verified 2026-10-01
 pleroma-source|https://git.pleroma.social/pleroma/pleroma.git|cd8816eccec355b5ff1533dc75fc86e9927baf2b
 # sharkey-source: stable 2025.4.7; verified 2026-10-01

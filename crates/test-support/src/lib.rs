@@ -1317,6 +1317,8 @@ impl RemoteUser {
                 "{id}/collections/featured"
             ))),
             featured_tags: None,
+            post_collections: None,
+            pinned_collections: None,
             featured_collections: Some(serde_json::Value::String(format!(
                 "{id}/featured_collections"
             ))),

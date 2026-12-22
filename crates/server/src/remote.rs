@@ -895,6 +895,7 @@ async fn store_remote_actor_with_handle(
         advertised.as_deref(),
     )
     .await?;
+    crate::post_collections::record_source(pool, &stored, actor).await?;
     // A new account arriving already suspended is created (Mastodon does),
     // then immediately marked; a previously remote-suspended one whose origin
     // stopped reporting `suspended` is lifted (`unsuspend!`). Locally-origin

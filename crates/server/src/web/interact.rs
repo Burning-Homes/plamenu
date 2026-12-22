@@ -168,6 +168,7 @@ pub async fn page(
         if let Some(found) = super::pages::resolve_web_url(&state, uri, viewer).await? {
             let path = match found {
                 UrlResource::Account(found) => account_local_path(&found, &state.config.domain),
+                UrlResource::PostCollection(c) => c.path(),
                 UrlResource::Collection(c, owner) => format!(
                     "{}/collections/{}",
                     account_local_path(&owner, &state.config.domain),

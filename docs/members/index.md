@@ -11,7 +11,7 @@ search for their full `@name@server.example` handle or public profile URL.
 | Task | Where to go |
 | --- | --- |
 | Read accounts you follow | Home or **Custom Feeds** for selected accounts |
-| Browse local and federated public posts | Public feeds |
+| Browse local and federated public posts | Public Feeds |
 | Find people, communities, posts and videos | [Search and Discover](discovery.md) |
 | Write, reply, quote, schedule or edit | [Posting](posting.md) |
 | Join discussions or organize an event | [Groups and events](groups-and-events.md) |
@@ -57,6 +57,28 @@ apps need scripts. Keyboard and media alternatives are described in
 You can also use a [Mastodon-compatible client](../api/index.md). A client may
 expose fewer features than the website. Use the hosting domain for sign-in even
 if your handle uses a different domain.
+
+## Post collections
+
+Open **Post Collections** and choose **New collection**, or open the **More**
+menu on a public post and choose **Add to collection**. You can collect text,
+polls, photos, videos and other public posts together. The same post can appear
+in several collections. Use **Move up**, **Move down** and **Remove** under
+each post to edit the order. Removing a post leaves the original intact.
+
+New collections start with **Only me** visibility. Under **Edit collection**,
+choose **Public** to share a link and list it on your profile. You can pin up
+to six public collections. A locked profile keeps its collections private.
+Changing a collection back to **Only me** withdraws its public listing. Other
+servers might keep copies they already fetched.
+
+Paste a collection URL into **Search** to read it here. On a profile, open
+**Post Collections** to browse the lists that account shares. A remote service
+may show only some kinds of posts. For example, Pixelfed shows media posts.
+
+Use **Who can collect my posts?** to set a preference for your public posts.
+Other servers decide whether to honor it. Choose **Withdraw my post** under
+your post in another person's public collection to request its removal.
 
 ## Custom Feeds
 

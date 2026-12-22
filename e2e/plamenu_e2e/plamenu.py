@@ -1,5 +1,6 @@
 """Plamenu-side helpers: the cargo CLI and client-API login."""
 
+import json
 import re
 from dataclasses import dataclass, field
 
@@ -92,6 +93,10 @@ class Cli:
             "--activation-delay-seconds",
             str(activation_delay_seconds),
         )
+
+    def federation_fetch(self, url: str) -> dict:
+        """Signed ActivityPub GET through the candidate's real federation client."""
+        return json.loads(self._run("federation", "fetch", url))
 
     def follow(self, username: str, target_acct: str) -> None:
         self._run("follow", username, target_acct)

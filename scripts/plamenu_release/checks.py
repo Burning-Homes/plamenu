@@ -66,6 +66,7 @@ def static(runner, folder):
         "e2e/peers/dev",
         "e2e/peers/provision.sh",
         "e2e/peers/songhive-test/peer",
+        "e2e/peers/pixelfed-test/peer",
     }
     for pattern in (
         "scripts/*.sh",

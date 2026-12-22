@@ -304,6 +304,9 @@ async fn url_search(
     results: &mut Value,
 ) -> Result<(), ApiError> {
     match Box::pin(resolve_url(state, q, viewer_id)).await? {
+        Some(UrlResource::PostCollection(c)) if kind.is_none_or(|k| k == "post_collections") => {
+            results["post_collections"] = json!([c.summary()]);
+        }
         Some(UrlResource::Collection(collection, _)) if kind.is_none_or(|k| k == "collections") => {
             results["collections"] = json!([crate::collections::collection_json(
                 &state.pool,
@@ -549,6 +552,7 @@ pub(crate) async fn search_accounts(
 }
 
 pub enum UrlResource {
+    PostCollection(Box<crate::post_collections::Collection>),
     Collection(Box<plamenu_db::collection::Collection>, Box<Account>),
     Account(Box<Account>),
     Status(Box<Status>),
@@ -585,7 +589,7 @@ async fn fetch_object_for_viewer(
     }
 }
 
-async fn fetch_actor_for_viewer(
+pub(crate) async fn fetch_actor_for_viewer(
     state: &AppState,
     uri: &str,
     viewer: Option<i64>,
@@ -609,6 +613,18 @@ pub async fn resolve_url_known(
     viewer: Option<i64>,
 ) -> Result<KnownUrl, ApiError> {
     let domain = &state.config.domain;
+    if let Some(key) = url
+        .strip_prefix(&format!("https://{domain}/post-collections/"))
+        .and_then(|s| s.parse::<i64>().ok())
+    {
+        return Ok(
+            match crate::post_collections::find(state, key, viewer).await {
+                Ok((c, _)) => KnownUrl::Found(UrlResource::PostCollection(Box::new(c))),
+                Err(ApiError::NotFound) => KnownUrl::Refused,
+                Err(err) => return Err(err),
+            },
+        );
+    }
     // Local URLs never go through the network.
     if urls::parse_local_collection_url(domain, url).is_some()
         || urls::parse_local_numeric_collection_url(domain, url).is_some()
@@ -734,6 +750,22 @@ async fn known_collection(
         Box::new(collection),
         Box::new(owner),
     ))))
+}
+
+async fn post_collection_result(
+    state: &AppState,
+    url: &str,
+    object: &Value,
+    viewer: Option<i64>,
+) -> Result<Option<UrlResource>, ApiError> {
+    if object["id"].as_str().and_then(host_of) != host_of(url) {
+        return Ok(None);
+    }
+    match crate::post_collections::ingest(state, object, None, viewer).await {
+        Ok(c) => Ok(Some(UrlResource::PostCollection(Box::new(c)))),
+        Err(ApiError::NotFound) => Ok(None),
+        Err(err) => Err(err),
+    }
 }
 
 async fn remote_collection(
@@ -962,6 +994,9 @@ pub async fn resolve_url(
         }
     }
     match object.get("type").and_then(Value::as_str) {
+        _ if crate::post_collections::remote::is_collection(&object) => {
+            Box::pin(post_collection_result(state, url, &object, viewer)).await
+        }
         Some("FeaturedCollection") => Box::pin(remote_collection(state, &object, viewer)).await,
         Some("Person" | "Service" | "Application" | "Group" | "Organization") => {
             let Ok(actor) = serde_json::from_value::<RemoteActor>(object.clone()) else {

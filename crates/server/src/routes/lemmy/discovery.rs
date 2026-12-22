@@ -185,7 +185,8 @@ pub async fn resolve_object(
         ));
     };
     let response = match resource {
-        super::super::search::UrlResource::Collection(..) => {
+        super::super::search::UrlResource::PostCollection(..)
+        | super::super::search::UrlResource::Collection(..) => {
             return Err(LemmyError::new(
                 StatusCode::NOT_FOUND,
                 "couldnt_find_object",

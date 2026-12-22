@@ -79,6 +79,7 @@ pub(crate) mod pages;
 pub(crate) mod password;
 mod people;
 mod personal_emojis;
+mod post_collections;
 mod profile_media;
 mod reactions;
 pub(crate) mod register;
@@ -579,6 +580,18 @@ pub fn router() -> Router<AppState> {
             post(actions::conversation_remove),
         )
         .merge(bookmark_folders::router())
+        .route(
+            "/web/post-collections/policy",
+            post(post_collections::policy),
+        )
+        .route("/post-collections", get(post_collections::index))
+        .route("/post-collections/new", get(post_collections::new))
+        .route("/post-collections/{id}", get(post_collections::show))
+        .route("/post-collections/{id}/edit", get(post_collections::edit))
+        .route("/post-collections/add/{id}", get(post_collections::picker))
+        .route("/post-collections/by/{id}", get(post_collections::by))
+        .route("/web/post-collections", post(post_collections::create))
+        .route("/web/post-collections/{id}", post(post_collections::mutate))
         .route("/webxdc", get(webxdc::index))
         .route("/webxdc/library", get(webxdc::library))
         .route(
