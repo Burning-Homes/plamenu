@@ -37,6 +37,9 @@ pub async fn get_featured_collections(
 ) -> Result<impl IntoResponse, ApiError> {
     require_ap_accept(&headers)?;
     let account = super::local_actor_account(&state, &username, &uri).await?;
+    if account.suspended() {
+        return Err(ApiError::NotFound);
+    }
     let url = LocalUserUrls::for_account(
         &state.config.domain,
         &account.username,
@@ -100,6 +103,9 @@ pub async fn get_collection(
 ) -> Result<impl IntoResponse, ApiError> {
     require_ap_accept(&headers)?;
     let account = super::local_actor_account(&state, &username, &uri).await?;
+    if account.suspended() {
+        return Err(ApiError::NotFound);
+    }
     let collection = collection::find(&state.pool, collection_id)
         .await?
         .filter(|c| c.account_id == account.id && c.local)
@@ -122,6 +128,9 @@ pub async fn get_feature_authorization(
 ) -> Result<impl IntoResponse, ApiError> {
     require_ap_accept(&headers)?;
     let account = super::local_actor_account(&state, &username, &uri).await?;
+    if account.suspended() {
+        return Err(ApiError::NotFound);
+    }
     let item = collection::find_item_by_id(&state.pool, item_id)
         .await?
         .filter(|i| i.account_id == Some(account.id) && i.state == "accepted")

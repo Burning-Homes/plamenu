@@ -6,9 +6,49 @@ use plamenu_db::instance_settings::InstanceSettings;
 use plamenu_db::{account, instance_settings, site_upload};
 use serde_json::{Value, json};
 
+use crate::auth::CurrentUser;
 use crate::entities::rfc3339;
 use crate::error::ApiError;
 use crate::{AppState, SOURCE_URL, compat_version};
+
+// Mastodon retired identity proofs. Its old endpoint returns an empty array,
+// independent of Plamenu's separate identity statements.
+pub async fn identity_proofs(_user: CurrentUser) -> impl axum::response::IntoResponse {
+    ([("deprecation", "@1648598400")], Json(json!([])))
+}
+
+pub async fn donation_campaigns(_user: CurrentUser) -> axum::http::StatusCode {
+    axum::http::StatusCode::NO_CONTENT
+}
+
+// With no annual campaign (wrapstodon: null), there is no eligible year,
+// generated report or background job. Preserve the read/write scope split.
+pub async fn annual_reports(user: CurrentUser) -> Result<Json<Value>, ApiError> {
+    user.require_scope("read:accounts")?;
+    Ok(Json(
+        json!({"annual_reports": [],"accounts": [],"statuses": []}),
+    ))
+}
+
+pub async fn annual_report(user: CurrentUser) -> Result<Json<Value>, ApiError> {
+    user.require_scope("read:accounts")?;
+    Err(ApiError::NotFound)
+}
+
+pub async fn annual_report_state(user: CurrentUser) -> Result<Json<Value>, ApiError> {
+    user.require_scope("read:accounts")?;
+    Ok(Json(json!({"state":"ineligible"})))
+}
+
+pub async fn annual_report_generate(user: CurrentUser) -> Result<Json<Value>, ApiError> {
+    user.require_scope("write:accounts")?;
+    Ok(Json(json!({})))
+}
+
+pub async fn annual_report_read(user: CurrentUser) -> Result<Json<Value>, ApiError> {
+    user.require_scope("write:accounts")?;
+    Err(ApiError::NotFound)
+}
 
 /// The three full-table aggregates `/api/v1/instance` reports, cached.
 ///
@@ -64,7 +104,7 @@ pub async fn instance_v1(
         "version": compat_version(),
         "urls": { "streaming_api": format!("wss://{domain}") },
         "stats": counted,
-        "thumbnail": thumbnail.as_ref().map_or(Value::Null, |t| Value::String(t.url_1x.clone())),
+        "thumbnail": thumbnail.as_ref().map_or_else(|| format!("https://{domain}/thumbnail.png"), |t| t.url_1x.clone()),
         "languages": ["en"],
         "registrations": registrations["enabled"],
         "approval_required": registrations["approval_required"],
@@ -122,7 +162,16 @@ pub async fn instance_v2(State(state): State<AppState>) -> Result<Json<Value>, A
     let registrations = super::registrations::registrations_json(&settings);
     let domain = &state.config.domain;
     let account_domain = &state.config.account_domain;
-    let mut body = json!({
+    let limited = plamenu_db::discovery::allow_list_active(&state.pool).await?;
+    let terms = plamenu_db::terms_of_service::current(&state.pool)
+        .await?
+        .map(|_| format!("https://{domain}/terms-of-service"));
+    let body = json!({
+        "icon": app_icons.unwrap_or_else(||json!([
+            {"src":format!("https://{domain}/pwa/icon-192.png"),"size":"192x192"},
+            {"src":format!("https://{domain}/pwa/icon-512.png"),"size":"512x512"}
+        ])),
+        "wrapstodon": null,
         "domain": domain,
         "account_domain": account_domain,
         "title": settings.site_title,
@@ -131,7 +180,7 @@ pub async fn instance_v2(State(state): State<AppState>) -> Result<Json<Value>, A
         "api_versions": { "mastodon": 12 },
         "source_url": SOURCE_URL,
         "description": settings.site_short_description,
-        "usage": { "users": { "active_month": active_month } },
+        "usage": { "users": { "active_month": if limited {0} else {active_month} } },
         "thumbnail": match &thumbnail {
             Some(t) => json!({
                 "url": t.url_1x,
@@ -141,11 +190,18 @@ pub async fn instance_v2(State(state): State<AppState>) -> Result<Json<Value>, A
             }),
             // No operator thumbnail: the static fallback Mastodon fills with
             // its bundled preview asset.
-            None => json!({ "url": format!("https://{domain}/thumbnail.png") }),
+            None => json!({ "url": format!("https://{domain}/thumbnail.png"), "description": null }),
         },
         "languages": ["en"],
         "configuration": {
-            "urls": { "streaming": format!("wss://{domain}") },
+            "limited_federation": limited,
+            "urls": {
+                "streaming": format!("wss://{domain}"),
+                "about": format!("https://{domain}/"),
+                "status": null,
+                "privacy_policy": null,
+                "terms_of_service": terms,
+            },
             "accounts": accounts_config(),
             "statuses": statuses_config(&settings),
             "media_attachments": media_attachments_config(),
@@ -167,12 +223,6 @@ pub async fn instance_v2(State(state): State<AppState>) -> Result<Json<Value>, A
         // it on both versions too.
         "pleroma": pleroma_metadata(),
     });
-    // Mastodon always serves `icon`, falling back to its bundled frontend
-    // icons; Plamenu bundles none, so the key appears once an app icon is
-    // uploaded.
-    if let Some(icons) = app_icons {
-        body["icon"] = icons;
-    }
     Ok(Json(body))
 }
 

@@ -76,7 +76,7 @@ replies as future work.
 ## Client compatibility
 
 The live `/api/v2/instance` responses advertised Mastodon API **12** and
-Plamenu API **11**. Keep that distinction until the new behavior is covered.
+Plamenu API **11** at baseline. The [qualification record](MASTODON_API_12_PLAN.md#504-compatibility-qualification-22-december-2026) covers the move to API 12 and the 5.0.4 prefix.
 The [Mastodon developer notes](https://blog.joinmastodon.org/2026/11/mastodon-5-0-for-devs/)
 describe the contract.
 

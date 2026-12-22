@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::params::truthy;
-use super::timelines::link_header;
+use super::timelines::page_links;
 use crate::actions::{self, is_language_code};
 use crate::auth::{CurrentUser, MaybeUser};
 use crate::entities::{
@@ -737,6 +737,8 @@ pub async fn lookup(
 
 #[derive(Deserialize)]
 pub struct StatusesQuery {
+    min_id: Option<i64>,
+    exclude_direct: Option<String>,
     max_id: Option<i64>,
     since_id: Option<i64>,
     limit: Option<i64>,
@@ -765,6 +767,7 @@ fn maybe_request_remote_history(
 ) {
     let eligible_first_page = query.max_id.is_none()
         && query.since_id.is_none()
+        && query.min_id.is_none()
         && !truthy(query.pinned.as_deref())
         && account.domain.is_some()
         && !account.is_portable_on(&state.config.domain)
@@ -851,7 +854,24 @@ pub async fn statuses(
             render_statuses(&state.pool, &state.config.domain, &ranked, viewer_id).await?;
         return Ok((HeaderMap::new(), Json(entities)));
     }
+    let filters = {
+        let mut filters = url::form_urlencoded::Serializer::new(String::new());
+        for (key, value) in [
+            ("exclude_direct", &query.exclude_direct),
+            ("exclude_replies", &query.exclude_replies),
+            ("exclude_reblogs", &query.exclude_reblogs),
+            ("only_media", &query.only_media),
+            ("tagged", &query.tagged),
+        ] {
+            if let Some(value) = value {
+                filters.append_pair(key, value);
+            }
+        }
+        filters.finish()
+    };
     let filter = status::AccountStatusesFilter {
+        exclude_direct: truthy(query.exclude_direct.as_deref()),
+        min_id: query.min_id,
         offset: 0,
         exclude_replies: truthy(query.exclude_replies.as_deref()),
         exclude_reblogs: truthy(query.exclude_reblogs.as_deref()),
@@ -865,7 +885,7 @@ pub async fn statuses(
         status::by_account(&state.pool, account_id, viewer_id, &filter, order, limit).await?;
     let entities = render_statuses(&state.pool, &state.config.domain, &page, viewer_id).await?;
     let path = format!("/api/v1/accounts/{account_id}/statuses");
-    let headers = link_header(&state.config.domain, &path, limit, &page);
+    let headers = page_links(&state.config.domain, &path, limit, &page, &filters);
     Ok((headers, Json(entities)))
 }
 

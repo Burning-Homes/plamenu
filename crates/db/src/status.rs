@@ -3034,6 +3034,7 @@ async fn local_timeline_published(
 pub struct AccountStatusesFilter {
     /// Number of visible rows to skip for page-number clients.
     pub offset: i64,
+    pub exclude_direct: bool,
     pub exclude_replies: bool,
     pub exclude_reblogs: bool,
     pub only_media: bool,
@@ -3043,6 +3044,7 @@ pub struct AccountStatusesFilter {
     pub media_through_reblog: bool,
     pub tagged: Option<String>,
     pub max_id: Option<i64>,
+    pub min_id: Option<i64>,
     pub since_id: Option<i64>,
 }
 
@@ -3069,28 +3071,34 @@ pub async fn by_account(
     order: TimelineOrder,
     limit: i64,
 ) -> Result<Vec<Status>, DbError> {
-    if crate::video::is_channel(pool, account_id).await? {
-        return by_video_channel(pool, account_id, viewer, filter, order, limit).await;
+    let mut rows = if crate::video::is_channel(pool, account_id).await? {
+        by_video_channel(pool, account_id, viewer, filter, order, limit).await?
+    } else {
+        match order {
+            TimelineOrder::Published => {
+                let max_anchor = sort_anchor(pool, filter.max_id).await?;
+                let since_anchor = sort_anchor(pool, filter.min_id.or(filter.since_id)).await?;
+                by_account_published(
+                    pool,
+                    account_id,
+                    viewer,
+                    filter,
+                    max_anchor,
+                    since_anchor,
+                    limit,
+                )
+                .await
+            }
+            TimelineOrder::Received => {
+                by_account_received(pool, account_id, viewer, filter, limit).await
+            }
+        }?
+    };
+    // min_id selects the nearest newer page, still presented newest first.
+    if filter.min_id.is_some() {
+        rows.reverse();
     }
-    match order {
-        TimelineOrder::Published => {
-            let max_anchor = sort_anchor(pool, filter.max_id).await?;
-            let since_anchor = sort_anchor(pool, filter.since_id).await?;
-            by_account_published(
-                pool,
-                account_id,
-                viewer,
-                filter,
-                max_anchor,
-                since_anchor,
-                limit,
-            )
-            .await
-        }
-        TimelineOrder::Received => {
-            by_account_received(pool, account_id, viewer, filter, limit).await
-        }
-    }
+    Ok(rows)
 }
 
 /// A channel profile includes verified publications even when their uploader
@@ -3108,8 +3116,10 @@ async fn by_video_channel(
 ) -> Result<Vec<Status>, DbError> {
     let received = matches!(order, TimelineOrder::Received);
     let max_anchor = sort_anchor(pool, filter.max_id).await?;
-    let since_anchor = sort_anchor(pool, filter.since_id).await?;
-    Ok(sqlx::query_as!(
+    let since_anchor = sort_anchor(pool, filter.min_id.or(filter.since_id)).await?;
+    macro_rules! fetch_page {
+        ($direction:tt) => {
+            sqlx::query_as!(
         Status,
         r#"WITH publications AS MATERIALIZED (
             SELECT status_id FROM video_publications WHERE channel_id = $1
@@ -3157,6 +3167,7 @@ async fn by_video_channel(
                     WHERE f.account_id = $2 AND f.target_account_id = s.account_id AND NOT f.pending))
                    OR EXISTS (SELECT 1 FROM status_mentions m
                               WHERE m.status_id = s.id AND m.account_id = $2))))
+          AND (NOT $15 OR s.visibility <> 'direct')
           AND (NOT $3 OR s.in_reply_to_id IS NULL OR EXISTS (SELECT 1 FROM statuses p
                WHERE p.id = s.in_reply_to_id AND p.account_id = s.account_id))
           AND (NOT $4 OR s.reblog_of_id IS NULL)
@@ -3169,8 +3180,8 @@ async fn by_video_channel(
                OR (NOT $12 AND (s.sort_at, s.id) < ($10::timestamptz, $8)))
           AND ($9::bigint IS NULL OR ($12 AND s.id > $9)
                OR (NOT $12 AND (s.sort_at, s.id) > ($11::timestamptz, $9)))
-        ORDER BY CASE WHEN $12 THEN s.id END DESC,
-                 CASE WHEN NOT $12 THEN s.sort_at END DESC, s.id DESC
+        ORDER BY CASE WHEN $12 THEN s.id END "# + $direction + r#",
+                 CASE WHEN NOT $12 THEN s.sort_at END "# + $direction + r#", s.id "# + $direction + r#"
         LIMIT $13 OFFSET $14"#,
         account_id,
         viewer,
@@ -3180,15 +3191,23 @@ async fn by_video_channel(
         filter.tagged.as_deref(),
         filter.media_through_reblog,
         filter.max_id,
-        filter.since_id,
+        filter.min_id.or(filter.since_id),
         max_anchor.map(|anchor| anchor.0),
         since_anchor.map(|anchor| anchor.0),
         received,
         limit,
         filter.offset.max(0),
+        filter.exclude_direct,
     )
     .fetch_all(pool)
-    .await?)
+    .await?
+        };
+    }
+    if filter.min_id.is_some() {
+        Ok(fetch_page!("ASC"))
+    } else {
+        Ok(fetch_page!("DESC"))
+    }
 }
 
 // The two orderings are separate compile-checked queries whose visibility/
@@ -3197,6 +3216,10 @@ async fn by_video_channel(
 // (account_id, sort_at, id), the `received` one `idx_statuses_account`
 // (account_id, id)). MUST stay in sync when touching the filter body.
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "single SQL literal with two index-backed scan directions"
+)]
 async fn by_account_received(
     pool: &PgPool,
     account_id: i64,
@@ -3204,7 +3227,9 @@ async fn by_account_received(
     filter: &AccountStatusesFilter,
     limit: i64,
 ) -> Result<Vec<Status>, DbError> {
-    let statuses = sqlx::query_as!(
+    macro_rules! fetch_page {
+        ($direction:tt) => {
+            sqlx::query_as!(
         Status,
         r#"
         SELECT s.id, s.uri, s.account_id, s.content, s.created_at, s.updated_at,
@@ -3259,6 +3284,7 @@ async fn by_account_received(
                                     AND NOT f.pending))
                      OR EXISTS (SELECT 1 FROM status_mentions m
                                 WHERE m.status_id = s.id AND m.account_id = $2))))
+          AND (NOT $12 OR s.visibility <> 'direct')
           AND (NOT $3 OR s.in_reply_to_id IS NULL
                OR EXISTS (SELECT 1 FROM statuses p
                           WHERE p.id = s.in_reply_to_id AND p.account_id = $1))
@@ -3277,7 +3303,7 @@ async fn by_account_received(
                  WHERE st.status_id = s.id AND lower(t.name) = lower($6)))
           AND ($8::bigint IS NULL OR s.id < $8)
           AND ($9::bigint IS NULL OR s.id > $9)
-        ORDER BY s.id DESC
+        ORDER BY s.id "# + $direction + r#"
         LIMIT $10 OFFSET $11
         "#,
         account_id,
@@ -3288,15 +3314,26 @@ async fn by_account_received(
         filter.tagged.as_deref(),
         filter.media_through_reblog,
         filter.max_id,
-        filter.since_id,
+        filter.min_id.or(filter.since_id),
         limit,
         filter.offset.max(0),
+        filter.exclude_direct,
     )
     .fetch_all(pool)
-    .await?;
-    Ok(statuses)
+    .await?
+        };
+    }
+    if filter.min_id.is_some() {
+        Ok(fetch_page!("ASC"))
+    } else {
+        Ok(fetch_page!("DESC"))
+    }
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "single SQL literal with two index-backed scan directions"
+)]
 async fn by_account_published(
     pool: &PgPool,
     account_id: i64,
@@ -3308,7 +3345,9 @@ async fn by_account_published(
 ) -> Result<Vec<Status>, DbError> {
     let (max_sort_at, max_id) = max_anchor.unzip();
     let (since_sort_at, since_id) = since_anchor.unzip();
-    let statuses = sqlx::query_as!(
+    macro_rules! fetch_page {
+        ($direction:tt) => {
+            sqlx::query_as!(
         Status,
         r#"
         SELECT s.id, s.uri, s.account_id, s.content, s.created_at, s.updated_at,
@@ -3360,6 +3399,7 @@ async fn by_account_published(
                                     AND NOT f.pending))
                      OR EXISTS (SELECT 1 FROM status_mentions m
                                 WHERE m.status_id = s.id AND m.account_id = $2))))
+          AND (NOT $14 OR s.visibility <> 'direct')
           AND (NOT $3 OR s.in_reply_to_id IS NULL
                OR EXISTS (SELECT 1 FROM statuses p
                           WHERE p.id = s.in_reply_to_id AND p.account_id = $1))
@@ -3378,7 +3418,7 @@ async fn by_account_published(
                  WHERE st.status_id = s.id AND lower(t.name) = lower($6)))
           AND ($8::timestamptz IS NULL OR (s.sort_at, s.id) < ($8, $9::bigint))
           AND ($10::timestamptz IS NULL OR (s.sort_at, s.id) > ($10, $11::bigint))
-        ORDER BY s.sort_at DESC, s.id DESC
+        ORDER BY s.sort_at "# + $direction + r#", s.id "# + $direction + r#"
         LIMIT $12 OFFSET $13
         "#,
         account_id,
@@ -3394,10 +3434,17 @@ async fn by_account_published(
         since_id,
         limit,
         filter.offset.max(0),
+        filter.exclude_direct,
     )
     .fetch_all(pool)
-    .await?;
-    Ok(statuses)
+    .await?
+        };
+    }
+    if filter.min_id.is_some() {
+        Ok(fetch_page!("ASC"))
+    } else {
+        Ok(fetch_page!("DESC"))
+    }
 }
 
 /// One outbox page: the account's distributable statuses for `viewer`,
@@ -5871,7 +5918,7 @@ mod tests {
             media_through_reblog: false,
             tagged: None,
             max_id: None,
-            since_id: None,
+            ..Default::default()
         };
         let order = TimelineOrder::default();
         let anon = by_account(&pool, quiet, None, &filter, order, 50)

@@ -1212,3 +1212,254 @@ async fn home_filters_before_pagination_in_both_orders(pool: PgPool) {
     .unwrap();
     assert!(read_ids(&get(app, route, Some(&token)).await).is_empty());
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn account_status_bounds_and_filters_survive_pagination(pool: PgPool) {
+    let token = token_with_scopes(&pool, "reader", "read write").await;
+    let owner = user::find_by_email(&pool, "reader@plamenu.test")
+        .await
+        .unwrap()
+        .unwrap();
+    let app = test_app(pool.clone());
+    let route = format!("/api/v1/accounts/{}/statuses", owner.account_id);
+    let mut ids = Vec::new();
+    for n in 0..7 {
+        let visibility = if n == 2 || n == 5 { "direct" } else { "public" };
+        let post = post_json(
+            app.clone(),
+            "/api/v1/statuses",
+            Some(&token),
+            json!({
+                "status":format!("@reader item {n} #example"),"visibility":visibility
+            }),
+        )
+        .await;
+        assert_eq!(post.status, StatusCode::OK, "{:?}", post.json);
+        ids.push(post.json["id"].as_str().unwrap().to_owned());
+    }
+    for timeline_order in [
+        user::TimelineOrder::Received,
+        user::TimelineOrder::Published,
+    ] {
+        user::update_settings(
+            &pool,
+            owner.id,
+            user::UserSettings {
+                timeline_order,
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let page = |suffix: String| {
+            let app = app.clone();
+            let url = format!(
+                "{route}?limit=2&tagged=example&exclude_reblogs=true&exclude_direct=true{suffix}"
+            );
+            let bearer = &token;
+            async move { get(app, &url, Some(bearer)).await }
+        };
+        let assert_ids = |r: &ApiResponse, expect: &[usize]| {
+            assert_eq!(r.status, StatusCode::OK);
+            assert_eq!(
+                r.json
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|v| v["id"].as_str().unwrap())
+                    .collect::<Vec<_>>(),
+                expect.iter().map(|i| ids[*i].as_str()).collect::<Vec<_>>()
+            );
+        };
+        let head = page(String::new()).await;
+        assert_ids(&head, &[6, 4]);
+        let links = head.headers[header::LINK].to_str().unwrap();
+        for key in [
+            "exclude_direct=true",
+            "exclude_reblogs=true",
+            "tagged=example",
+            "limit=2",
+        ] {
+            assert_eq!(links.matches(key).count(), 2, "{links}");
+        }
+        assert!(links.contains(&format!("max_id={}", ids[4])));
+        assert!(links.contains(&format!("min_id={}", ids[6])));
+        assert_ids(&page(format!("&max_id={}", ids[4])).await, &[3, 1]);
+        assert_ids(&page(format!("&min_id={}", ids[0])).await, &[3, 1]);
+        assert_ids(
+            &page(format!("&min_id={}&max_id={}", ids[0], ids[3])).await,
+            &[1],
+        );
+        assert_ids(&page(format!("&since_id={}", ids[0])).await, &[6, 4]);
+        assert_ids(&page(format!("&min_id={}", ids[6])).await, &[]);
+        let all = get(
+            app.clone(),
+            &format!("{route}?exclude_direct=false&limit=2"),
+            Some(&token),
+        )
+        .await;
+        assert_ids(&all, &[6, 5]);
+    }
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn oauth_basic_fragment_and_form_post(pool: PgPool) {
+    create_user(&pool, "alice", "alice@plamenu.test", "pw").await;
+    let (id, secret) = register_app(&pool).await;
+    let app = test_app(pool);
+    let submit = |mode: &'static str| {
+        let app = app.clone();
+        let client = id.as_str();
+        async move {
+            post_form(
+                app,
+                "/oauth/authorize",
+                &[
+                    ("client_id", client),
+                    ("redirect_uri", REDIRECT_URI),
+                    ("response_mode", mode),
+                    ("state", "a&b"),
+                    ("scope", "read"),
+                    ("email", "alice@plamenu.test"),
+                    ("password", "pw"),
+                ],
+            )
+            .await
+        }
+    };
+    assert_eq!(submit("bad").await.status, StatusCode::BAD_REQUEST);
+    let html = submit("form_post").await;
+    assert_eq!(html.status, StatusCode::OK);
+    assert!(
+        html.headers[header::CACHE_CONTROL]
+            .to_str()
+            .unwrap()
+            .contains("no-store")
+    );
+    let form = html.json.as_str().unwrap();
+    assert!(form.contains("data-oauth-callback") && form.contains(REDIRECT_URI));
+    assert!(form.contains("name=\"code\"") && form.contains("a&amp;b"));
+    let response = submit("fragment").await;
+    assert_eq!(response.status, StatusCode::FOUND);
+    let location = url::Url::parse(response.headers[header::LOCATION].to_str().unwrap()).unwrap();
+    assert!(location.query().is_none());
+    let fields: std::collections::HashMap<String, String> =
+        serde_urlencoded::from_str(location.fragment().unwrap()).unwrap();
+    assert_eq!(fields["state"], "a&b");
+    let basic = format!(
+        "Basic {}",
+        data_encoding::BASE64.encode(format!("{id}:{secret}").as_bytes())
+    );
+    let request = |uri: &str, params: Value| {
+        let req = Request::builder()
+            .method("POST")
+            .uri(uri)
+            .header(header::AUTHORIZATION, &basic)
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from(params.to_string()))
+            .unwrap();
+        send(app.clone(), req)
+    };
+    let mixed = request(
+        "/oauth/token",
+        json!({"grant_type":"client_credentials","client_id":id,"client_secret":secret}),
+    )
+    .await;
+    assert_eq!(mixed.status, StatusCode::BAD_REQUEST);
+    let granted=request("/oauth/token",json!({"grant_type":"authorization_code","code":fields["code"],"redirect_uri":REDIRECT_URI})).await;
+    assert_eq!(granted.status, StatusCode::OK);
+    let token = granted.json["access_token"].as_str().unwrap();
+    assert_eq!(
+        get(app.clone(), "/oauth/userinfo", Some(token))
+            .await
+            .status,
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        request("/oauth/revoke", json!({"token":token}))
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        get(app, "/api/v1/accounts/verify_credentials", Some(token))
+            .await
+            .status,
+        StatusCode::UNAUTHORIZED
+    );
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn oauth_userinfo_needs_profile_and_returns_only_public_claims(pool: PgPool) {
+    let token = token_with_scopes(&pool, "alice", "profile").await;
+    let app = test_app(pool);
+    let r = get(app.clone(), "/oauth/userinfo", Some(&token)).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(r.json.as_object().unwrap().len(), 6);
+    assert_eq!(r.json["preferred_username"], "alice");
+    assert!(r.json["profile"].as_str().unwrap().ends_with("/@alice"));
+    let me = get(
+        app.clone(),
+        "/api/v1/accounts/verify_credentials",
+        Some(&token),
+    )
+    .await;
+    assert_eq!(r.json["sub"], me.json["uri"]);
+    assert_eq!(r.json["picture"], me.json["avatar"]);
+    let post = post_json(app, "/oauth/userinfo", Some(&token), json!({})).await;
+    assert_eq!(post.json, r.json);
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn inactive_campaigns_and_retired_proofs_match_discovery(pool: PgPool) {
+    let read = token_with_scopes(&pool, "reader", "read:accounts").await;
+    let write = token_with_scopes(&pool, "writer", "write:accounts").await;
+    let app = test_app(pool);
+    let campaigns = get(app.clone(), "/api/v1/donation_campaigns", Some(&read)).await;
+    assert_eq!(campaigns.status, StatusCode::NO_CONTENT);
+    let proofs = get(
+        app.clone(),
+        "/api/v1/accounts/1/identity_proofs",
+        Some(&read),
+    )
+    .await;
+    assert_eq!(proofs.json, json!([]));
+    assert!(proofs.headers.contains_key("deprecation"));
+    let path = "/api/v1/annual_reports";
+    for (uri, status) in [
+        (path, StatusCode::OK),
+        ("/api/v1/annual_reports/2001", StatusCode::NOT_FOUND),
+        ("/api/v1/annual_reports/2001/state", StatusCode::OK),
+    ] {
+        assert_eq!(get(app.clone(), uri, Some(&read)).await.status, status);
+        assert_eq!(
+            get(app.clone(), uri, Some(&write)).await.status,
+            StatusCode::FORBIDDEN
+        );
+    }
+    let reports = get(app.clone(), path, Some(&read)).await;
+    assert_eq!(
+        reports.json,
+        json!({"annual_reports":[],"accounts":[],"statuses":[]})
+    );
+    let state = get(app.clone(), &format!("{path}/2001/state"), Some(&read)).await;
+    assert_eq!(state.json["state"], "ineligible");
+    for (action, status) in [
+        ("generate", StatusCode::OK),
+        ("read", StatusCode::NOT_FOUND),
+    ] {
+        let uri = format!("{path}/2001/{action}");
+        assert_eq!(
+            post_json(app.clone(), &uri, Some(&read), json!({}))
+                .await
+                .status,
+            StatusCode::FORBIDDEN
+        );
+        assert_eq!(
+            post_json(app.clone(), &uri, Some(&write), json!({}))
+                .await
+                .status,
+            status
+        );
+    }
+}

@@ -82,6 +82,9 @@ pub async fn index(
     let account = account::find_publicly_available_by_id(&state.pool, account_id)
         .await?
         .ok_or(ApiError::NotFound)?;
+    if account.suspended() {
+        return Err(ApiError::NotFound);
+    }
     let viewer_id = viewer.as_ref().map(|u| u.account.id);
     // A blocked viewer (or domain-blocked) gets an empty list, like Mastodon's
     // `index_collections?` rescue.
@@ -229,6 +232,9 @@ pub async fn show(
         user.require_scope("read:collections")?;
     }
     let collection = find_collection(&state, collection_id).await?;
+    if account::is_suspended(&state.pool, collection.account_id).await? {
+        return Err(ApiError::NotFound);
+    }
     let viewer_id = viewer.as_ref().map(|u| u.account.id);
     if let Some(id) = viewer_id
         && block::exists(&state.pool, collection.account_id, id).await?

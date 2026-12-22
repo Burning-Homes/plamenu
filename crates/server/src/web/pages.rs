@@ -1854,7 +1854,7 @@ async fn tab_feed(
             media_through_reblog: false,
             tagged: None,
             max_id,
-            since_id: None,
+            ..Default::default()
         }),
         ProfileTab::Media => Some(status::AccountStatusesFilter {
             offset: 0,
@@ -1868,7 +1868,7 @@ async fn tab_feed(
             media_through_reblog: account.is_group(),
             tagged: None,
             max_id,
-            since_id: None,
+            ..Default::default()
         }),
         ProfileTab::Tagged(tag) => Some(status::AccountStatusesFilter {
             offset: 0,
@@ -1878,7 +1878,7 @@ async fn tab_feed(
             media_through_reblog: false,
             tagged: Some(tag.clone()),
             max_id,
-            since_id: None,
+            ..Default::default()
         }),
         ProfileTab::Featured => None,
     };

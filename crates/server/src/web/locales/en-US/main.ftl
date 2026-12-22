@@ -1676,6 +1676,7 @@ webauthn-restart-sign-in = Start the security key sign-in again.
 webauthn-verify-failed = Could not verify that security key.
 auth-login-expired = Your login attempt expired. Please sign in again.
 
+consent-continue = Continue to application
 consent-page-title = Authorize
 consent-title = Authorize access
 consent-lead = { $app } wants permission to access your account.
@@ -3016,6 +3017,7 @@ notification-delivery-in-app = In app
 notification-delivery-email = Email
 notification-delivery-digest = Daily email digest
 notification-delivery-save = Save delivery preferences
+notification-fallback-summary = Open Notifications on the web to review this activity.
 notification-delivery-severed = Removed remote relationships
 notification-delivery-moderation = Moderation warnings
 notification-delivery-annual = Annual reports

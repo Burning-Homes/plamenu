@@ -1192,3 +1192,56 @@ async fn remote_edit_notifies_local_rebloggers(pool: PgPool) {
     .await;
     assert_eq!(notifications.as_array().unwrap().len(), 1);
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn supported_types_negotiate_fallback_on_lists_and_details(pool: PgPool) {
+    let (alice, token) = user_with_token(&pool, "alice").await;
+    let bob = create_local_account(&pool, "bob", "Bob").await;
+    plamenu_db::notification::create(&pool, alice.id, bob.id, "admin.sign_up", None)
+        .await
+        .unwrap();
+    let app = test_app(pool);
+    for version in ["v1", "v2"] {
+        let path = format!("/api/{version}/notifications");
+        let mut detail = String::new();
+        for single in [false, true] {
+            for (query, expected) in [
+                ("?supported_types[]=mention", true),
+                (
+                    "?supported_types[]=mention&supported_types[]=admin.sign_up",
+                    false,
+                ),
+                ("", false),
+            ] {
+                let suffix = if single { detail.as_str() } else { "" };
+                let (code, body) = api(
+                    app.clone(),
+                    "GET",
+                    &format!("{path}{suffix}{query}"),
+                    Some(&token),
+                    None,
+                )
+                .await;
+                assert_eq!(code, StatusCode::OK);
+                let item = if version == "v2" {
+                    &body["notification_groups"][0]
+                } else if single {
+                    &body
+                } else {
+                    &body[0]
+                };
+                assert_eq!(item["type"], "admin.sign_up");
+                assert_eq!(item["fallback"]["title"].is_string(), expected);
+                if expected {
+                    assert!(item["fallback"]["summary"].is_string());
+                }
+                detail = format!(
+                    "/{}",
+                    item[if version == "v2" { "group_key" } else { "id" }]
+                        .as_str()
+                        .unwrap()
+                );
+            }
+        }
+    }
+}

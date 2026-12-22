@@ -599,7 +599,7 @@ async fn instance_v1_has_mastodon_shape(pool: PgPool) {
     assert_eq!(body["stats"]["user_count"], 1);
     let version = body["version"].as_str().unwrap();
     assert!(
-        version.starts_with("4.7.1 (compatible; Plamenu "),
+        version.starts_with("5.0.4 (compatible; Plamenu "),
         "advertised Mastodon API level changed: {version}"
     );
 }
@@ -611,7 +611,7 @@ async fn instance_v2_has_mastodon_shape(pool: PgPool) {
     assert_eq!(body["domain"], TEST_DOMAIN);
     assert_eq!(
         body["version"],
-        format!("4.7.1 (compatible; Plamenu {})", plamenu::VERSION)
+        format!("5.0.4 (compatible; Plamenu {})", plamenu::VERSION)
     );
     assert_eq!(body["registrations"]["enabled"], false);
     assert!(body["configuration"]["statuses"]["max_characters"].is_u64());
@@ -733,11 +733,13 @@ async fn instance_entities_reflect_operator_settings(pool: PgPool) {
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn instance_serves_site_upload_thumbnail_and_icon(pool: PgPool) {
-    // Without uploads: v1 thumbnail is null, v2 keeps the static fallback and
-    // omits `icon` (Mastodon falls back to bundled frontend assets there).
+    // Both versions fall back to the bundled thumbnail and v2 offers PWA icons.
     let app = test_app(pool.clone());
     let (_, _, body) = get(app.clone(), "/api/v1/instance", None).await;
-    assert!(body["thumbnail"].is_null());
+    assert_eq!(
+        body["thumbnail"],
+        format!("https://{TEST_DOMAIN}/thumbnail.png")
+    );
     let (_, _, body) = get(app.clone(), "/api/v2/instance", None).await;
     let fallback_url = body["thumbnail"]["url"].as_str().unwrap();
     assert_eq!(fallback_url, format!("https://{TEST_DOMAIN}/thumbnail.png"));
@@ -758,7 +760,20 @@ async fn instance_serves_site_upload_thumbnail_and_icon(pool: PgPool) {
     let bytes = response.into_body().collect().await.unwrap().to_bytes();
     let image = image::load_from_memory(&bytes).unwrap();
     assert_eq!((image.width(), image.height()), (512, 512));
-    assert!(body.get("icon").is_none());
+    assert_eq!(
+        body["icon"][0]["src"],
+        format!("https://{TEST_DOMAIN}/pwa/icon-192.png")
+    );
+    assert_eq!(body["icon"][1]["size"], "512x512");
+    assert_eq!(body["configuration"]["limited_federation"], false);
+    assert_eq!(
+        body["configuration"]["urls"]["about"],
+        format!("https://{TEST_DOMAIN}/")
+    );
+    assert_eq!(
+        body["configuration"]["urls"]["terms_of_service"],
+        Value::Null
+    );
 
     plamenu_db::site_upload::upsert(
         &pool,
@@ -936,14 +951,22 @@ async fn oauth_authorization_server_metadata(pool: PgPool) {
         serde_json::json!(["S256"])
     );
     // Only what this server implements: no refresh-token or implicit grant,
-    // and client credentials travel in the request body.
+    // and both client authentication methods are available.
     assert_eq!(
         body["grant_types_supported"],
         serde_json::json!(["authorization_code", "client_credentials"])
     );
     assert_eq!(
         body["token_endpoint_auth_methods_supported"],
-        serde_json::json!(["client_secret_post"])
+        serde_json::json!(["client_secret_post", "client_secret_basic"])
+    );
+    assert_eq!(
+        body["userinfo_endpoint"],
+        format!("https://{TEST_DOMAIN}/oauth/userinfo")
+    );
+    assert_eq!(
+        body["response_modes_supported"],
+        serde_json::json!(["query", "fragment", "form_post"])
     );
     let scopes = body["scopes_supported"].as_array().unwrap();
     for expected in ["read", "write", "follow", "push", "profile"] {

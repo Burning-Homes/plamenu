@@ -935,6 +935,9 @@ pub async fn public_page(
         }
         Err(err) => return err.into_response(),
     };
+    if owner.suspended() {
+        return not_found(&state, session.as_ref(), request_locale).await;
+    }
     // Content-negotiate like Mastodon: an ActivityPub client dereferencing this
     // shareable collection URL gets the FEP-7aa9 `FeaturedCollection` document
     // off the same URL, served in place (not redirected) so the caller's HTTP
@@ -1027,6 +1030,9 @@ pub async fn profile_section(
     viewer_id: Option<i64>,
     locale: Locale,
 ) -> Result<Option<Html>, ApiError> {
+    if account.suspended() {
+        return Ok(None);
+    }
     let only_discoverable = viewer_id != Some(account.id);
     let collections = collection::owned_by(
         &state.pool,

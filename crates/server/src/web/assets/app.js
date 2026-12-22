@@ -8,6 +8,15 @@
  * additive. The optional multi-column home uses these same pages and forms.
  */
 (() => {
+  // Submit only the server-rendered OAuth callback page.
+  if (["/oauth/authorize", "/signup"].includes(window.location.pathname)) {
+    const callback = document.querySelector("form[data-oauth-callback]");
+    if (callback) {
+      callback.submit();
+      return;
+    }
+  }
+
   // ---- In-place action toggles (favourite / boost / bookmark / votes) --
   //
   // Each toggle is a real <form> that POSTs to /web/statuses/{id}/{verb}. We
@@ -3831,6 +3840,19 @@
       });
       if (!finishRes.ok) throw new Error(await errorText(finishRes));
       const data = await finishRes.json();
+      if (data.form_post) {
+        const form = document.createElement("form");
+        form.method = "post";
+        form.action = data.form_post.action;
+        for (const [name, value] of data.form_post.fields) {
+          const input = document.createElement("input");
+          Object.assign(input, { type: "hidden", name, value });
+          form.append(input);
+        }
+        document.body.append(form);
+        form.submit();
+        return;
+      }
       // OAuth out-of-band clients have no redirect target — show the code.
       if (data.oob_code) {
         setStatus(

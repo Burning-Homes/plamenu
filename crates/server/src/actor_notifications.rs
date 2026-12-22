@@ -137,7 +137,7 @@ pub async fn render(
             Presentation {
                 contexts: json!(rendered),
                 title,
-                fallback: json!({"title":title_html,"summary":summary,"details":null}),
+                fallback: json!({"title":title_html,"summary":summary,"details":null,"description":null}),
             },
         );
     }
@@ -153,5 +153,5 @@ pub fn report_fallback(report: &Value, domain: &str) -> Value {
     let summary =
         html! {a href=(report["action_url"].as_str().unwrap_or_default()) {"Review report"}}
             .into_string();
-    json!({"title":title,"summary":summary,"details":null})
+    json!({"title":title,"summary":summary,"details":null,"description":null})
 }

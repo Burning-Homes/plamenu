@@ -155,6 +155,12 @@ async fn far_future_scheduled_at_queues_instead_of_posting(pool: PgPool) {
     assert_eq!(body["params"]["visibility"], "public");
     assert!(body["scheduled_at"].is_string());
 
+    // Older rows do not store a policy. Clients still expect a string.
+    sqlx::query("UPDATE scheduled_statuses SET quote_approval_policy = NULL WHERE account_id = $1")
+        .bind(account.id)
+        .execute(&pool)
+        .await
+        .unwrap();
     // It shows up in the queue and did not create a real status.
     let (_, list) = api(
         test_app(pool.clone()),
@@ -166,6 +172,7 @@ async fn far_future_scheduled_at_queues_instead_of_posting(pool: PgPool) {
     .await;
     assert_eq!(list.as_array().unwrap().len(), 1);
     assert_eq!(list[0]["id"], body["id"]);
+    assert_eq!(list[0]["params"]["quote_approval_policy"], "nobody");
 
     let (_, statuses) = api(
         test_app(pool.clone()),

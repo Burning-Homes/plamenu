@@ -48,6 +48,7 @@ pub struct NotificationParams {
 struct TypeFilter {
     /// `Some` only when narrower than every type; ready for SQL.
     kinds: Option<Vec<String>>,
+    supported: Vec<String>,
     /// `grouped_types[]` ∩ groupable kinds, sorted (Mastodon normalizes the
     /// same way); `None` when absent or empty — every groupable kind groups.
     grouped_kinds: Option<Vec<String>>,
@@ -65,11 +66,13 @@ impl TypeFilter {
             serde_urlencoded::from_str(raw.unwrap_or("")).unwrap_or_default();
         let mut types = Vec::new();
         let mut exclude_types = Vec::new();
+        let mut supported = Vec::new();
         let mut grouped_types = Vec::new();
         let mut include_filtered = false;
         let mut echo_pairs = Vec::new();
         for (key, value) in pairs {
             match key.as_str() {
+                "supported_types[]" | "supported_types" => supported.push(value.clone()),
                 "types[]" | "types" => types.push(value.clone()),
                 "exclude_types[]" | "exclude_types" => exclude_types.push(value.clone()),
                 "grouped_types[]" | "grouped_types" => grouped_types.push(value.clone()),
@@ -103,9 +106,56 @@ impl TypeFilter {
             .map_or_default(|s| format!("&{s}"));
         Self {
             kinds,
+            supported,
             grouped_kinds: (!grouped_types.is_empty()).then_some(grouped),
             include_filtered,
             echo,
+        }
+    }
+
+    // supported_types negotiates presentation, never visibility or grouping.
+    fn fallback(&self, item: &mut Value) {
+        let Some(kind) = item["type"].as_str() else {
+            return;
+        };
+        if self.supported.iter().any(|value| value == kind) {
+            if let Some(obj) = item.as_object_mut() {
+                obj.remove("fallback");
+            }
+            return;
+        }
+        if self.supported.is_empty() {
+            return;
+        }
+        if item["fallback"].is_object() {
+            // Extension events already have rich fallbacks shared with push and streaming.
+            return;
+        }
+        let label = match kind {
+            "admin.sign_up" => "notification-delivery-signup",
+            "severed_relationships" => "notification-delivery-severed",
+            "moderation_warning" => "notification-delivery-moderation",
+            "added_to_collection" if item["collection"].is_object() => {
+                "notification-delivery-collection-added"
+            }
+            "collection_update" if item["collection"].is_object() => {
+                "notification-delivery-collection-update"
+            }
+            _ => return,
+        };
+        let locale = crate::web::i18n::Locale::current();
+        item["fallback"] = json!({
+            "title":locale.plain(label),
+            "summary":locale.plain("notification-fallback-summary"),
+            "description":null,
+        });
+    }
+
+    fn apply_group_fallbacks(&self, body: &mut Value) {
+        if let Some(groups) = body["notification_groups"].as_array_mut() {
+            for group in groups {
+                self.fallback(group);
+            }
         }
     }
 
@@ -173,13 +223,16 @@ pub async fn index(
         limit,
     )
     .await?;
-    let entities = render_notifications(
+    let mut entities = render_notifications(
         &state.pool,
         &state.config.domain,
         &items,
         current.account.id,
     )
     .await?;
+    for item in &mut entities {
+        filter.fallback(item);
+    }
     let headers = link_header(&state.config.domain, limit, &filter.echo, &items);
     Ok((headers, Json(Value::Array(entities))))
 }
@@ -189,6 +242,7 @@ pub async fn show(
     State(state): State<AppState>,
     current: CurrentUser,
     Path(id): Path<i64>,
+    RawQuery(raw): RawQuery,
 ) -> Result<Json<Value>, ApiError> {
     current.require_scope("read:notifications")?;
     let item = notification::find_by_id(&state.pool, current.account.id, id)
@@ -201,7 +255,9 @@ pub async fn show(
         current.account.id,
     )
     .await?;
-    entities.pop().ok_or(ApiError::NotFound).map(Json)
+    let mut entity = entities.pop().ok_or(ApiError::NotFound)?;
+    TypeFilter::from_raw_query(raw.as_deref()).fallback(&mut entity);
+    Ok(Json(entity))
 }
 
 #[derive(Deserialize)]
@@ -714,7 +770,7 @@ pub async fn index_v2(
         }
     };
 
-    let body = render_grouped_page(
+    let mut body = render_grouped_page(
         &state,
         current.account.id,
         &page,
@@ -723,6 +779,7 @@ pub async fn index_v2(
         partial_avatars,
     )
     .await?;
+    filter.apply_group_fallbacks(&mut body);
     let headers = link_header_for(
         &state.config.domain,
         "/api/v2/notifications",
@@ -739,12 +796,13 @@ pub async fn show_v2(
     State(state): State<AppState>,
     current: CurrentUser,
     Path(group_key): Path<String>,
+    RawQuery(raw): RawQuery,
 ) -> Result<Json<Value>, ApiError> {
     current.require_scope("read:notifications")?;
     let head = notification::find_group_head(&state.pool, current.account.id, &group_key)
         .await?
         .ok_or(ApiError::NotFound)?;
-    let body = render_grouped_page(
+    let mut body = render_grouped_page(
         &state,
         current.account.id,
         std::slice::from_ref(&head),
@@ -753,6 +811,7 @@ pub async fn show_v2(
         false,
     )
     .await?;
+    TypeFilter::from_raw_query(raw.as_deref()).apply_group_fallbacks(&mut body);
     Ok(Json(body))
 }
 

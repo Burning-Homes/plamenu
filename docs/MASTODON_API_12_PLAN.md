@@ -6,9 +6,10 @@ criteria follow the implementation record.
 
 ## Implementation status
 
-The working tree now advertises **API 12**. The product version and the
-4.7.1 compatibility prefix are unchanged. Use the numeric discovery field
-and individual capabilities when adding client functionality.
+Both instance endpoints now advertise **5.0.4** as the compatibility
+prefix. The v2 response reports **API 12**. Plamenu keeps its own product
+version. Use the numeric discovery field and individual capabilities when
+adding client functionality.
 
 | Delivered | Where to verify |
 | --- | --- |
@@ -44,7 +45,49 @@ column order. It creates no new server-side favorites collection.
   newer migration ledger. Use a compatible binary or a tested backup
   restore, and remove new TOML keys before starting an older parser.
 
-### Verification on 22 December 2026
+### 5.0.4 compatibility qualification, 22 December 2026
+
+The candidate used the proposed prefix on an isolated pair with Mastodon
+`v5.0.4` (`ba8e15a133`). After the run passed, the same source change was
+applied to the checkout and the tested executable was deployed locally.
+Both v1 and v2 discovery responses were checked again.
+
+- **116 paired tests passed with no skips.** These include the previous
+  115 and a two-server check of profile filters, exclusive cursor bounds,
+  page order and Link headers. Mastodon.py exercised version detection,
+  authorization codes, development tokens and ordinary client actions.
+  The pair excludes three fixtures that need an additional GoToSocial,
+  Mitra or Pleroma instance.
+- **320 focused Rust tests passed** across 18 integration targets. These
+  included suspended collection owners, legacy scheduled quotes, profile
+  paging in both orders, notification fallback negotiation, OAuth scopes,
+  two-factor challenge binding and inactive campaign endpoints.
+- Chromium and Firefox each exercised sign-up with PKCE, fresh login,
+  denial, HTTP Basic client authentication, both UserInfo methods,
+  fragment and form POST callbacks, Masto.js account and timeline actions
+  and Phanpy sign-in through rendering a real Home post.
+- A method and path comparison of the running Rails route table against
+  Plamenu’s route declarations matched 281 of 282 v1/v2 entries after
+  normalizing path variables. Mastodon routes a wildcard to its streaming
+  service. Plamenu exposes explicit WebSocket and health routes. This
+  comparison checks presence only. It does not imply support for every
+  streaming transport, parameter combination or Doorkeeper management route.
+- Tusky source at `480dd71` had 109 matching Mastodon method and path
+  pairs and two separate Pleroma subscription calls. No Android emulator
+  was installed for an interactive Tusky session.
+
+Migration 0229 adds a nullable callback mode to the existing short-lived
+two-factor challenge. Older challenges use query mode. Retain the migration
+ledger on upgrade. The public API guide covers
+[client behavior](api/index.md) and [authentication](api/authentication.md).
+
+Discovery reports no active annual campaign. With no campaign, accounts
+are ineligible, report lists are empty and generating a report queues
+nothing. Donation campaign discovery returns 204. Actual campaign content,
+report generation, retention and sharing need product decisions. Operator
+status and privacy policy links remain null when no page exists.
+
+### Earlier API 12 verification on 22 December 2026
 
 - The complete default workspace run passed 3,651 tests. The two opt-in
   discovery tests passed separately, including a signed Mastodon directory
@@ -332,7 +375,7 @@ Skip infrastructure checks for services Plamenu does not use.
 - Change the numeric marker in [instance metadata](https://codefloe.com/plamenu/plamenu/src/branch/main/crates/server/src/routes/api.rs)
   and [its tests](https://codefloe.com/plamenu/plamenu/src/branch/main/crates/server/tests/api.rs) last. Re-run discovery and
   client journeys with 12 visible. Evaluate the separate
-  [4.7.1 compatibility prefix](https://codefloe.com/plamenu/plamenu/src/branch/main/crates/server/src/lib.rs) against clients
+  [compatibility prefix](https://codefloe.com/plamenu/plamenu/src/branch/main/crates/server/src/lib.rs) against clients
   that branch on it. Keep Plamenu's product version independent. Publish
   tested capabilities and known differences in the API guide.
 - If a regression appears, withdraw the affected discovery claims and

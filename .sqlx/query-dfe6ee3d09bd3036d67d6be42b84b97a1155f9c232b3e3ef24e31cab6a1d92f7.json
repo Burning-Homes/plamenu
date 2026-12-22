@@ -1,0 +1,24 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "INSERT INTO two_factor_challenges\n             (id, token_hash, user_id, context,\n              oauth_client_id, oauth_redirect_uri, oauth_scope, oauth_state,\n              oauth_code_challenge, oauth_response_mode, expires_at)\n         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,\n                 now() + ($11::int * interval '1 second'))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Int8",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Text",
+        "Int4"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "dfe6ee3d09bd3036d67d6be42b84b97a1155f9c232b3e3ef24e31cab6a1d92f7"
+}

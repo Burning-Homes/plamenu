@@ -13,7 +13,7 @@ On a split-domain installation, use the hosting domain (for example,
 ## Mastodon API 12
 
 Use `GET /api/v2/instance` and read `api_versions.mastodon` for the API
-revision. The compatibility prefix in `version` remains 4.7.1. Check actual
+revision. The compatibility prefix in `version` is 5.0.4. Check actual
 server settings and test the endpoints your client uses.
 
 - See [authentication](authentication.md) for registration, login prompts
@@ -22,7 +22,8 @@ server settings and test the endpoints your client uses.
   `configuration.vapid.public_key`. Application responses omit `vapid_key`.
 - Respect each announcement's `reactions_allowed`. When disabled the
   reaction list is empty and reaction changes return 400. Supply a nonblank
-  `q` to `/api/v2/search`, even when requesting zero results.
+  `q` to `/api/v2/search`, even when requesting zero results. Anonymous
+  search depends on the operator’s public search policy.
 - `GET /api/v1/timelines/home` supports `exclude_replies`,
   `exclude_reblogs`, `exclude_quotes` and `exclude_direct`. Send `true` or
   `1` to exclude, `false` or `0` to allow. Omit a false filter for clients
@@ -30,7 +31,12 @@ server settings and test the endpoints your client uses.
   strings as true. **Direct messages stay off Plamenu Home by default.**
   An explicit `exclude_direct=false` includes eligible messages you sent
   or received from followed authors. Use Conversations for the inbox.
-- Follow the returned Link URLs to preserve filters and page size.
+- On the ordinary `GET /api/v1/accounts/:id/statuses` timeline,
+  `exclude_direct=true` hides direct posts that the viewer could otherwise
+  read. Plamenu preserves this filter in paging links. Pinned posts and
+  vote-ranked group views have separate ordering rules.
+- On Home and account timelines, follow the returned Link URLs to preserve
+  filters and page size.
   `max_id` goes older, `min_id` gets the nearest newer page, and `since_id`
   gets the newest results above an anchor. Bounds are exclusive. Respect
   server ordering, which can use publication or receipt time.
@@ -38,6 +44,13 @@ server settings and test the endpoints your client uses.
   `displaying:own:boosts`. Plamenu also supports `source[spoiler_field]`
   on credential updates. This opens the warning input independently of
   warning text and sensitive media. Mastodon 5.0.4 omits this field.
+- On v1 and v2 notification lists and detail requests, repeat
+  `supported_types[]` for the kinds the app renders. This lets Plamenu
+  supply a fallback for unfamiliar events without changing which events
+  the reader receives. Use `types[]` and `exclude_types[]` for filtering.
+- Instance discovery includes `configuration.limited_federation`, site
+  links and default icons. A null link means there is no page to open.
+  Plamenu has no active annual report or donation campaign.
 - Staff clients can read [server checks](../operators/monitoring.md)
   with the appropriate scope and role.
 

@@ -1677,6 +1677,7 @@ webauthn-restart-sign-in = Начните вход по ключу безопа�
 webauthn-verify-failed = Не удалось проверить этот ключ безопасности.
 auth-login-expired = Срок попытки входа истёк. Войдите ещё раз.
 
+consent-continue = Перейти к приложению
 consent-page-title = Авторизация
 consent-title = Разрешить доступ
 consent-lead = Приложение { $app } запрашивает доступ к вашему аккаунту.
@@ -3038,6 +3039,7 @@ notification-delivery-in-app = В приложении
 notification-delivery-email = По электронной почте
 notification-delivery-digest = Ежедневная почтовая сводка
 notification-delivery-save = Сохранить способы доставки
+notification-fallback-summary = Откройте уведомления в веб-интерфейсе, чтобы узнать подробности.
 notification-delivery-severed = Разорванные федеративные связи
 notification-delivery-moderation = Предупреждения модерации
 notification-delivery-annual = Годовые отчёты

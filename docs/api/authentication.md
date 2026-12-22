@@ -72,6 +72,12 @@ callback with `code` and the original `state`. Reject a callback with missing or
 mismatched `state`. If the member declines, the callback contains
 `error=access_denied` and `state`.
 
+The default `response_mode=query` returns parameters in the query string.
+Use `fragment` to receive them after `#`, or `form_post` to receive a
+form submission at an HTTPS callback or local loopback HTTP callback.
+Both approval and denial use the selected mode. For an out-of-band
+callback, leave the mode at its default.
+
 Scopes are space-separated. Request only what the client needs, within the scopes
 registered for the application. This example uses `profile` to identify the signed-in
 account, `read:statuses` to read timelines, and `write:statuses` to publish posts.
@@ -124,12 +130,25 @@ curl --request POST https://social.example.com/oauth/token \
   --data-urlencode 'code_verifier=PKCE_VERIFIER'
 ```
 
+For `/oauth/token` and `/oauth/revoke`, use either the form fields shown
+here or HTTP Basic client authentication. With Basic, form-encode the
+identifier and secret separately, join them with a colon and Base64-encode
+the result. Omit both credential fields from the body. Send any PKCE
+verifier in the token request body as usual.
+
 The response contains `access_token`, `token_type` (`Bearer`), `scope` (the granted
 space-separated scopes), and `created_at` (Unix seconds). There is no
 `refresh_token` or `expires_in`: API tokens have no fixed expiry. They can still be
 revoked, and account or server restrictions can prevent their use.
 
 ## Use and revoke the token
+
+A user token with the explicit `profile` scope can call `GET` or `POST`
+on `/oauth/userinfo` using the bearer header. Discover the endpoint in
+`userinfo_endpoint`. It returns `iss`, `sub`, `name`, `preferred_username`,
+`profile` and `picture`. The subject is the account’s ActivityPub URI.
+Use `verify_credentials` for private account settings or registration state.
+
 
 Set `ACCESS_TOKEN` in your environment and send it in the `Authorization` header:
 

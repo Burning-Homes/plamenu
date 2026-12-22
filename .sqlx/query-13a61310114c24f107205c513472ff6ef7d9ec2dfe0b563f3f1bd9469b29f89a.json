@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT c.id, c.account_id, c.name, c.description, c.language, c.sensitive,\n               c.discoverable, c.local, c.tag_id, c.uri, c.url,\n               c.original_number_of_items, c.created_at, c.updated_at\n        FROM collections c\n        JOIN collection_items i ON i.collection_id = c.id\n        WHERE i.account_id = $1 AND i.state IN ('pending', 'accepted')\n        ORDER BY c.id DESC\n        LIMIT $2 OFFSET $3\n        ",
+  "query": "\n        SELECT c.id, c.account_id, c.name, c.description, c.language, c.sensitive,\n               c.discoverable, c.local, c.tag_id, c.uri, c.url,\n               c.original_number_of_items, c.created_at, c.updated_at\n        FROM collections c\n        JOIN collection_items i ON i.collection_id = c.id\n        JOIN accounts owner ON owner.id = c.account_id\n        WHERE i.account_id = $1 AND i.state IN ('pending', 'accepted')\n          AND owner.suspended_at IS NULL AND owner.deleted_at IS NULL\n        ORDER BY c.id DESC\n        LIMIT $2 OFFSET $3\n        ",
   "describe": {
     "columns": [
       {
@@ -182,5 +182,5 @@
       false
     ]
   },
-  "hash": "be1eed6c799f86ffbf5a2c6755fad0d8d51bfab2ca1e89e29dc74b383e8f28d7"
+  "hash": "13a61310114c24f107205c513472ff6ef7d9ec2dfe0b563f3f1bd9469b29f89a"
 }

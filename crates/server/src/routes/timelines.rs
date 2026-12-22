@@ -146,16 +146,30 @@ pub async fn home(
     )
     .await?;
     let entities = render_live_rows(&state, &statuses, Some(current.account.id)).await?;
+    let headers = page_links(
+        &state.config.domain,
+        "/api/v1/timelines/home",
+        limit,
+        &statuses,
+        &params.filters(),
+    );
+    Ok((headers, Json(entities)))
+}
+
+/// Carry filters in both directions, replacing the previous cursor.
+pub(super) fn page_links(
+    domain: &str,
+    path: &str,
+    limit: i64,
+    statuses: &[Status],
+    filters: &str,
+) -> HeaderMap {
     let mut headers = HeaderMap::new();
     if let Some(first) = statuses.first() {
-        let mut base = format!(
-            "https://{}/api/v1/timelines/home?limit={limit}",
-            state.config.domain
-        );
-        let filters = params.filters();
+        let mut base = format!("https://{domain}{path}?limit={limit}");
         if !filters.is_empty() {
             base.push('&');
-            base.push_str(&filters);
+            base.push_str(filters);
         }
         let mut links = Vec::new();
         if statuses.len() == usize::try_from(limit).unwrap_or_default()
@@ -168,7 +182,7 @@ pub async fn home(
             headers.insert(header::LINK, value);
         }
     }
-    Ok((headers, Json(entities)))
+    headers
 }
 
 /// `GET /api/v1/timelines/tag/{hashtag}` — public statuses carrying a tag.

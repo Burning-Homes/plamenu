@@ -87,6 +87,7 @@ async fn known_app(state: &AppState, client_id: &str, redirect_uri: &str) -> Res
 #[derive(Deserialize)]
 pub struct AuthorizeParams {
     pub response_type: String,
+    pub response_mode: Option<String>,
     pub prompt: Option<String>,
     pub invite_code: Option<String>,
     pub client_id: String,
@@ -118,7 +119,27 @@ fn validate_pkce_challenge(challenge: Option<&str>) -> Result<(), ApiError> {
     }
 }
 
+fn validate_mode(mode: Option<&str>, redirect: &str) -> Result<(), ApiError> {
+    match mode {
+        None | Some("query") => Ok(()),
+        Some("fragment") if redirect != OOB_REDIRECT => Ok(()),
+        Some("form_post")
+            if url::Url::parse(redirect).is_ok_and(|url| {
+                url.scheme() == "https"
+                    || (url.scheme() == "http"
+                        && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")))
+            }) =>
+        {
+            Ok(())
+        }
+        _ => Err(ApiError::BadRequest(
+            "Unsupported response_mode for this callback".into(),
+        )),
+    }
+}
+
 fn validate_authorize(params: &AuthorizeParams) -> Result<(), ApiError> {
+    validate_mode(params.response_mode.as_deref(), &params.redirect_uri)?;
     if params.response_type != "code" {
         return Err(ApiError::BadRequest("response_type must be 'code'".into()));
     }
@@ -156,6 +177,7 @@ pub async fn authorize_form(
     };
     let flow = if let Some(prompt) = prompt {
         let request = OauthChallengeRequest {
+            response_mode: params.response_mode.clone(),
             client_id: params.client_id.clone(),
             redirect_uri: params.redirect_uri.clone(),
             scope: scopes.clone(),
@@ -185,6 +207,9 @@ pub async fn authorize_form(
         ("redirect_uri", params.redirect_uri.as_str()),
         ("scope", scopes),
     ];
+    if let Some(mode) = &params.response_mode {
+        hidden.push(("response_mode", mode));
+    }
     if let Some(oauth_state) = &params.state {
         hidden.push(("state", oauth_state));
     }
@@ -216,6 +241,7 @@ pub async fn authorize_form(
 
 #[derive(Deserialize)]
 pub struct AuthorizeSubmit {
+    pub response_mode: Option<String>,
     pub prompt_id: Option<String>,
     pub client_id: String,
     pub redirect_uri: String,
@@ -247,6 +273,9 @@ fn hidden_params(form: &AuthorizeSubmit) -> Vec<(&str, &str)> {
         ("redirect_uri", form.redirect_uri.as_str()),
         ("scope", form.scope.as_deref().unwrap_or("read")),
     ];
+    if let Some(mode) = &form.response_mode {
+        hidden.push(("response_mode", mode));
+    }
     if let Some(oauth_state) = &form.state {
         hidden.push(("state", oauth_state));
     }
@@ -260,8 +289,10 @@ fn hidden_params(form: &AuthorizeSubmit) -> Vec<(&str, &str)> {
 /// form for every path that can ultimately mint a grant.
 fn submitted_request(app: &App, form: &AuthorizeSubmit) -> Result<OauthChallengeRequest, ApiError> {
     let scope = granted_scopes(app, form.scope.as_deref())?;
+    validate_mode(form.response_mode.as_deref(), &form.redirect_uri)?;
     validate_pkce_challenge(form.code_challenge.as_deref())?;
     Ok(OauthChallengeRequest {
+        response_mode: form.response_mode.clone(),
         client_id: form.client_id.clone(),
         redirect_uri: form.redirect_uri.clone(),
         scope,
@@ -280,6 +311,9 @@ fn authorization_path(request: &OauthChallengeRequest) -> Result<String, ApiErro
         ("redirect_uri", request.redirect_uri.as_str()),
         ("scope", request.scope.as_str()),
     ];
+    if let Some(mode) = &request.response_mode {
+        params.push(("response_mode", mode));
+    }
     if let Some(oauth_state) = &request.state {
         params.push(("state", oauth_state));
     }
@@ -301,25 +335,7 @@ pub(crate) fn deny_authorization(
     if request.redirect_uri == OOB_REDIRECT {
         return Ok(session::oauth_denied_page(locale).into_response());
     }
-    let mut params = vec![("error", "access_denied")];
-    if let Some(oauth_state) = &request.state {
-        params.push(("state", oauth_state));
-    }
-    let query =
-        serde_urlencoded::to_string(params).map_err(|error| ApiError::Internal(Box::new(error)))?;
-    let separator = if request.redirect_uri.contains('?') {
-        '&'
-    } else {
-        '?'
-    };
-    Ok((
-        StatusCode::FOUND,
-        [(
-            header::LOCATION,
-            format!("{}{separator}{query}", request.redirect_uri),
-        )],
-    )
-        .into_response())
+    Ok(callback(request, "error", "access_denied")?.response(locale))
 }
 
 fn append_cookie(response: &mut Response, cookie: &str) -> Result<(), ApiError> {
@@ -696,6 +712,53 @@ enum GrantOutcome {
     Redirect(String),
     /// The out-of-band code to display for manual copy.
     Oob(String),
+    FormPost {
+        action: String,
+        fields: Vec<(&'static str, String)>,
+    },
+}
+
+impl GrantOutcome {
+    fn response(self, locale: Locale) -> Response {
+        match self {
+            Self::Oob(code) => session::oob_code_page(&code, locale).into_response(),
+            Self::Redirect(location) => {
+                (StatusCode::FOUND, [(header::LOCATION, location)]).into_response()
+            }
+            Self::FormPost { action, fields } => {
+                session::oauth_post_page(&action, &fields, locale).into_response()
+            }
+        }
+    }
+}
+
+// Success and denial must use the same registered callback and encoding.
+fn callback(
+    request: &OauthChallengeRequest,
+    key: &'static str,
+    value: &str,
+) -> Result<GrantOutcome, ApiError> {
+    let mut fields = vec![(key, value.to_owned())];
+    if let Some(state) = &request.state {
+        fields.push(("state", state.clone()));
+    }
+    let separator = match request.response_mode.as_deref() {
+        Some("form_post") => {
+            return Ok(GrantOutcome::FormPost {
+                action: request.redirect_uri.clone(),
+                fields,
+            });
+        }
+        Some("fragment") => '#',
+        _ if request.redirect_uri.contains('?') => '&',
+        _ => '?',
+    };
+    let encoded =
+        serde_urlencoded::to_string(fields).map_err(|e| ApiError::Internal(Box::new(e)))?;
+    Ok(GrantOutcome::Redirect(format!(
+        "{}{separator}{encoded}",
+        request.redirect_uri
+    )))
 }
 
 /// Creates the single-use authorization code and works out where the client goes
@@ -729,22 +792,7 @@ async fn create_grant_outcome(
     if request.redirect_uri == OOB_REDIRECT {
         return Ok(GrantOutcome::Oob(code));
     }
-    let mut location = format!(
-        "{}{}code={code}",
-        request.redirect_uri,
-        if request.redirect_uri.contains('?') {
-            "&"
-        } else {
-            "?"
-        },
-    );
-    if let Some(oauth_state) = &request.state {
-        let encoded = serde_urlencoded::to_string([("state", oauth_state)])
-            .map_err(|e| ApiError::Internal(Box::new(e)))?;
-        location.push('&');
-        location.push_str(&encoded);
-    }
-    Ok(GrantOutcome::Redirect(location))
+    callback(request, "code", &code)
 }
 
 /// Mints the code and returns the redirect back to the client (or the
@@ -756,14 +804,9 @@ pub(crate) async fn mint_grant(
     request: &OauthChallengeRequest,
     locale: Locale,
 ) -> Result<Response, ApiError> {
-    Ok(
-        match create_grant_outcome(state, app, user_id, request).await? {
-            GrantOutcome::Oob(code) => session::oob_code_page(&code, locale).into_response(),
-            GrantOutcome::Redirect(location) => {
-                (StatusCode::FOUND, [(header::LOCATION, location)]).into_response()
-            }
-        },
-    )
+    Ok(create_grant_outcome(state, app, user_id, request)
+        .await?
+        .response(locale))
 }
 
 #[derive(Deserialize)]
@@ -829,6 +872,9 @@ pub async fn authorize_webauthn_finish(
 
     let mut response = match create_grant_outcome(&state, &app, verified.user_id, &request).await? {
         GrantOutcome::Redirect(location) => Json(json!({ "redirect": location })).into_response(),
+        GrantOutcome::FormPost { action, fields } => {
+            Json(json!({"form_post": {"action":action, "fields":fields}})).into_response()
+        }
         GrantOutcome::Oob(code) => Json(json!({ "oob_code": code })).into_response(),
     };
     append_cookie(&mut response, &active)?;
@@ -847,21 +893,62 @@ pub struct TokenRequest {
     pub scope: Option<String>,
 }
 
-/// Authenticates the client by id + secret (POST-body style, what Mastodon
-/// apps use).
-async fn authenticated_app(state: &AppState, request: &TokenRequest) -> Result<App, ApiError> {
-    let client_id = request
-        .client_id
-        .as_deref()
-        .ok_or_else(|| ApiError::BadRequest("invalid_client".into()))?;
-    let client_secret = request
-        .client_secret
-        .as_deref()
-        .ok_or_else(|| ApiError::BadRequest("invalid_client".into()))?;
-    let app = oauth::find_app_by_client_id(&state.pool, client_id)
+/// RFC 6749 §2.3.1. Registered credentials are generated base64url strings.
+/// Decode form escapes in each component separately, after splitting on ':'.
+fn client_credentials(
+    headers: &HeaderMap,
+    id: Option<&str>,
+    secret: Option<&str>,
+) -> Result<(String, String), ApiError> {
+    let invalid = || ApiError::BadRequest("invalid_client".into());
+    let mut auth = headers.get_all(header::AUTHORIZATION).iter();
+    let Some(header) = auth.next() else {
+        return Ok((
+            id.ok_or_else(invalid)?.to_owned(),
+            secret.ok_or_else(invalid)?.to_owned(),
+        ));
+    };
+    if auth.next().is_some() || id.is_some() || secret.is_some() {
+        return Err(ApiError::BadRequest("invalid_request".into()));
+    }
+    let (scheme, data) = header
+        .to_str()
+        .ok()
+        .and_then(|v| v.split_once(' '))
+        .ok_or_else(invalid)?;
+    if !scheme.eq_ignore_ascii_case("Basic") {
+        return Err(invalid());
+    }
+    let decoded = data_encoding::BASE64
+        .decode(data.trim().as_bytes())
+        .map_err(|_| invalid())?;
+    let (id, secret) = std::str::from_utf8(&decoded)
+        .ok()
+        .and_then(|v| v.split_once(':'))
+        .ok_or_else(invalid)?;
+    let decode = |s: &str| {
+        url::form_urlencoded::parse(format!("v={s}").as_bytes())
+            .next()
+            .map(|(_, v)| v.into_owned())
+            .ok_or_else(invalid)
+    };
+    if id.contains('&') || secret.contains('&') {
+        return Err(invalid());
+    }
+    Ok((decode(id)?, decode(secret)?))
+}
+
+async fn authenticated_app(
+    state: &AppState,
+    headers: &HeaderMap,
+    id: Option<&str>,
+    secret: Option<&str>,
+) -> Result<App, ApiError> {
+    let (client_id, client_secret) = client_credentials(headers, id, secret)?;
+    let app = oauth::find_app_by_client_id(&state.pool, &client_id)
         .await?
         .ok_or_else(|| ApiError::Unauthorized("invalid_client".into()))?;
-    if !secret_hash_eq(&hash_secret(client_secret), &app.client_secret_hash) {
+    if !secret_hash_eq(&hash_secret(&client_secret), &app.client_secret_hash) {
         return Err(ApiError::Unauthorized("invalid_client".into()));
     }
     Ok(app)
@@ -875,7 +962,13 @@ pub async fn token(
     body: Bytes,
 ) -> Result<axum::Json<Value>, ApiError> {
     let request: TokenRequest = parse_body(&headers, &body)?;
-    let app = authenticated_app(&state, &request).await?;
+    let app = authenticated_app(
+        &state,
+        &headers,
+        request.client_id.as_deref(),
+        request.client_secret.as_deref(),
+    )
+    .await?;
     crate::instance_policy::ensure_ip_login_allowed(&state.pool, remote_ip).await?;
 
     let (user_id, scopes) = match request.grant_type.as_str() {
@@ -999,19 +1092,32 @@ pub async fn revoke(
     let request: RevokeRequest = parse_body(&headers, &body)?;
     let app = authenticated_app(
         &state,
-        &TokenRequest {
-            grant_type: String::new(),
-            code: None,
-            client_id: request.client_id.clone(),
-            client_secret: request.client_secret.clone(),
-            redirect_uri: None,
-            code_verifier: None,
-            scope: None,
-        },
+        &headers,
+        request.client_id.as_deref(),
+        request.client_secret.as_deref(),
     )
     .await?;
     if let Some(bearer) = request.token.as_deref() {
         oauth::revoke_token(&state.pool, &hash_secret(bearer), app.id).await?;
     }
     Ok(axum::Json(json!({})))
+}
+
+/// OAuth profile claims, deliberately separate from private credential data.
+pub async fn userinfo(
+    State(state): State<AppState>,
+    user: crate::auth::CurrentUser,
+) -> Result<Json<Value>, ApiError> {
+    user.require_scope("profile")?;
+    let domain = &state.config.domain;
+    let account = &user.account;
+    Ok(Json(json!({
+        "iss": format!("https://{domain}/"),
+        "sub": crate::entities::account_uri(domain, account),
+        "name": account.display_name,
+        "preferred_username": account.username,
+        "profile": crate::entities::account_web_url(domain, account),
+        "picture": crate::entities::avatar_url(domain, account, false)
+            .unwrap_or_else(||format!("https://{domain}/static/missing.png")),
+    })))
 }

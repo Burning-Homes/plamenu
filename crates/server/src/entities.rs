@@ -6960,20 +6960,23 @@ pub async fn render_scheduled_status(
     params.insert("content_type".into(), json!(item.content_type));
     params.insert("application_id".into(), json!(item.application_id));
     // Mastodon's serializer maps the stored bitmap back onto the client
-    // string (`'nobody'` when no known flag is set); a pre-column row (null)
-    // has no recorded policy.
+    // string. A missing legacy policy also falls back to "nobody".
     params.insert(
         "quote_approval_policy".into(),
-        item.quote_approval_policy.map_or(Value::Null, |bitmap| {
-            let automatic = plamenu_ap::quote_policy::QuotePolicy::from_bitmap(bitmap).automatic();
-            if automatic.public() {
-                json!("public")
-            } else if automatic.followers() {
-                json!("followers")
-            } else {
-                json!("nobody")
-            }
-        }),
+        item.quote_approval_policy.map_or_else(
+            || json!("nobody"),
+            |bitmap| {
+                let automatic =
+                    plamenu_ap::quote_policy::QuotePolicy::from_bitmap(bitmap).automatic();
+                if automatic.public() {
+                    json!("public")
+                } else if automatic.followers() {
+                    json!("followers")
+                } else {
+                    json!("nobody")
+                }
+            },
+        ),
     );
     if !item.media_ids.is_empty() {
         let ids: Vec<String> = item.media_ids.iter().map(i64::to_string).collect();

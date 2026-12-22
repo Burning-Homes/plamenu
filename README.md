@@ -9,7 +9,7 @@
 > independent backups.
 
 Plamenu has a built-in web interface and a Mastodon-compatible client API.
-Its compatibility target is Mastodon 4.7.1.
+Its client compatibility target is Mastodon 5.0.4 (API 12).
 
 ## What you can do
 

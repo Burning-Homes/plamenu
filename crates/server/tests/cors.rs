@@ -114,3 +114,16 @@ async fn federation_endpoints_get_no_cors(pool: PgPool) {
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(header_str(&response, "access-control-allow-origin"), None);
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn userinfo_allows_cross_origin_bearer_requests(pool: PgPool) {
+    for method in ["GET", "POST"] {
+        let response = preflight(pool.clone(), "/oauth/userinfo", method).await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert!(
+            header_str(&response, "access-control-allow-methods")
+                .unwrap()
+                .contains(method)
+        );
+    }
+}

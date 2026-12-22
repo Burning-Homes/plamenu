@@ -16,6 +16,11 @@ def fresh_peer():
 def check_bootstrap(api):
     instance = api.get("/api/v2/instance")
     assert instance["api_versions"]["mastodon"] == 12
+    assert api.get("/api/v1/instance")["version"] == instance["version"]
+    configuration = instance["configuration"]
+    assert isinstance(configuration["limited_federation"], bool)
+    assert configuration["urls"]["about"].startswith("https://")
+    assert all({"src", "size"} <= icon.keys() for icon in instance["icon"])
     assert instance["configuration"]["collections"] == {
         "max_items": 25,
         "max_name_length": 40,
@@ -23,6 +28,13 @@ def check_bootstrap(api):
     }
     assert instance["registrations"]["oauth"] is True
     metadata = api.get("/.well-known/oauth-authorization-server")
+    assert metadata["userinfo_endpoint"] == f"{api.base_url}/oauth/userinfo"
+    assert {"client_secret_post", "client_secret_basic"} <= set(
+        metadata["token_endpoint_auth_methods_supported"]
+    )
+    assert {"query", "form_post", "fragment"} <= set(
+        metadata["response_modes_supported"]
+    )
     assert set(metadata["prompt_values_supported"]) == {"login", "create"}
     prefs = api.get("/api/v1/preferences")
     assert prefs["displaying:own:posts"] is True
@@ -134,3 +146,49 @@ def test_api12_home_exclusions_on_federated_feed(
             desc="quote on Home",
         )
         check_filters(api, ids, reference=reference)
+
+
+def check_profile_paging(api, remote, marker):
+    me = api.get("/api/v1/accounts/verify_credentials")
+    path = f"/api/v1/accounts/{me['id']}/statuses"
+    ids = []
+    for n in range(6):
+        if n == 2:
+            post = api.post_status(f"@{remote} Message {marker}", visibility="direct")
+        else:
+            post = api.post_status(f"Profile {marker} {n}", visibility="public")
+        ids.append(post["id"])
+
+    def page(**params):
+        return [post["id"] for post in api.get(path, **params)]
+
+    assert page() == ids[::-1]
+    assert page(min_id=ids[-1]) == []
+    filters = {"limit": 2, "exclude_direct": "true", "exclude_reblogs": "true"}
+    assert page(**filters, min_id=ids[0]) == [ids[3], ids[1]]
+    assert page(**filters, max_id=ids[4]) == [ids[3], ids[1]]
+    assert page(**filters, since_id=ids[0]) == [ids[5], ids[4]]
+    assert page(**filters, min_id=ids[0], max_id=ids[3]) == [ids[1]]
+    response = api.http.get(api.base_url + path, params=filters, timeout=10)
+    response.raise_for_status()
+    for relation, cursor, anchor in (
+        ("next", "max_id", ids[4]),
+        ("prev", "min_id", ids[5]),
+    ):
+        link = response.links[relation]["url"]
+        assert f"{cursor}={anchor}" in link
+        assert "exclude_reblogs=true" in link
+        # 5.0.4 applies exclude_direct but omits it from AccountStatusesFilter::KEYS.
+        if api.base_url == config.PLAMENU_URL:
+            assert "exclude_direct=true" in link
+
+
+@pytest.mark.federation(direction="both", peer="mastodon")
+def test_profile_status_filters_and_pagination(plamenu_api, plamenu_user, marker):
+    peer, username = fresh_peer()
+    for api, remote in (
+        (peer, plamenu_user.acct),
+        (plamenu_api, f"{username}@{config.MASTODON_DOMAIN}"),
+    ):
+        assert api.resolve_account(remote)
+        check_profile_paging(api, remote, marker)

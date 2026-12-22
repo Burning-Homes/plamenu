@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT id, user_id, context, attempts, webauthn_state,\n               oauth_client_id, oauth_redirect_uri, oauth_scope, oauth_state,\n               oauth_code_challenge, expires_at\n        FROM two_factor_challenges\n        WHERE token_hash = $1 AND context = $2 AND expires_at > now()\n        ",
+  "query": "\n        SELECT id, user_id, context, attempts, webauthn_state,\n               oauth_client_id, oauth_redirect_uri, oauth_scope, oauth_state,\n               oauth_code_challenge, oauth_response_mode, expires_at\n        FROM two_factor_challenges\n        WHERE token_hash = $1 AND context = $2 AND expires_at > now()\n        ",
   "describe": {
     "columns": [
       {
@@ -115,6 +115,17 @@
       },
       {
         "ordinal": 10,
+        "name": "oauth_response_mode",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "two_factor_challenges",
+            "name": "oauth_response_mode"
+          }
+        }
+      },
+      {
+        "ordinal": 11,
         "name": "expires_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -142,8 +153,9 @@
       true,
       true,
       true,
+      true,
       false
     ]
   },
-  "hash": "29797452e58ac0f81ed4069b71162171c8767749af9734e03fb852810572a789"
+  "hash": "cebcf1d5f285c7f3aeb29ea4050b07ff406735dccb47642353c2207868cd0934"
 }

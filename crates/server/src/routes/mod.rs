@@ -261,6 +261,25 @@ fn account_routes() -> Router<AppState> {
             "/api/v1/accounts/verify_credentials",
             get(accounts_api::verify_credentials),
         )
+        .route(
+            "/api/v1/accounts/{id}/identity_proofs",
+            get(api::identity_proofs),
+        )
+        .route("/api/v1/donation_campaigns", get(api::donation_campaigns))
+        .route("/api/v1/annual_reports", get(api::annual_reports))
+        .route("/api/v1/annual_reports/{year}", get(api::annual_report))
+        .route(
+            "/api/v1/annual_reports/{year}/state",
+            get(api::annual_report_state),
+        )
+        .route(
+            "/api/v1/annual_reports/{year}/generate",
+            post(api::annual_report_generate),
+        )
+        .route(
+            "/api/v1/annual_reports/{year}/read",
+            post(api::annual_report_read),
+        )
         .route("/api/v1/accounts/lookup", get(accounts_api::lookup))
         .route("/api/v1/accounts/search", get(search::search_accounts_v1))
         .route(
@@ -1387,7 +1406,13 @@ pub fn router(state: AppState) -> Router {
     let oauth_token_routes = Router::new()
         .route("/oauth/token", post(oauth::token))
         .route("/oauth/revoke", post(oauth::revoke))
-        .layer(cors_any_origin().allow_methods([Method::POST]));
+        .layer(cors_any_origin().allow_methods([Method::POST]))
+        .route(
+            "/oauth/userinfo",
+            get(oauth::userinfo)
+                .post(oauth::userinfo)
+                .layer(cors_any_origin().allow_methods([Method::GET, Method::POST])),
+        );
 
     // Media is read cross-origin by web clients: Phanpy loads avatars with
     // `crossOrigin="anonymous"` to sample their alpha channel on a canvas, and

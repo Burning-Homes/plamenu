@@ -235,7 +235,7 @@ pub async fn profile(
             media_through_reblog: false,
             tagged: None,
             max_id: None,
-            since_id: None,
+            ..Default::default()
         },
         plamenu_db::user::TimelineOrder::default(),
         i64::try_from(limit).unwrap_or(100),

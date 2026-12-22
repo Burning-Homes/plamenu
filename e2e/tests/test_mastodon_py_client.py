@@ -67,6 +67,9 @@ def exercise_api(client: Mastodon, user: plamenu.User) -> None:
 
     with step("instance metadata parses into Mastodon.py entities"):
         instance = client.instance()
+        client.retrieve_mastodon_version(fail_hard=True)
+        assert client.verify_minimum_version("5.0.4", cached=True)
+        assert client.mastodon_api_version == 12
         assert config.PLAMENU_DOMAIN in (
             getattr(instance, "domain", "") or getattr(instance, "uri", "")
         )

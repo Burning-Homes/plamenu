@@ -141,21 +141,21 @@ pub async fn host_meta_json(State(state): State<AppState>) -> Json<HostMeta> {
 /// and silently falls back to the plain code flow when the document is absent
 /// — so a server that implements PKCE but never advertises it never gets
 /// asked for it. Every field below describes what this server actually does,
-/// not what Mastodon does: the token endpoint takes client credentials in the
-/// request body only, and there is no refresh-token or implicit grant.
+/// not what Mastodon does: there is no refresh-token or implicit grant.
 pub async fn oauth_metadata(State(state): State<AppState>) -> impl IntoResponse {
     let domain = &state.config.domain;
     let body = serde_json::json!({
         "issuer": format!("https://{domain}/"),
         "authorization_endpoint": format!("https://{domain}/oauth/authorize"),
+        "userinfo_endpoint": format!("https://{domain}/oauth/userinfo"),
         "token_endpoint": format!("https://{domain}/oauth/token"),
         "revocation_endpoint": format!("https://{domain}/oauth/revoke"),
         "scopes_supported": crate::oauth_app::SUPPORTED_SCOPES,
         "response_types_supported": ["code"],
-        "response_modes_supported": ["query"],
+        "response_modes_supported": ["query", "fragment", "form_post"],
         "prompt_values_supported": ["login", "create"],
         "grant_types_supported": ["authorization_code", "client_credentials"],
-        "token_endpoint_auth_methods_supported": ["client_secret_post"],
+        "token_endpoint_auth_methods_supported": ["client_secret_post", "client_secret_basic"],
         "code_challenge_methods_supported": ["S256"],
         "service_documentation": crate::SOURCE_URL,
         // Non-standard, like Mastodon's: `POST /api/v1/apps` predates and does

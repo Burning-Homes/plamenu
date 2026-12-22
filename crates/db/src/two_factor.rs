@@ -29,6 +29,7 @@ pub struct OauthChallengeRequest {
     pub scope: String,
     pub state: Option<String>,
     pub code_challenge: Option<String>,
+    pub response_mode: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -64,9 +65,9 @@ pub async fn create_challenge(
         "INSERT INTO two_factor_challenges
              (id, token_hash, user_id, context,
               oauth_client_id, oauth_redirect_uri, oauth_scope, oauth_state,
-              oauth_code_challenge, expires_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9,
-                 now() + ($10::int * interval '1 second'))",
+              oauth_code_challenge, oauth_response_mode, expires_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10,
+                 now() + ($11::int * interval '1 second'))",
         id,
         token_hash,
         user_id,
@@ -76,6 +77,7 @@ pub async fn create_challenge(
         oauth_request.map(|request| request.scope.as_str()),
         oauth_request.and_then(|request| request.state.as_deref()),
         oauth_request.and_then(|request| request.code_challenge.as_deref()),
+        oauth_request.and_then(|request| request.response_mode.as_deref()),
         CHALLENGE_TTL_SECONDS,
     )
     .execute(&mut *tx)
@@ -94,7 +96,7 @@ pub async fn find_challenge(
         r#"
         SELECT id, user_id, context, attempts, webauthn_state,
                oauth_client_id, oauth_redirect_uri, oauth_scope, oauth_state,
-               oauth_code_challenge, expires_at
+               oauth_code_challenge, oauth_response_mode, expires_at
         FROM two_factor_challenges
         WHERE token_hash = $1 AND context = $2 AND expires_at > now()
         "#,
@@ -113,6 +115,7 @@ pub async fn find_challenge(
                 scope,
                 state: row.oauth_state,
                 code_challenge: row.oauth_code_challenge,
+                response_mode: row.oauth_response_mode,
             }),
             _ => None,
         };

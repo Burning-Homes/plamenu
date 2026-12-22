@@ -739,6 +739,7 @@ async fn oauth_challenge_is_bound_to_its_authorization_request(pool: PgPool) {
         None,
         &[
             ("client_id", "app-a"),
+            ("response_mode", "fragment"),
             ("redirect_uri", "https://a.example/cb"),
             ("scope", "read"),
             ("email", EMAIL),
@@ -757,6 +758,7 @@ async fn oauth_challenge_is_bound_to_its_authorization_request(pool: PgPool) {
         None,
         &[
             ("client_id", "app-b"),
+            ("response_mode", "query"),
             ("redirect_uri", "https://b.example/cb"),
             ("scope", "read write"),
             ("challenge_token", &token),
@@ -769,7 +771,7 @@ async fn oauth_challenge_is_bound_to_its_authorization_request(pool: PgPool) {
     assert_eq!(step2.status, StatusCode::FOUND);
     let location = step2.location.as_deref().expect("redirect");
     assert!(
-        location.starts_with("https://a.example/cb?code="),
+        location.starts_with("https://a.example/cb#code="),
         "grant must go to the bound app's callback, got {location}"
     );
 

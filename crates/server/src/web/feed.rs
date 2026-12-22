@@ -60,7 +60,7 @@ pub async fn account_atom(
         media_through_reblog: false,
         tagged: None,
         max_id: None,
-        since_id: None,
+        ..Default::default()
     };
     // A syndication feed reads in publish order (the default); for a local
     // author — the only kind we syndicate — it coincides with ingest order.

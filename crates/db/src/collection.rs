@@ -390,7 +390,9 @@ pub async fn containing(
                c.original_number_of_items, c.created_at, c.updated_at
         FROM collections c
         JOIN collection_items i ON i.collection_id = c.id
+        JOIN accounts owner ON owner.id = c.account_id
         WHERE i.account_id = $1 AND i.state IN ('pending', 'accepted')
+          AND owner.suspended_at IS NULL AND owner.deleted_at IS NULL
         ORDER BY c.id DESC
         LIMIT $2 OFFSET $3
         "#,

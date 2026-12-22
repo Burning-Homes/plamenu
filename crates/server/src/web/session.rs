@@ -1243,6 +1243,21 @@ pub(crate) fn oauth_challenge_page(
     layout::focused_shell_localized(&locale.text("auth-two-factor"), &content, locale)
 }
 
+/// The OAuth `form_post` response supports both automatic and manual submission.
+pub(crate) fn oauth_post_page(action: &str, fields: &[(&str, String)], locale: Locale) -> Html {
+    let content = html! {
+        section.auth-card {
+            form method="post" action=(action) data-oauth-callback {
+                @for (name,value) in fields {
+                    input type="hidden" name=(name) value=(value);
+                }
+                button type="submit" { (locale.text("consent-continue")) }
+            }
+        }
+    };
+    layout::focused_shell_localized(&locale.text("consent-page-title"), &content, locale)
+}
+
 /// The out-of-band success page: shown when a client registered the `oob`
 /// redirect URI, so the code must be displayed for the user to copy by hand.
 pub(crate) fn oob_code_page(code: &str, locale: Locale) -> Html {

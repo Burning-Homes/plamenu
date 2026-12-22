@@ -206,7 +206,7 @@ pub const FULL_VERSION: &str = build_info::FULL_VERSION;
 pub const SOURCE_URL: &str = "https://codefloe.com/plamenu/plamenu";
 
 /// The Mastodon API version targeted by Plamenu.
-pub const MASTODON_COMPAT_VERSION: &str = "4.7.1";
+pub const MASTODON_COMPAT_VERSION: &str = "5.0.4";
 
 /// The version string reported through the Mastodon-compatible API.
 ///

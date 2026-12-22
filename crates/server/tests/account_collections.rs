@@ -496,3 +496,54 @@ async fn account_feature_approval_current_user_reflects_viewer(pool: PgPool) {
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["feature_approval"]["current_user"], "denied", "{body}");
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn suspended_owners_collections_return_only_after_restoration(pool: PgPool) {
+    use plamenu_db::account;
+    let (alice, token) = user_with_token(&pool, "alice").await;
+    let (bob, viewer) = user_with_token(&pool, "bob").await;
+    make_discoverable(&pool, bob.id).await;
+    let app = test_app(pool.clone());
+    let (status, created) = api_on(
+        app.clone(),
+        "POST",
+        "/api/v1/collections",
+        Some(&token),
+        Some(json!({"name":"Pals","discoverable":true,"account_ids":[bob.id.to_string()]})),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let index = format!("/api/v1/accounts/{}/collections", alice.id);
+    let single = format!(
+        "/api/v1/collections/{}",
+        created["collection"]["id"].as_str().unwrap()
+    );
+    let featuring = format!("/api/v1/accounts/{}/in_collections", bob.id);
+    for suspended in [false, true, false] {
+        if suspended {
+            account::suspend(&pool, alice.id, "local").await.unwrap();
+        } else {
+            account::unsuspend(&pool, alice.id).await.unwrap();
+        }
+        for path in [&index, &single] {
+            for bearer in [None, Some(viewer.as_str())] {
+                let (status, _) = api_on(app.clone(), "GET", path, bearer, None).await;
+                assert_eq!(
+                    status,
+                    if suspended {
+                        StatusCode::NOT_FOUND
+                    } else {
+                        StatusCode::OK
+                    },
+                    "{path}"
+                );
+            }
+        }
+        let (status, body) = api_on(app.clone(), "GET", &featuring, Some(&viewer), None).await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(
+            body["collections"].as_array().unwrap().len(),
+            usize::from(!suspended)
+        );
+    }
+}
