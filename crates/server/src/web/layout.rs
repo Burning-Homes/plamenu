@@ -415,8 +415,12 @@ fn audio_labels(locale: Locale) -> String {
 
 /// A single navigation entry: an icon plus a label.
 fn nav_link(href: &str, name: &str, label: &str) -> Html {
+    navigation_entry(href, name, label, false)
+}
+
+fn navigation_entry(href: &str, name: &str, label: &str, current: bool) -> Html {
     html! {
-        a.nav-link href=(href) aria-label=(label) title=(label) {
+        a.nav-link href=(href) aria-label=(label) title=(label) aria-current=[current.then_some("page")] {
             (icon(name))
             span.nav-link__label { (label) }
         }
@@ -442,51 +446,100 @@ fn bell_icon(unread: bool) -> Html {
     dotted_icon("bell", unread)
 }
 
-/// The signed-in primary navigation links. Shared verbatim by the desktop
-/// sidebar and the mobile drawer so the two menus never drift apart.
+fn nav_current(user: &WebUser, href: &str) -> bool {
+    let path = user.nav_path.as_str();
+    let section = match href {
+        "/videos/explore" => "/videos",
+        "/account-collections" if path.starts_with("/@") && path.contains("/collections/") => {
+            return true;
+        }
+        _ => href,
+    };
+    path == section
+        || path
+            .strip_prefix(section)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
+
+fn nav_group(user: &WebUser, group: &str, label: &str, entries: &[(&str, &str, &str)]) -> Html {
+    let active = entries.iter().any(|(href, _, _)| nav_current(user, href));
+    html! {
+        details.nav-group data-nav-group=(group) open[active] {
+            summary.nav-link title=(label) aria-label=(label) {
+                (icon(group))
+                span.nav-link__label { (label) }
+                span.nav-caret { (icon("chevron")) }
+            }
+            div.nav-children {
+                @for (href, symbol, key) in entries {
+                    (navigation_entry(href, symbol, &user.locale.text(key), nav_current(user, href)))
+                }
+            }
+        }
+    }
+}
+
+/// Shared by the desktop sidebar and mobile drawer. Native disclosures keep
+/// every destination reachable even without scripts.
 fn primary_nav(user: &WebUser) -> Html {
     let locale = user.locale;
+    let link = |href, symbol, key| {
+        navigation_entry(href, symbol, &locale.text(key), nav_current(user, href))
+    };
     html! {
-        div.nav-home {
-            (nav_link("/", "home", &locale.text("nav-home")))
-            button.home-settings type="button" popovertarget="home-settings" aria-haspopup="dialog"
-                title=(locale.text("columns-title")) aria-label=(locale.text("columns-title")) {
-                (icon("settings"))
-            }
-        }
-        (nav_link("/public", "feeds", &locale.text("nav-live-feeds")))
-        (nav_link("/search", "search", &locale.text("nav-search")))
-        a.nav-link href="/notifications" data-notification-nav data-inbox-label=(locale.text("nav-notifications")) data-inbox-unread=(format!("{} ({})",locale.text("nav-notifications"),locale.text("nav-new"))) aria-label=(if user.unread_notifications {format!("{} ({})",locale.text("nav-notifications"),locale.text("nav-new"))} else {locale.text("nav-notifications")}) {
-            (bell_icon(user.unread_notifications))
-            span.nav-link__label {
-                (locale.text("nav-notifications"))
-                @if user.unread_notifications {
-                    span.visually-hidden { " (" (locale.text("nav-new")) ")" }
+        div.nav-sections {
+            div.nav-home {
+                (link("/", "home", "nav-home"))
+                button.home-settings type="button" popovertarget="home-settings" aria-haspopup="dialog"
+                    title=(locale.text("columns-title")) aria-label=(locale.text("columns-title")) {
+                    (icon("settings"))
                 }
             }
-        }
-        a.nav-link href="/conversations" data-message-nav data-inbox-label=(locale.text("nav-private-mentions")) data-inbox-unread=(format!("{} ({})",locale.text("nav-private-mentions"),locale.text("nav-new"))) aria-label=(if user.unread_conversations {format!("{} ({})",locale.text("nav-private-mentions"),locale.text("nav-new"))} else {locale.text("nav-private-mentions")}) {
-            (dotted_icon("messages", user.unread_conversations))
-            span.nav-link__label {
-                (locale.text("nav-private-mentions"))
-                @if user.unread_conversations {
-                    span.visually-hidden { " (" (locale.text("nav-new")) ")" }
+            (link("/public", "feeds", "nav-live-feeds"))
+            (link("/lists", "list", "nav-lists"))
+            hr.nav-divider;
+            a.nav-link href="/notifications" aria-current=[nav_current(user,"/notifications").then_some("page")] data-notification-nav data-inbox-label=(locale.text("nav-notifications")) data-inbox-unread=(format!("{} ({})",locale.text("nav-notifications"),locale.text("nav-new"))) aria-label=(if user.unread_notifications {format!("{} ({})",locale.text("nav-notifications"),locale.text("nav-new"))} else {locale.text("nav-notifications")}) {
+                (bell_icon(user.unread_notifications))
+                span.nav-link__label {
+                    (locale.text("nav-notifications"))
+                    @if user.unread_notifications {
+                        span.visually-hidden { " (" (locale.text("nav-new")) ")" }
+                    }
                 }
             }
+            a.nav-link href="/conversations" aria-current=[nav_current(user,"/conversations").then_some("page")] data-message-nav data-inbox-label=(locale.text("nav-private-mentions")) data-inbox-unread=(format!("{} ({})",locale.text("nav-private-mentions"),locale.text("nav-new"))) aria-label=(if user.unread_conversations {format!("{} ({})",locale.text("nav-private-mentions"),locale.text("nav-new"))} else {locale.text("nav-private-mentions")}) {
+                (dotted_icon("messages", user.unread_conversations))
+                span.nav-link__label {
+                    (locale.text("nav-private-mentions"))
+                    @if user.unread_conversations {
+                        span.visually-hidden { " (" (locale.text("nav-new")) ")" }
+                    }
+                }
+            }
+            (link("/search", "search", "nav-search"))
+            hr.nav-divider;
+            (nav_group(user, "collections", &locale.text("nav-collections"), &[
+                ("/bookmarks", "bookmark", "nav-bookmarks"),
+                ("/favourites", "favourite", "nav-favourites"),
+                ("/account-collections", "account-collection", "collections-title"),
+                ("/post-collections", "post-collection", "pc-title"),
+            ]))
+            (nav_group(user, "community", &locale.text("nav-community"), &[
+                ("/people", "profile", "nav-people"),
+                ("/groups", "group", "nav-groups"),
+                ("/discover", "explore", "discovery-title"),
+            ]))
+            (nav_group(user, "media", &locale.text("nav-media"), &[
+                ("/videos/explore", "video", "videos-title"),
+                ("/music", "music", "music-title"),
+                ("/webxdc", "apps", "nav-webxdc"),
+            ]))
         }
-        (nav_link("/bookmarks", "bookmark", &locale.text("nav-bookmarks")))
-        (nav_link("/post-collections", "post-collection", &locale.text("pc-title")))
-        (nav_link("/favourites", "favourite", &locale.text("nav-favourites")))
-        (nav_link("/lists", "list", &locale.text("nav-lists")))
-        (nav_link("/groups", "group", &locale.text("nav-groups")))
-        (nav_link("/music", "music", &locale.text("music-title")))
-        (nav_link("/videos/explore", "video", &locale.text("videos-title")))
-        (nav_link("/webxdc", "apps", &locale.text("nav-webxdc")))
-        (nav_link("/people", "profile", &locale.text("nav-people")))
-        (nav_link("/discover", "explore", &locale.text("discovery-title")))
-        (nav_link("/settings", "settings", &locale.text("nav-settings")))
-        @if user.is_staff {
-            (nav_link("/admin", "shield", &locale.text("nav-admin")))
+        div.nav-system {
+            (link("/settings", "settings", "nav-settings"))
+            @if user.is_staff {
+                (link("/admin", "shield", "nav-admin"))
+            }
         }
     }
 }

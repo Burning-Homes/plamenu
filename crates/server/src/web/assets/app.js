@@ -17,6 +17,65 @@
     }
   }
 
+  // The sidebar and drawer share preferences. Revealing the current route
+  // is temporary. Only a user's own toggle changes the saved preference.
+  function bindNavigation() {
+    const viewer = document.body.dataset.viewer;
+    if (!viewer) return;
+    const groups = [...document.querySelectorAll(".nav details[data-nav-group]")];
+    const applied = new WeakMap();
+    const key = group => "plamenu.nav." + viewer + "." + group.dataset.navGroup;
+    function setOpen(group, open) {
+      applied.set(group, open);
+      group.open = open;
+    }
+    // Scroll only the menu. Never change the page's reading position.
+    function reveal(node) {
+      const panel = node?.closest(".nav-sections");
+      if (!panel?.clientHeight) return;
+      const bounds = panel.getBoundingClientRect();
+      const row = node.getBoundingClientRect();
+      if (row.top < bounds.top) panel.scrollTop += row.top - bounds.top;
+      else if (row.bottom > bounds.bottom) {
+        panel.scrollTop += Math.min(row.top - bounds.top, row.bottom - bounds.bottom);
+      }
+    }
+    function revealActive() {
+      for (const link of document.querySelectorAll(".nav-sections [aria-current]")) reveal(link);
+    }
+    function restore() {
+      for (const group of groups) {
+        let saved = false;
+        try { saved = localStorage.getItem(key(group)) === "open"; } catch {}
+        setOpen(group, saved || !!group.querySelector('[aria-current="page"]'));
+      }
+      revealActive();
+    }
+    for (const group of groups) {
+      group.addEventListener("toggle", () => {
+        if (applied.get(group) === group.open) return;
+        try { localStorage.setItem(key(group), group.open ? "open" : "closed"); } catch {}
+        for (const other of groups) {
+          if (other.dataset.navGroup === group.dataset.navGroup) setOpen(other, group.open);
+        }
+        if (group.open) reveal(group);
+      });
+    }
+    restore();
+    document.querySelector("[data-drawer]")?.addEventListener("toggle", event => {
+      if (event.target.open) revealActive();
+    });
+    window.addEventListener("pageshow", event => { if (event.persisted) restore(); });
+    // Music playback can keep the shell alive across navigations.
+    document.addEventListener("plamenu:navigation", event => {
+      for (const link of document.querySelectorAll(".nav a.nav-link")) {
+        if (link.getAttribute("href") === event.detail) link.setAttribute("aria-current", "page");
+        else link.removeAttribute("aria-current");
+      }
+      restore();
+    });
+  }
+
   // ---- In-place action toggles (favourite / boost / bookmark / votes) --
   //
   // Each toggle is a real <form> that POSTs to /web/statuses/{id}/{verb}. We
@@ -8101,6 +8160,8 @@
     main.querySelectorAll('audio,video').forEach(media => media.pause());
     main.replaceChildren(...incoming.childNodes);
     document.title = parsed.title;
+    const active = parsed.querySelector('.sidebar .nav a[aria-current="page"]');
+    document.dispatchEvent(new CustomEvent("plamenu:navigation", { detail: active?.getAttribute("href") }));
     if (push) history.pushState({musicNavigation:true, scrollY:0}, '', target.pathname + target.search);
     bindHomeColumns(main);
     enhance(main); watchPager(main);
@@ -8970,6 +9031,7 @@
     window.visualViewport?.addEventListener('resize', sizeComposer);
     window.addEventListener('resize', sizeComposer);
     registerAppWorker();
+    bindNavigation();
     bindInboxState();
     bindMusicWorkspace();
     bindHomeColumns(document);

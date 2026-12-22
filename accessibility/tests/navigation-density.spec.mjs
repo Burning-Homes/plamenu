@@ -3,11 +3,11 @@ import { expect, test } from '../fixtures.mjs';
 
 import { stylesheet } from '../stylesheet.mjs';
 const script = readFileSync(new URL('../../crates/server/src/web/assets/app.js', import.meta.url), 'utf8');
-const layout = readFileSync(new URL('../../crates/server/src/web/layout.rs', import.meta.url), 'utf8');
-const primary = layout.slice(layout.indexOf('fn primary_nav('), layout.indexOf('fn anon_primary_nav('));
-const staffCount = [...primary.matchAll(/\(nav_link\(|a\.nav-link\s/g)].length;
+// Stress the flat fixture with all destinations, including staff access.
+// The real grouped sidebar and drawer are exercised by navigation-groups.
 const icon = '<svg class="icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/></svg>';
-const labels = ['Home', 'Public Feeds', 'Search', 'Notifications', 'Messages', 'Bookmarks', 'Post Collections', 'Favourites', 'Custom Feeds', 'Groups', 'Music', 'Videos', 'Apps', 'People', 'Discover', 'Settings', 'Admin'];
+const labels = ['Home', 'Public Feeds', 'Custom Feeds', 'Notifications', 'Messages', 'Search', 'Bookmarks', 'Favourites', 'Account Collections', 'Post Collections', 'People', 'Groups', 'Discover', 'Videos', 'Music', 'Apps', 'Settings', 'Admin'];
+const staffCount = labels.length;
 const menu = count => Array.from({ length: count }, (_, index) => `<a class="nav-link" href="#destination-${index}" aria-label="${labels[index] || `Destination ${index}`}">${icon}<span class="nav-link__label">${labels[index] || `Destination ${index}`}</span></a>`).join('');
 const contents = count => `<a class="brand" href="#home"><span class="brand__mark">P</span><span class="brand__name">Plamenu</span></a>
   <nav class="nav" aria-label="Primary">${menu(count)}</nav><a class="compose-btn" href="#compose">${icon}<span>New post</span></a>

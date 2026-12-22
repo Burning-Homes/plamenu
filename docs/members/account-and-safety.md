@@ -21,10 +21,13 @@ can earn a link-verification checkmark; that verifies the link, not a legal
 identity. Use **Relationships** for follows/followers and requests, **Custom Feeds**
 for selected followed accounts, and **Featured hashtags** for profile links.
 
-**Collections** curates shareable sets of accounts. Inclusion requires the
-account's discovery/featuring consent; pending invitations are not accepted
-members. The same page shows collections featuring you and lets you leave them.
-These account collections are separate from music collections and video playlists.
+Open **Collections → Account Collections** and choose **New collection** to
+group accounts. Check **List on your profile** to share the collection.
+Add members by handle. Accounts must be discoverable and allow featuring.
+Pending invitations do not count as accepted members.
+
+The same page shows collections featuring you. Choose **Remove me** to
+leave one. To group posts, use **Collections → Post Collections**.
 
 ## Live notifications
 

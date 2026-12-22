@@ -584,6 +584,52 @@ pub fn router() -> Router<AppState> {
             "/web/post-collections/policy",
             post(post_collections::policy),
         )
+        .route("/account-collections", get(collections::index))
+        .route("/account-collections/new", get(collections::new_page))
+        .route("/web/account-collections", post(collections::create_action))
+        .route("/account-collections/{id}", get(collections::manage_page))
+        .route(
+            "/web/account-collections/{id}",
+            post(collections::update_action),
+        )
+        .route(
+            "/web/account-collections/{id}/delete",
+            post(collections::delete_action),
+        )
+        .route(
+            "/web/account-collections/{id}/members/add",
+            post(collections::add_member_action),
+        )
+        .route(
+            "/web/account-collections/{id}/members/remove",
+            post(collections::remove_member_action),
+        )
+        // Bookmarks and forms opened before account collections moved out of Settings.
+        .route("/settings/collections", get(collections::legacy_redirect))
+        .route(
+            "/settings/collections/{id}",
+            get(collections::legacy_redirect),
+        )
+        .route(
+            "/web/settings/collections",
+            post(collections::create_action),
+        )
+        .route(
+            "/web/settings/collections/{id}",
+            post(collections::update_action),
+        )
+        .route(
+            "/web/settings/collections/{id}/delete",
+            post(collections::delete_action),
+        )
+        .route(
+            "/web/settings/collections/{id}/members/add",
+            post(collections::add_member_action),
+        )
+        .route(
+            "/web/settings/collections/{id}/members/remove",
+            post(collections::remove_member_action),
+        )
         .route("/post-collections", get(post_collections::index))
         .route("/post-collections/new", get(post_collections::new))
         .route("/post-collections/{id}", get(post_collections::show))
@@ -1031,29 +1077,6 @@ pub fn router() -> Router<AppState> {
         .route(
             "/web/accounts/{id}/lists",
             get(lists::account_lists_form).post(lists::account_lists_action),
-        )
-        .route("/settings/collections", get(collections::index))
-        .route("/settings/collections/new", get(collections::new_page))
-        .route(
-            "/web/settings/collections",
-            post(collections::create_action),
-        )
-        .route("/settings/collections/{id}", get(collections::manage_page))
-        .route(
-            "/web/settings/collections/{id}",
-            post(collections::update_action),
-        )
-        .route(
-            "/web/settings/collections/{id}/delete",
-            post(collections::delete_action),
-        )
-        .route(
-            "/web/settings/collections/{id}/members/add",
-            post(collections::add_member_action),
-        )
-        .route(
-            "/web/settings/collections/{id}/members/remove",
-            post(collections::remove_member_action),
         )
         .route(
             "/web/accounts/{id}/collections",

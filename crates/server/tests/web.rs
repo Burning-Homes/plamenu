@@ -1606,14 +1606,13 @@ async fn mobile_tabbar_is_five_slots_with_a_burger_drawer(pool: PgPool) {
     );
 
     // The drawer carries the full menu — every nav destination plus the
-    // sign-out form — behind a dismissable scrim. Stop at the `</details>`
-    // that closes the drawer: past it lies the sidebar, which links to the
-    // same destinations and would satisfy these assertions for free.
+    // sign-out form. The drawer now contains nested details, so bound the
+    // check at the closing aside before the desktop sidebar.
     let drawer = body
         .split_once("data-drawer-scrim")
         .expect("drawer scrim present")
         .1
-        .split_once("</details>")
+        .split_once("</aside>")
         .expect("drawer closes")
         .0;
     for link in [
@@ -1623,6 +1622,8 @@ async fn mobile_tabbar_is_five_slots_with_a_burger_drawer(pool: PgPool) {
         "/notifications",
         "/bookmarks",
         "/favourites",
+        "/account-collections",
+        "/post-collections",
         "/search",
         "/settings",
     ] {
@@ -14353,22 +14354,37 @@ async fn make_discoverable(pool: &PgPool, account_id: i64) {
     .unwrap();
 }
 
-/// The full collection flow through the web UI: create one under settings,
+/// The full collection flow through the web UI: create an account collection,
 /// feature an account in it, and see it surface on the profile, the public
 /// collection page, and the profile overflow menu's checkbox panel.
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn collections_create_feature_and_display(pool: PgPool) {
     seed_alice(&pool).await;
+    sqlx::query!("UPDATE accounts SET discoverable = false")
+        .execute(&pool)
+        .await
+        .unwrap();
     let bob = create_local_account(&pool, "bob", "Bob").await;
     make_discoverable(&pool, bob.id).await;
     let app = common::test_app(pool);
     let cookie = login(&app).await;
 
-    // The Collections tab is listed among the settings sections, with both
-    // halves: your collections and the (empty) "featuring you" list. Alice is
+    for suffix in ["", "/new", "/123?saved=1"] {
+        let old = get(
+            &app,
+            &format!("/settings/collections{suffix}"),
+            Some(&cookie),
+        )
+        .await;
+        assert_eq!(old.status, StatusCode::PERMANENT_REDIRECT);
+        assert_eq!(old.location, Some(format!("/account-collections{suffix}")));
+    }
+    // The standalone page shows owned collections and invitations. Alice is
     // not discoverable, so the empty state nudges her toward Privacy and reach.
-    let index = get(&app, "/settings/collections", Some(&cookie)).await;
+    let index = get(&app, "/account-collections", Some(&cookie)).await;
     assert_eq!(index.status, StatusCode::OK);
+    assert!(index.body.contains("<h1>Account Collections</h1>"));
+    assert!(!index.body.contains("settings__head"));
     assert!(index.body.contains("Your collections"));
     assert!(index.body.contains("Collections featuring you"));
     assert!(
@@ -14381,7 +14397,7 @@ async fn collections_create_feature_and_display(pool: PgPool) {
     // Create a collection.
     let created = post_form(
         &app,
-        "/web/settings/collections",
+        "/web/account-collections",
         &cookie,
         &[
             ("csrf", &csrf_of(&index.body)),
@@ -14393,7 +14409,7 @@ async fn collections_create_feature_and_display(pool: PgPool) {
     .await;
     assert_eq!(created.status, StatusCode::SEE_OTHER);
     let manage_path = created.location.expect("redirect to the new collection");
-    assert!(manage_path.starts_with("/settings/collections/"));
+    assert!(manage_path.starts_with("/account-collections/"));
     let collection_id = manage_path.rsplit('/').next().unwrap().to_owned();
 
     // Feature @bob in it.
@@ -14401,7 +14417,7 @@ async fn collections_create_feature_and_display(pool: PgPool) {
     assert!(manage.body.contains("My favourites"));
     let added = post_form(
         &app,
-        &format!("/web/settings/collections/{collection_id}/members/add"),
+        &format!("/web/account-collections/{collection_id}/members/add"),
         &cookie,
         &[("csrf", &csrf_of(&manage.body)), ("handle", "@bob")],
     )
@@ -14457,7 +14473,7 @@ async fn collections_create_feature_and_display(pool: PgPool) {
         .to_owned();
     let removed = post_form(
         &app,
-        &format!("/web/settings/collections/{collection_id}/members/remove"),
+        &format!("/web/account-collections/{collection_id}/members/remove"),
         &cookie,
         &[("csrf", &csrf_of(&manage.body)), ("item_id", &item_id)],
     )
@@ -14516,7 +14532,7 @@ async fn feature_in_collection(
 }
 
 /// The "Featuring you" half: a collection owned by someone else that features
-/// you shows under Settings › Collections with the owner's handle, and you can
+/// you shows under Account Collections with the owner's handle, and you can
 /// remove yourself from it.
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn collections_featuring_you_can_be_left(pool: PgPool) {
@@ -14528,7 +14544,7 @@ async fn collections_featuring_you_can_be_left(pool: PgPool) {
 
     // Alice sees Carol's collection under "Collections featuring you", with a
     // Remove-me control aimed at the leave endpoint.
-    let index = get(&app, "/settings/collections", Some(&cookie)).await;
+    let index = get(&app, "/account-collections", Some(&cookie)).await;
     assert_eq!(index.status, StatusCode::OK);
     assert!(index.body.contains("Collections featuring you"));
     assert!(index.body.contains("Carol's picks"));
@@ -14550,7 +14566,7 @@ async fn collections_featuring_you_can_be_left(pool: PgPool) {
     .await;
     assert_eq!(left.status, StatusCode::SEE_OTHER);
     assert!(
-        !get(&app, "/settings/collections", Some(&cookie))
+        !get(&app, "/account-collections", Some(&cookie))
             .await
             .body
             .contains("Carol's picks"),

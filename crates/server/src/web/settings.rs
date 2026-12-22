@@ -92,10 +92,6 @@ const SECTIONS: &[Section] = &[
         message: "settings-section-featured-tags",
     },
     Section {
-        href: "/settings/collections",
-        message: "settings-section-collections",
-    },
-    Section {
         href: "/settings/relationships",
         message: "settings-section-relationships",
     },

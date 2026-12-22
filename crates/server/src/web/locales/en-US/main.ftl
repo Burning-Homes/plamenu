@@ -12,6 +12,9 @@ nav-private-mentions = Messages
 nav-bookmarks = Bookmarks
 nav-favourites = Favourites
 nav-lists = Custom Feeds
+nav-collections = Collections
+nav-community = Community
+nav-media = Media
 nav-groups = Groups
 videos-title = Videos
 studio-title = Video studio
@@ -543,7 +546,6 @@ settings-section-scheduled = Scheduled posts
 settings-section-featured-tags = Featured hashtags
 settings-section-custom-emojis = Custom emoji
 custom-emojis-borrow-personal = Borrow custom emojis
-settings-section-collections = Collections
 settings-section-relationships = Relationships
 settings-section-account = Account
 settings-section-aliases = Aliases
@@ -775,7 +777,7 @@ profile-silenced-public = This account has been silenced by the moderators of th
 profile-silenced-member = This account has been silenced. Its posts are hidden from public timelines and its media is shown as sensitive.
 profile-nothing-featured = Nothing featured yet.
 profile-featured-profiles = Profiles
-profile-collections = Collections
+profile-collections = Account Collections
 profile-badge-blocked-title = You block this account: it can't follow you or see your posts
 profile-badge-blocked = Blocked by you
 profile-badge-blocks-you-title = This account blocks you: you can't follow it or interact with its posts
@@ -1490,9 +1492,9 @@ featured-tags-suggestions = Suggestions
 featured-tags-suggestions-hint = Hashtags you have used but not featured yet, most recent first.
 featured-tags-error-invalid = That is not a valid hashtag.
 
-collections-title = Collections
+collections-title = Account Collections
 collections-saved = Collections updated.
-collections-intro = Collections are curated, shareable sets of accounts shown on your profile. Federated servers can display them too, and each member is asked for consent before being featured.
+collections-intro = Group accounts and share them on your profile. Members can decide whether to be featured.
 collections-yours = Your collections
 collections-limit-reached =
     { $limit ->
@@ -1506,15 +1508,13 @@ collections-item-count =
         [one] { $count }/{ $limit } account
        *[other] { $count }/{ $limit } accounts
     }
-collections-manage = Manage
 collections-featuring-title = Collections featuring you
 collections-featuring-empty = You haven't been added to any collections yet.
 collections-featuring-discovery = To let people feature you, allow discovery in { $privacy }.
 collections-owner = by { $handle }
 collections-leave-confirm = Remove yourself from this collection? The curator can't re-add you for 24 hours.
 collections-leave = Remove me
-collections-new = New collection
-collections-back = Back to collections
+collections-new = New account collection
 collections-name = Name
 collections-description = Description
 collections-discoverable = List on your profile
@@ -1522,8 +1522,7 @@ collections-discoverable-hint = Show this collection publicly on your profile an
 collections-sensitive = Mark as sensitive
 collections-sensitive-hint = Hide the collection behind a content warning.
 collections-updated = Collection updated.
-collections-view-public = View this collection on your profile
-collections-settings = Collection settings
+collections-view-public = View on profile
 collections-members = Members
 collections-full =
     { $limit ->
@@ -1531,9 +1530,7 @@ collections-full =
        *[other] This collection is full ({ $limit } accounts).
     }
 collections-add-member = Add a member
-collections-handle-hint = Enter a handle, e.g. { $local } or { $remote }. The account must be discoverable and you must be able to feature it.
-collections-handle = Handle
-collections-add-submit = Add to collection
+collections-handle-hint = Enter a discoverable account, such as { $local } or { $remote }.
 collections-members-empty = This collection has no members yet.
 collections-unresolved = Unresolved remote account
 collections-pending = Pending

@@ -1520,6 +1520,14 @@ pub fn icon(name: &str) -> Html {
         // Direction arrows for votes and reordering.
         "upvote" => r#"<path d="M12 19V5"/><path d="M5 12l7-7 7 7"/>"#,
         "downvote" => r#"<path d="M12 5v14"/><path d="M19 12l-7 7-7-7"/>"#,
+        "account-collection" => {
+            r#"<circle cx="8" cy="7" r="3"/><path d="M2 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2M16 6h6m-6 5h6m-4 5h4"/>"#
+        }
+        "collections" => r#"<path d="M12 3 2 8l10 5 10-5-10-5ZM2 12l10 5 10-5M2 16l10 5 10-5"/>"#,
+        "community" => {
+            r#"<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c-5 5-5 13 0 18 5-5 5-13 0-18Z"/>"#
+        }
+        "media" => r#"<circle cx="12" cy="12" r="9"/><path d="M10 8l6 4-6 4Z"/>"#,
         // Custom Feeds and other list views.
         "list" => {
             r#"<path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/>"#

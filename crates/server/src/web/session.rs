@@ -379,6 +379,8 @@ fn csrf_token(raw_token: &str) -> String {
     reason = "independent nav/permission flags"
 )]
 pub struct WebUser {
+    /// Select the current destination in the shared sidebar and drawer.
+    pub(super) nav_path: String,
     /// Shared between status rendering and the page's single bookmark menu template.
     pub(super) bookmark_folders: tokio::sync::OnceCell<Vec<plamenu_db::bookmark::folders::Folder>>,
     pub current: CurrentUser,
@@ -552,6 +554,7 @@ async fn resolve(parts: &mut Parts, state: &AppState) -> Result<Option<WebUser>,
             .unwrap_or(false);
     let client_preferences = preferences.client_preferences();
     Ok(Some(WebUser {
+        nav_path: parts.uri.path().to_owned(),
         bookmark_folders: tokio::sync::OnceCell::new(),
         current,
         csrf: csrf_token(raw),

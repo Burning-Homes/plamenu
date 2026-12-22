@@ -12,6 +12,9 @@ nav-private-mentions = Сообщения
 nav-bookmarks = Закладки
 nav-favourites = Избранное
 nav-lists = Мои ленты
+nav-collections = Подборки
+nav-community = Сообщество
+nav-media = Медиа
 nav-groups = Группы
 videos-title = Видео
 studio-title = Видеостудия
@@ -540,7 +543,6 @@ settings-section-scheduled = Запланированные публикации
 settings-section-featured-tags = Избранные хэштеги
 settings-section-custom-emojis = Свои эмодзи
 custom-emojis-borrow-personal = Заимствовать пользовательские эмодзи
-settings-section-collections = Подборки
 settings-section-relationships = Отношения
 settings-section-account = Аккаунт
 settings-section-aliases = Псевдонимы
@@ -782,7 +784,7 @@ profile-silenced-public = Модераторы этого сервера огр�
 profile-silenced-member = Этот аккаунт ограничен. Его публикации скрыты из общих лент, а медиафайлы отмечены как деликатные.
 profile-nothing-featured = Здесь пока ничего не представлено.
 profile-featured-profiles = Профили
-profile-collections = Подборки
+profile-collections = Подборки аккаунтов
 profile-badge-blocked-title = Вы заблокировали этот аккаунт: он не может подписаться на вас или видеть ваши публикации
 profile-badge-blocked = Заблокирован вами
 profile-badge-blocks-you-title = Этот аккаунт заблокировал вас: вы не можете подписаться на него или взаимодействовать с его публикациями
@@ -1485,9 +1487,9 @@ featured-tags-suggestions = Предложения
 featured-tags-suggestions-hint = Хэштеги, которые вы использовали, но пока не добавили в избранные, начиная с недавних.
 featured-tags-error-invalid = Это не является допустимым хэштегом.
 
-collections-title = Подборки
+collections-title = Подборки аккаунтов
 collections-saved = Подборки обновлены.
-collections-intro = Подборки — это тематические наборы аккаунтов, которые видны в вашем профиле и которыми можно делиться. Серверы федерации тоже могут их показывать, а у каждого участника спрашивают согласие перед добавлением.
+collections-intro = Собирайте аккаунты в подборки и делитесь ими в профиле. Пользователи могут отказаться от участия.
 collections-yours = Ваши подборки
 collections-limit-reached =
     { $limit ->
@@ -1503,15 +1505,13 @@ collections-item-count =
         [few] { $count }/{ $limit } аккаунта
        *[many] { $count }/{ $limit } аккаунтов
     }
-collections-manage = Управление
 collections-featuring-title = Подборки с вами
 collections-featuring-empty = Вас пока не добавили ни в одну подборку.
 collections-featuring-discovery = Чтобы вас могли добавлять в подборки, разрешите обнаружение в разделе { $privacy }.
 collections-owner = от { $handle }
 collections-leave-confirm = Убрать себя из этой подборки? Куратор не сможет добавить вас снова в течение 24 часов.
 collections-leave = Убрать меня
-collections-new = Новая подборка
-collections-back = Назад к подборкам
+collections-new = Новая подборка аккаунтов
 collections-name = Название
 collections-description = Описание
 collections-discoverable = Показывать в профиле
@@ -1519,8 +1519,7 @@ collections-discoverable-hint = Показывать эту подборку в 
 collections-sensitive = Пометить как деликатное содержимое
 collections-sensitive-hint = Скрыть подборку за предупреждением о содержимом.
 collections-updated = Подборка обновлена.
-collections-view-public = Посмотреть эту подборку в профиле
-collections-settings = Настройки подборки
+collections-view-public = Открыть в профиле
 collections-members = Участники
 collections-full =
     { $limit ->
@@ -1529,9 +1528,7 @@ collections-full =
        *[many] Подборка заполнена ({ $limit } аккаунтов).
     }
 collections-add-member = Добавить участника
-collections-handle-hint = Введите адрес, например { $local } или { $remote }. Аккаунт должен быть доступен для обнаружения, и у вас должно быть право добавлять его в подборки.
-collections-handle = Адрес
-collections-add-submit = Добавить в подборку
+collections-handle-hint = Укажите доступный для обнаружения аккаунт, например { $local } или { $remote }.
 collections-members-empty = В этой подборке пока нет участников.
 collections-unresolved = Неопознанный удалённый аккаунт
 collections-pending = Ожидание

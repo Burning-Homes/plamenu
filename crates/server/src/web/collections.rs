@@ -8,10 +8,9 @@
 //! and either unlocked, followed, or oneself — remote members go through the
 //! FEP-7aa9 consent handshake).
 //!
-//! Management lives under `/settings/collections` (the "profile options" tab
-//! strip) so it sits beside featured hashtags and the other profile surfaces.
+//! Manage collections under `/account-collections`.
 //! A collection's public face is `/@name/collections/{id}`, linked from the
-//! profile's "Collections" section. The profile overflow menu reaches
+//! profile's "Account Collections" section. The profile overflow menu reaches
 //! `/web/accounts/{id}/collections`, a checkbox panel for adding or removing an
 //! account across every owned collection at once.
 //!
@@ -39,7 +38,6 @@ use super::pages::{ProfileHandleResolution, not_found, resolve_handle, resolve_p
 use super::session::{MaybeWebUser, WebUser, csrf_rejection};
 use super::settings::{
     bad_form, checkbox, checked, error_flash, field, form_pairs, redirect_to, saved_flash,
-    settings_shell,
 };
 use super::{layout, view};
 use crate::collections as service;
@@ -47,9 +45,27 @@ use crate::entities::render_accounts_by_ids;
 use crate::error::ApiError;
 use crate::state::AppState;
 
-/// The settings tab the collection pages highlight (the sub-pages aren't their
-/// own sections, so they all light up "Collections").
-const SETTINGS_TAB: &str = "/settings/collections";
+/// Keep existing bookmarks, including the new and edit pages and their query strings.
+pub async fn legacy_redirect(uri: Uri) -> axum::response::Redirect {
+    let suffix = uri
+        .path()
+        .strip_prefix("/settings/collections")
+        .unwrap_or_default();
+    let mut target = format!("/account-collections{suffix}");
+    if let Some(query) = uri.query() {
+        target.push('?');
+        target.push_str(query);
+    }
+    axum::response::Redirect::permanent(&target)
+}
+
+fn back_link(locale: Locale) -> Html {
+    html! {
+        a.pc-profile-link href="/account-collections" {
+            (view::icon("account-collection")) (locale.text("collections-title"))
+        }
+    }
+}
 
 #[derive(Deserialize)]
 pub struct CollectionsQuery {
@@ -81,7 +97,7 @@ async fn owned_collection(
 
 // ---- Index (list + create) ---------------------------------------------
 
-/// `GET /settings/collections` — every collection the viewer owns, each with
+/// `GET /account-collections` — every collection the viewer owns, each with
 /// its item count and a manage link, plus a link to the dedicated creation
 /// page.
 pub async fn index(
@@ -124,42 +140,35 @@ pub async fn index(
     };
     let discoverable = user.current.account.discoverable.unwrap_or(false);
     let locale = user.locale;
-    let body = html! {
+    let title = locale.text("collections-title");
+    let body = html! { section.column.account-collections {
+        div.pc-bar {
+            h1 { (title) }
+            @if !at_limit {
+                a.pill-button href="/account-collections/new" { (locale.text("pc-new")) }
+            }
+        }
         (saved_flash(query.saved.is_some(), &locale.text("collections-saved")))
         (error_flash(query.error.as_deref()))
         p.settings-field__hint { (locale.text("collections-intro")) }
-
-        h3 { (locale.text("collections-yours")) }
+        h2 { (locale.text("collections-yours")) }
         @if at_limit {
             p.settings__error role="alert" { (limit_reached(locale)) }
-        } @else {
-            p {
-                a.pill-button href="/settings/collections/new" {
-                    (view::icon("collection")) " " (locale.text("collections-create"))
-                }
-            }
         }
-
         @if collections.is_empty() {
             p.empty { (locale.text("collections-empty")) }
-        } @else {
-            ul.list-index {
-                @for (coll, count) in collections.iter().zip(&counts) {
-                    li.list-index__item {
-                        a.list-index__link href=(format!("/settings/collections/{}", coll.id)) {
-                            (view::icon("collection"))
-                            span { (coll.name) }
-                        }
-                        span.list-index__manage { (item_count(*count, locale)) }
-                        a.list-index__manage href=(format!("/settings/collections/{}", coll.id)) {
-                            (locale.text("collections-manage"))
-                        }
-                    }
+        }
+        @for (coll, count) in collections.iter().zip(&counts) {
+            a.pc-row href=(format!("/account-collections/{}", coll.id)) {
+                span.pc-symbol { (view::icon("account-collection")) }
+                span.pc-copy {
+                    strong { (coll.name) }
+                    @if !coll.description.is_empty() { span { (coll.description) } }
                 }
+                span.pc-meta { span { (item_count(*count, locale)) } }
             }
         }
-
-        h3 { (locale.text("collections-featuring-title")) }
+        h2 { (locale.text("collections-featuring-title")) }
         @if featuring.is_empty() {
             p.empty {
                 (locale.text("collections-featuring-empty"))
@@ -182,14 +191,8 @@ pub async fn index(
                 }
             }
         }
-    };
-    settings_shell(
-        &user,
-        SETTINGS_TAB,
-        &locale.text("collections-title"),
-        &body,
-    )
-    .into_response()
+    }};
+    layout::shell(&title, Some(&user), &body).into_response()
 }
 
 /// "You've reached the maximum of N collections", pluralized on the cap.
@@ -260,18 +263,18 @@ fn featuring_row(entry: &Featuring, csrf: &str, locale: Locale) -> Html {
     let mut args = FluentArgs::new();
     args.set("handle", entry.owner_handle.as_str());
     html! {
-        li.list-index__item {
-            a.list-index__link href=(public) {
-                (view::icon("collection"))
-                span { (entry.collection.name) }
+        li.pc-row {
+            span.pc-symbol { (view::icon("account-collection")) }
+            a.pc-copy href=(public) {
+                strong { (entry.collection.name) }
+                span { (locale.text_with("collections-owner", &args)) }
             }
-            span.list-index__manage { (locale.text_with("collections-owner", &args)) }
             form.settings-form method="post" action=(view::CONFIRM_PATH)
                 data-confirm=(&leave_message) data-confirm-action=(&leave_action) {
                 input type="hidden" name="csrf" value=(csrf);
-                input type="hidden" name="return_to" value="/settings/collections";
+                input type="hidden" name="return_to" value="/account-collections";
                 (view::confirmation_fields(&leave_action, Some(&leave_message)))
-                button.settings-button--danger type="submit" {
+                button.ac-remove type="submit" {
                     (locale.text("collections-leave"))
                 }
             }
@@ -304,25 +307,24 @@ pub async fn leave_action(
     };
     // Only a live membership can be revoked; a stale POST is a harmless no-op.
     if !matches!(item.state.as_str(), "pending" | "accepted") {
-        return redirect_to("/settings/collections");
+        return redirect_to("/account-collections");
     }
     match service::revoke_item(&state, &user.current.account, &item).await {
-        Ok(()) => redirect_to("/settings/collections?saved=1"),
+        Ok(()) => redirect_to("/account-collections?saved=1"),
         Err(err) => err.into_response(),
     }
 }
 
-/// The create/edit attribute fields — name, description, optional hashtag, and
+/// The create/edit attribute fields — name, description and
 /// the sensitive/discoverable flags — shared by the create form and the manage
 /// page. `existing` pre-fills for an edit.
-fn collection_fieldset(legend: &str, existing: Option<&Collection>, locale: Locale) -> Html {
+fn collection_fields(existing: Option<&Collection>, locale: Locale) -> Html {
     let name = existing.map_or_default(|c| c.name.as_str());
     let description = existing.map_or_default(|c| c.description.as_str());
     let sensitive = existing.is_some_and(|c| c.sensitive);
     let discoverable = existing.is_some_and(|c| c.discoverable);
     html! {
-        fieldset.settings-form__group {
-            legend { (legend) }
+        div.ac-fields {
             label.settings-field {
                 span.settings-field__label { (locale.text("collections-name")) }
                 input type="text" name="name" value=(name)
@@ -342,7 +344,7 @@ fn collection_fieldset(legend: &str, existing: Option<&Collection>, locale: Loca
     }
 }
 
-/// `GET /settings/collections/new` — the dedicated collection-creation page.
+/// `GET /account-collections/new` — the dedicated collection-creation page.
 pub async fn new_page(
     State(state): State<AppState>,
     user: WebUser,
@@ -362,28 +364,28 @@ pub async fn new_page(
     };
     let at_limit = i64::try_from(owned.len()).unwrap_or(i64::MAX) >= collection::PER_ACCOUNT_LIMIT;
     let locale = user.locale;
-    let body = html! {
+    let title = locale.text("collections-new");
+    let body = html! { section.column.account-collections {
+        (back_link(locale))
+        h1 { (title) }
         (error_flash(query.error.as_deref()))
         @if at_limit {
             p.settings__error role="alert" { (limit_reached(locale)) }
-            p { a href="/settings/collections" { (locale.text("collections-back")) } }
         } @else {
-            form.settings-form method="post" action="/web/settings/collections" {
+            form.settings-form.pc-editor method="post" action="/web/account-collections" {
                 input type="hidden" name="csrf" value=(user.csrf);
-                (collection_fieldset(&locale.text("collections-new"), None, locale))
-                div.settings-form__actions {
+                (collection_fields(None, locale))
+                div.pc-buttons {
                     button type="submit" { (locale.text("collections-create")) }
-                    a.settings-button--plain href="/settings/collections" {
-                        (locale.text("filters-cancel"))
-                    }
+                    a href="/account-collections" { (locale.text("filters-cancel")) }
                 }
             }
         }
-    };
-    settings_shell(&user, SETTINGS_TAB, &locale.text("collections-new"), &body).into_response()
+    }};
+    layout::shell(&title, Some(&user), &body).into_response()
 }
 
-/// `POST /web/settings/collections` — create a collection, then land on it.
+/// `POST /web/account-collections` — create a collection, then land on it.
 pub async fn create_action(State(state): State<AppState>, user: WebUser, body: Bytes) -> Response {
     let pairs = match form_pairs(&body) {
         Ok(pairs) => pairs,
@@ -394,9 +396,9 @@ pub async fn create_action(State(state): State<AppState>, user: WebUser, body: B
     }
     let params = collection_params(&pairs);
     match service::create_collection(&state, &user.current.account, params, &[]).await {
-        Ok(created) => redirect_to(&format!("/settings/collections/{}", created.id)),
+        Ok(created) => redirect_to(&format!("/account-collections/{}", created.id)),
         Err(err) => redirect_error(
-            "/settings/collections/new",
+            "/account-collections/new",
             &failure_message(err, user.locale),
         ),
     }
@@ -416,7 +418,7 @@ fn collection_params(pairs: &[(String, String)]) -> service::CollectionParams {
 
 // ---- Manage one collection (edit / delete / members) -------------------
 
-/// `GET /settings/collections/{id}` — edit the collection's attributes, manage
+/// `GET /account-collections/{id}` — edit the collection's attributes, manage
 /// its members (add by handle, remove), or delete it.
 pub async fn manage_page(
     State(state): State<AppState>,
@@ -447,52 +449,49 @@ pub async fn manage_page(
     let locale = user.locale;
     let mut full_args = FluentArgs::new();
     full_args.set("limit", collection::MAX_ITEMS);
-    let body = html! {
+    let body = html! { section.column.account-collections {
+        div.pc-bar {
+            (back_link(locale))
+            a.pill-button href=(public_url) { (locale.text("collections-view-public")) }
+        }
+        h1 { (collection.name) }
         (saved_flash(query.saved.is_some(), &locale.text("collections-updated")))
         (error_flash(query.error.as_deref()))
-        p.settings-field__hint {
-            a href=(public_url) { (locale.text("collections-view-public")) } "."
-        }
-
-        form.settings-form method="post"
-            action=(format!("/web/settings/collections/{}", collection.id)) {
-            input type="hidden" name="csrf" value=(user.csrf);
-            (collection_fieldset(&locale.text("collections-settings"), Some(&collection), locale))
-            div.settings-form__actions {
-                button type="submit" { (locale.text("settings-profile-save")) }
+        details.ac-edit open[query.error.is_some()] {
+            summary { (locale.text("pc-edit")) }
+            form.settings-form.pc-editor method="post"
+                action=(format!("/web/account-collections/{}", collection.id)) {
+                input type="hidden" name="csrf" value=(user.csrf);
+                (collection_fields(Some(&collection), locale))
+                div.pc-buttons {
+                    button type="submit" { (locale.text("pc-save")) }
+                }
             }
         }
-
-        section.settings-form__group {
-            h3 { (locale.text("collections-members")) }
+        section.column {
+            h2 { (locale.text("collections-members")) }
             @if at_item_limit {
                 p.settings__error role="alert" {
                     (locale.text_with("collections-full", &full_args))
                 }
             } @else {
-                form.settings-form method="post"
-                    action=(format!("/web/settings/collections/{}/members/add", collection.id)) {
+                form.pc-search.ac-add method="post"
+                    action=(format!("/web/account-collections/{}/members/add", collection.id)) {
                     input type="hidden" name="csrf" value=(user.csrf);
-                    fieldset.settings-form__group {
-                        legend { (locale.text("collections-add-member")) }
-                        p.settings-field__hint {
+                    label.settings-field {
+                        span.settings-field__label { (locale.text("collections-add-member")) }
+                        span.settings-field__hint {
                             (locale.markup("collections-handle-hint", &[
                                 ("local", html! { code { "@alice" } }),
                                 ("remote", html! { code { "bob@example.social" } }),
                             ]))
                         }
-                        label.settings-field {
-                            span.settings-field__label { (locale.text("collections-handle")) }
-                            input type="text" name="handle" placeholder="@user@domain"
-                                autocomplete="off" required;
-                        }
+                        input type="text" name="handle" placeholder="@user@domain"
+                            autocomplete="off" required;
                     }
-                    div.settings-form__actions {
-                        button type="submit" { (locale.text("collections-add-submit")) }
-                    }
+                    button type="submit" { (locale.text("pc-add")) }
                 }
             }
-
             @if members.is_empty() {
                 p.empty { (locale.text("collections-members-empty")) }
             } @else {
@@ -504,21 +503,18 @@ pub async fn manage_page(
             }
         }
 
-        @let delete_action = format!("/web/settings/collections/{}/delete", collection.id);
+        @let delete_action = format!("/web/account-collections/{}/delete", collection.id);
         @let delete_message = locale.text("collections-delete-confirm");
-        form.settings-form method="post" action=(view::CONFIRM_PATH)
-            data-confirm=(&delete_message) data-confirm-action=(&delete_action) {
-            input type="hidden" name="csrf" value=(user.csrf);
-            input type="hidden" name="return_to" value=(format!("/settings/collections/{}", collection.id));
-            (view::confirmation_fields(&delete_action, Some(&delete_message)))
-            div.settings-form__actions {
-                button.settings-button--danger type="submit" {
-                    (locale.text("collections-delete"))
-                }
+        details.pc-delete {
+            summary { (locale.text("collections-delete")) }
+            form method="post" action=(delete_action) {
+                input type="hidden" name="csrf" value=(user.csrf);
+                p { (delete_message) }
+                button type="submit" { (locale.text("collections-delete")) }
             }
         }
-    };
-    settings_shell(&user, SETTINGS_TAB, &collection.name, &body).into_response()
+    }};
+    layout::shell(&collection.name, Some(&user), &body).into_response()
 }
 
 /// One member as rendered for the owner's management list: its account card (or
@@ -590,10 +586,10 @@ fn member_row(collection_id: i64, member: &Member, csrf: &str, locale: Locale) -
                     }
                 }
                 form method="post"
-                    action=(format!("/web/settings/collections/{collection_id}/members/remove")) {
+                    action=(format!("/web/account-collections/{collection_id}/members/remove")) {
                     input type="hidden" name="csrf" value=(csrf);
                     input type="hidden" name="item_id" value=(member.item_id);
-                    button.settings-button--danger type="submit" {
+                    button.ac-remove type="submit" {
                         (locale.text("collections-remove-member"))
                     }
                 }
@@ -602,7 +598,7 @@ fn member_row(collection_id: i64, member: &Member, csrf: &str, locale: Locale) -
     }
 }
 
-/// `POST /web/settings/collections/{id}` — save edited attributes.
+/// `POST /web/account-collections/{id}` — save edited attributes.
 pub async fn update_action(
     State(state): State<AppState>,
     user: WebUser,
@@ -621,14 +617,14 @@ pub async fn update_action(
         Err(response) => return response,
     };
     let params = collection_params(&pairs);
-    let back = format!("/settings/collections/{collection_id}");
+    let back = format!("/account-collections/{collection_id}");
     match service::update_collection(&state, &collection, &user.current.account, params).await {
         Ok(_) => redirect_to(&format!("{back}?saved=1")),
         Err(err) => redirect_error(&back, &failure_message(err, user.locale)),
     }
 }
 
-/// `POST /web/settings/collections/{id}/delete`.
+/// `POST /web/account-collections/{id}/delete`.
 pub async fn delete_action(
     State(state): State<AppState>,
     user: WebUser,
@@ -647,12 +643,12 @@ pub async fn delete_action(
         Err(response) => return response,
     };
     match service::delete_collection(&state, &collection, &user.current.account).await {
-        Ok(()) => redirect_to("/settings/collections?saved=1"),
+        Ok(()) => redirect_to("/account-collections?saved=1"),
         Err(err) => err.into_response(),
     }
 }
 
-/// `POST /web/settings/collections/{id}/members/add` — resolve the typed handle
+/// `POST /web/account-collections/{id}/members/add` — resolve the typed handle
 /// and feature it, or bounce back with a readable error.
 pub async fn add_member_action(
     State(state): State<AppState>,
@@ -671,7 +667,7 @@ pub async fn add_member_action(
         Ok(collection) => collection,
         Err(response) => return response,
     };
-    let back = format!("/settings/collections/{collection_id}");
+    let back = format!("/account-collections/{collection_id}");
     let raw = field(&pairs, "handle").unwrap_or_default().trim();
     let account = match resolve_handle(&state, &normalize_handle(raw)).await {
         Ok(Some(account)) => account,
@@ -686,7 +682,7 @@ pub async fn add_member_action(
     }
 }
 
-/// `POST /web/settings/collections/{id}/members/remove`.
+/// `POST /web/account-collections/{id}/members/remove`.
 pub async fn remove_member_action(
     State(state): State<AppState>,
     user: WebUser,
@@ -704,7 +700,7 @@ pub async fn remove_member_action(
         Ok(collection) => collection,
         Err(response) => return response,
     };
-    let back = format!("/settings/collections/{collection_id}");
+    let back = format!("/account-collections/{collection_id}");
     let item_id: i64 = field(&pairs, "item_id")
         .and_then(|s| s.parse().ok())
         .unwrap_or_default();
@@ -771,7 +767,7 @@ pub async fn account_collections_form(
                     (locale.markup("collections-create-first", &[(
                         "create",
                         html! {
-                            a href="/settings/collections" {
+                            a href="/account-collections" {
                                 (locale.text("collections-create-one"))
                             }
                         },
@@ -990,7 +986,7 @@ pub async fn public_page(
                 p.settings-field__hint {
                     a href=(owner_path) { "← " (account_handle(&state.config.domain, &owner)) }
                 }
-                h1 { (view::icon("collection")) " " (collection.name) }
+                h1 { (view::icon("account-collection")) " " (collection.name) }
                 @if viewer_id.is_some_and(|id|id!=owner.id){
                     @let back=format!("{owner_path}/collections/{}",collection.id);
                     @let query=serde_urlencoded::to_string([("return_to",back)]).unwrap_or_default();
@@ -1058,7 +1054,7 @@ pub async fn profile_section(
                 @for coll in &collections {
                     li.list-index__item {
                         a.list-index__link href=(format!("{base}/collections/{}", coll.id)) {
-                            (view::icon("collection"))
+                            (view::icon("account-collection"))
                             span { (coll.name) }
                         }
                     }

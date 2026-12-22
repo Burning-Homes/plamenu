@@ -58,9 +58,20 @@ You can also use a [Mastodon-compatible client](../api/index.md). A client may
 expose fewer features than the website. Use the hosting domain for sign-in even
 if your handle uses a different domain.
 
+## Navigation
+
+The sidebar and the menu on your phone group related pages together.
+Select a category to expand or collapse it. With JavaScript enabled, Plamenu
+remembers those choices for your account in this browser. Opening a page
+directly also reveals its category.
+
+- **Collections** includes Bookmarks, Favourites, [Account Collections](account-and-safety.md#profile-relationships-and-collections) and Post Collections.
+- **Community** includes People, Groups and Discover.
+- **Media** includes Videos, Music and Apps.
+
 ## Post collections
 
-Open **Post Collections** and choose **New collection**, or open the **More**
+Open **Collections → Post Collections** and choose **New collection**, or open the **More**
 menu on a public post and choose **Add to collection**. You can collect text,
 polls, photos, videos and other public posts together. The same post can appear
 in several collections. Use **Move up**, **Move down** and **Remove** under
