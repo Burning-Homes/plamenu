@@ -56,6 +56,7 @@ pub async fn publish_claimed(
         hide_totals: row.poll_hide_totals,
     });
     let params = PostParams {
+        allowed_mentions: row.allowed_mentions.as_deref(),
         music: None,
         username: &author.username,
         text: &row.text,

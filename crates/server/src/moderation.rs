@@ -172,10 +172,6 @@ pub async fn target_role(state: &AppState, target: &Account) -> Result<Option<Ro
 /// [`ACTION_TYPES`] and that any cited `report_id` exists; this function trusts
 /// both. A `disable` or `none` of a remote account is rejected with a 403,
 /// mirroring Mastodon's `types_for_account`.
-#[allow(
-    clippy::too_many_lines,
-    reason = "one moderation transaction keeps state, evidence, reports, follow severance and audit atomic"
-)]
 pub async fn apply_account_action(
     state: &AppState,
     moderator_role: &Role,
@@ -185,6 +181,40 @@ pub async fn apply_account_action(
     text: &str,
     report_id: Option<i64>,
 ) -> Result<(), ApiError> {
+    apply_account_action_with_notice(
+        state,
+        moderator_role,
+        moderator_account_id,
+        target,
+        action_type,
+        ActionNotice {
+            text,
+            send_email: true,
+        },
+        report_id,
+    )
+    .await
+}
+
+pub(crate) struct ActionNotice<'a> {
+    pub text: &'a str,
+    pub send_email: bool,
+}
+
+#[allow(
+    clippy::too_many_lines,
+    reason = "one moderation transaction keeps state, evidence, reports, follow severance and audit atomic"
+)]
+pub(crate) async fn apply_account_action_with_notice(
+    state: &AppState,
+    moderator_role: &Role,
+    moderator_account_id: i64,
+    target: &Account,
+    action_type: &str,
+    notice: ActionNotice<'_>,
+    report_id: Option<i64>,
+) -> Result<(), ApiError> {
+    let ActionNotice { text, send_email } = notice;
     // Authorize before any state change: the moderator must outrank the target
     // and may never act on their own account. `disable`/`sensitive`/`silence`/
     // `suspend`/`none` all pass through here, so the REST and web callers share
@@ -445,7 +475,9 @@ pub async fn apply_account_action(
     if target.is_local() {
         plamenu_db::notification::create_moderation_warning(&state.pool, target.id, warning.id)
             .await?;
-        notify_warning(state, target.id, action_type, text).await?;
+        if send_email {
+            notify_warning(state, target.id, action_type, text).await?;
+        }
     }
 
     for report_id in resolved_ids {

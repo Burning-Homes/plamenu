@@ -476,6 +476,7 @@ async fn mute_hides_content_and_optionally_notifications(pool: PgPool) {
     // Listing + unmute.
     let (_, muted) = api(app(), "GET", "/api/v1/mutes", Some(&alice_token), None).await;
     assert_eq!(muted[0]["username"], "carol");
+    assert!(muted[0]["mute_expires_at"].is_string());
     let (status, rel) = api(
         app(),
         "POST",

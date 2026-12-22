@@ -151,6 +151,7 @@ async fn report_created_renders_template_and_failures_follow_mastodon(pool: PgPo
                 forward: false,
                 status_ids: &[],
                 rule_ids: None,
+                ..Default::default()
             },
         )
     };

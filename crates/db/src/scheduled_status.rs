@@ -26,6 +26,7 @@ pub struct ScheduledStatus {
     pub language: Option<String>,
     pub application_id: Option<i64>,
     pub media_ids: Vec<i64>,
+    pub allowed_mentions: Option<Vec<i64>>,
     pub poll_options: Option<Vec<String>>,
     pub poll_expires_in: Option<i64>,
     pub poll_multiple: bool,
@@ -42,7 +43,7 @@ pub struct ScheduledStatus {
 const COLS: &str = "id, account_id, scheduled_at, text, content_type, visibility, \
                     in_reply_to_id, quoted_status_id, spoiler_text, sensitive, language, \
                     application_id, media_ids, poll_options, poll_expires_in, \
-                    poll_multiple, poll_hide_totals, quote_approval_policy, object_type, title, video_channel_id, created_at, publish_generation";
+                    poll_multiple, poll_hide_totals, quote_approval_policy, object_type, title, video_channel_id, created_at, publish_generation, allowed_mentions";
 const _: &str = COLS; // documentation: every query selects exactly these
 
 #[derive(Debug)]
@@ -73,6 +74,14 @@ pub async fn create<'e, E: PgExecutor<'e>>(
     executor: E,
     new: NewScheduledStatus<'_>,
 ) -> Result<ScheduledStatus, DbError> {
+    create_with_mentions(executor, new, None).await
+}
+
+pub async fn create_with_mentions<'e, E: PgExecutor<'e>>(
+    executor: E,
+    new: NewScheduledStatus<'_>,
+    allowed: Option<&[i64]>,
+) -> Result<ScheduledStatus, DbError> {
     let row = sqlx::query_as!(
         ScheduledStatus,
         r#"
@@ -80,13 +89,13 @@ pub async fn create<'e, E: PgExecutor<'e>>(
             (id, account_id, scheduled_at, text, content_type, visibility,
              in_reply_to_id, quoted_status_id, spoiler_text, sensitive, language,
              application_id, media_ids, poll_options, poll_expires_in, poll_multiple,
-             poll_hide_totals, quote_approval_policy, object_type, title, video_channel_id)
+             poll_hide_totals, quote_approval_policy, object_type, title, video_channel_id, allowed_mentions)
         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17,
-                $18, $19, $20, $21)
+                $18, $19, $20, $21, $22)
         RETURNING id, account_id, scheduled_at, text, content_type, visibility,
                   in_reply_to_id, quoted_status_id, spoiler_text, sensitive, language,
                   application_id, media_ids, poll_options, poll_expires_in,
-                  poll_multiple, poll_hide_totals, quote_approval_policy, object_type, title, video_channel_id, created_at, publish_generation
+                  poll_multiple, poll_hide_totals, quote_approval_policy, object_type, title, video_channel_id, created_at, publish_generation, allowed_mentions
         "#,
         id::next(),
         new.account_id,
@@ -109,6 +118,7 @@ pub async fn create<'e, E: PgExecutor<'e>>(
         new.object_type,
         new.title,
         new.video_channel_id,
+        allowed,
     )
     .fetch_one(executor)
     .await?;
@@ -127,7 +137,7 @@ pub async fn find_for_account(
         SELECT id, account_id, scheduled_at, text, content_type, visibility,
                in_reply_to_id, quoted_status_id, spoiler_text, sensitive, language,
                application_id, media_ids, poll_options, poll_expires_in,
-               poll_multiple, poll_hide_totals, quote_approval_policy, object_type, title, video_channel_id, created_at, publish_generation
+               poll_multiple, poll_hide_totals, quote_approval_policy, object_type, title, video_channel_id, created_at, publish_generation, allowed_mentions
         FROM scheduled_statuses
         WHERE id = $1 AND account_id = $2
         "#,
@@ -155,7 +165,7 @@ pub async fn list_for_account(
             SELECT id, account_id, scheduled_at, text, content_type, visibility,
                    in_reply_to_id, quoted_status_id, spoiler_text, sensitive, language,
                    application_id, media_ids, poll_options, poll_expires_in,
-                   poll_multiple, poll_hide_totals, quote_approval_policy, object_type, title, video_channel_id, created_at, publish_generation
+                   poll_multiple, poll_hide_totals, quote_approval_policy, object_type, title, video_channel_id, created_at, publish_generation, allowed_mentions
             FROM scheduled_statuses
             WHERE account_id = $1 AND id > $2
               AND ($3::bigint IS NULL OR id < $3)
@@ -178,7 +188,7 @@ pub async fn list_for_account(
         SELECT id, account_id, scheduled_at, text, content_type, visibility,
                in_reply_to_id, quoted_status_id, spoiler_text, sensitive, language,
                application_id, media_ids, poll_options, poll_expires_in,
-               poll_multiple, poll_hide_totals, quote_approval_policy, object_type, title, video_channel_id, created_at, publish_generation
+               poll_multiple, poll_hide_totals, quote_approval_policy, object_type, title, video_channel_id, created_at, publish_generation, allowed_mentions
         FROM scheduled_statuses
         WHERE account_id = $1
           AND ($2::bigint IS NULL OR id < $2)
@@ -213,7 +223,7 @@ pub async fn update_scheduled_at(
         RETURNING id, account_id, scheduled_at, text, content_type, visibility,
                   in_reply_to_id, quoted_status_id, spoiler_text, sensitive, language,
                   application_id, media_ids, poll_options, poll_expires_in,
-                  poll_multiple, poll_hide_totals, quote_approval_policy, object_type, title, video_channel_id, created_at, publish_generation
+                  poll_multiple, poll_hide_totals, quote_approval_policy, object_type, title, video_channel_id, created_at, publish_generation, allowed_mentions
         "#,
         id,
         account_id,
@@ -325,7 +335,7 @@ pub async fn claim_due(pool: &PgPool, limit: i64) -> Result<Vec<ScheduledStatus>
         RETURNING id, account_id, scheduled_at, text, content_type, visibility,
                   in_reply_to_id, quoted_status_id, spoiler_text, sensitive, language,
                   application_id, media_ids, poll_options, poll_expires_in,
-                  poll_multiple, poll_hide_totals, quote_approval_policy, object_type, title, video_channel_id, created_at, publish_generation
+                  poll_multiple, poll_hide_totals, quote_approval_policy, object_type, title, video_channel_id, created_at, publish_generation, allowed_mentions
         "#,
         limit,
     )

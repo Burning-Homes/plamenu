@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT id, account_id, target_account_id, status_ids AS \"status_ids!\",\n               comment, category, forwarded, rule_ids, uri, action_taken_at,\n               assigned_account_id, action_taken_by_account_id,\n               group_account_id, created_at, updated_at\n        FROM reports\n        WHERE ($1::bool\n                OR ($2::bool AND action_taken_at IS NOT NULL)\n                OR (NOT $2::bool AND action_taken_at IS NULL))\n          AND ($3::bigint IS NULL OR account_id = $3)\n          AND ($4::bigint IS NULL OR target_account_id = $4)\n          AND ($5::bigint IS NULL OR group_account_id = $5)\n          AND ($6::bigint IS NULL OR id < $6)\n          AND ($7::bigint IS NULL OR id > $7)\n          AND ($8::bigint IS NULL OR id > $8)\n        ORDER BY id * (CASE WHEN $9 THEN 1 ELSE -1 END)\n        LIMIT $10\n        ",
+  "query": "\n        SELECT id, account_id, target_account_id, status_ids AS \"status_ids!\", collection_ids AS \"collection_ids!\",\n               comment, category, forwarded, rule_ids, uri, action_taken_at,\n               assigned_account_id, action_taken_by_account_id,\n               group_account_id, created_at, updated_at\n        FROM reports\n        WHERE id = $1\n        ",
   "describe": {
     "columns": [
       {
@@ -49,6 +49,17 @@
       },
       {
         "ordinal": 4,
+        "name": "collection_ids!",
+        "type_info": "Int8Array",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "collection_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "comment",
         "type_info": "Text",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "category",
         "type_info": "Text",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "forwarded",
         "type_info": "Bool",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "rule_ids",
         "type_info": "Int8Array",
         "origin": {
@@ -92,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "uri",
         "type_info": "Text",
         "origin": {
@@ -103,7 +114,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "action_taken_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -114,7 +125,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "assigned_account_id",
         "type_info": "Int8",
         "origin": {
@@ -125,7 +136,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "action_taken_by_account_id",
         "type_info": "Int8",
         "origin": {
@@ -136,7 +147,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "group_account_id",
         "type_info": "Int8",
         "origin": {
@@ -147,7 +158,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -158,7 +169,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -171,19 +182,11 @@
     ],
     "parameters": {
       "Left": [
-        "Bool",
-        "Bool",
-        "Int8",
-        "Int8",
-        "Int8",
-        "Int8",
-        "Int8",
-        "Int8",
-        "Bool",
         "Int8"
       ]
     },
     "nullable": [
+      false,
       false,
       false,
       false,
@@ -201,5 +204,5 @@
       false
     ]
   },
-  "hash": "76adaaa88ee95caac29dcdea88d88bbfdbeeb3c33691b45f16aeedd5cfb0ea12"
+  "hash": "74c6d94e15a31fec4c5cc9565a4358d638cd461fdc6eefedb6d4b355df71a2de"
 }

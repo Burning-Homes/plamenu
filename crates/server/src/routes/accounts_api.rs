@@ -1412,14 +1412,28 @@ pub async fn mutes_index(
         .iter()
         .map(|e| (e.row_id, e.target_account_id))
         .collect();
-    render_account_page(
+    let (headers, Json(mut accounts)) = render_account_page(
         &state,
         "/api/v1/mutes",
         limit,
         &pairs,
         Some(current.account.id),
     )
-    .await
+    .await?;
+    // A filtered account must not shift the expiry onto a different user.
+    let expiries: std::collections::HashMap<_, _> = entries
+        .into_iter()
+        .map(|e| (e.target_account_id.to_string(), e.expires_at))
+        .collect();
+    if let Some(items) = accounts.as_array_mut() {
+        for item in items {
+            let until = item["id"]
+                .as_str()
+                .and_then(|id| expiries.get(id).copied().flatten());
+            item["mute_expires_at"] = json!(until.map(crate::entities::rfc3339).transpose()?);
+        }
+    }
+    Ok((headers, Json(accounts)))
 }
 
 /// `GET /api/v1/follow_requests` — accounts with a pending follow request

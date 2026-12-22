@@ -376,13 +376,25 @@ pub async fn admin_update(
 }
 
 /// Prefix search over tag names, shortest (= closest) matches first, like
-/// Mastodon's database-backed `Tag.search_for`. An exact match therefore
+/// Mastodon's database-backed ``Tag.search_for``. An exact match therefore
 /// always sorts first.
 pub async fn search(
     pool: &PgPool,
     term: &str,
     limit: i64,
     offset: i64,
+) -> Result<Vec<Tag>, DbError> {
+    search_reviewed(pool, term, limit, offset, false).await
+}
+
+/// Suppress unlisted tags everywhere. A reviewed-only search still
+/// permits exact spelling, as Mastodon's `Tag.search_for` does.
+pub async fn search_reviewed(
+    pool: &PgPool,
+    term: &str,
+    limit: i64,
+    offset: i64,
+    exclude_unreviewed: bool,
 ) -> Result<Vec<Tag>, DbError> {
     // `term` is user input: escape LIKE metacharacters so they match
     // literally.
@@ -394,13 +406,16 @@ pub async fn search(
         Tag,
         r#"
         SELECT id, name, display_name FROM tags
-        WHERE lower(name) LIKE lower($1) || '%'
+        WHERE lower(name) LIKE lower($1) || '%' AND listable IS NOT FALSE
+          AND (NOT $4 OR reviewed_at IS NOT NULL OR lower(name)=lower($5))
         ORDER BY length(name), lower(name)
         LIMIT $2 OFFSET $3
         "#,
         escaped,
         limit,
         offset,
+        exclude_unreviewed,
+        term,
     )
     .fetch_all(pool)
     .await?;

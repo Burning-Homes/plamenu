@@ -57,6 +57,7 @@ pub async fn create(
     let (stored, _) = crate::actions::post_status_for_application(
         &state,
         PostParams {
+            allowed_mentions: None,
             music: None,
             username: &current.account.username,
             text: form.body.as_deref().unwrap_or_default(),

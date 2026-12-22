@@ -20,7 +20,8 @@ curl --request POST https://social.example.com/api/v1/apps \
 ```
 
 Save `client_id` and `client_secret` from the JSON response. The secret is returned
-only at creation. Code exchange and token revocation require client credentials
+only at creation. The `client_secret_expires_at` value of `0` means the secret
+has no scheduled expiry. Code exchange and token revocation require client credentials
 even with PKCE. For code exchange use HTTP Basic authentication or include the
 credentials in the POST body. See the examples below.
 

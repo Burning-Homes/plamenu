@@ -19641,3 +19641,55 @@ async fn upload_picker_sorts_across_libraries_and_previews_original_gifs(pool: P
     let storage = get(&app, "/settings/storage", Some(&user)).await;
     assert!(storage.body.contains("Занято") && storage.body.contains("Порядок файлов"));
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn collection_report_offers_and_submits_owned_evidence(pool: PgPool) {
+    let alice = seed_alice(&pool).await;
+    let bob = create_local_account(&pool, "bob", "Bob").await;
+    let collection = plamenu_db::collection::create(
+        &pool,
+        plamenu_db::collection::NewCollection {
+            account_id: bob.id,
+            name: "Featured people",
+            description: "",
+            language: None,
+            sensitive: false,
+            discoverable: true,
+            local: true,
+            tag_id: None,
+            uri: None,
+            url: None,
+            original_number_of_items: None,
+        },
+    )
+    .await
+    .unwrap();
+    let app = common::test_app(pool.clone());
+    let cookie = login(&app).await;
+    let page = get(
+        &app,
+        &format!("/@bob/collections/{}", collection.id),
+        Some(&cookie),
+    )
+    .await;
+    let path = format!("/web/accounts/{}/report", bob.id);
+    let query = format!("{path}?collection_id={}", collection.id);
+    assert!(page.body.contains(&query));
+    let form = get(&app, &query, Some(&cookie)).await;
+    assert!(form.body.contains("Featured people"));
+    assert!(form.body.contains("collection_ids[]"));
+    let posted = post_form(
+        &app,
+        &path,
+        &cookie,
+        &[
+            ("csrf", &csrf_of(&form.body)),
+            ("category", "spam"),
+            ("collection_ids[]", &collection.id.to_string()),
+        ],
+    )
+    .await;
+    assert_eq!(posted.status, StatusCode::SEE_OTHER);
+    let reports = report::list_by_reporter(&pool, alice.id).await.unwrap();
+    assert_eq!(reports[0].collection_ids, vec![collection.id]);
+}

@@ -177,6 +177,7 @@ pub async fn active_batch(
 /// key) and the muted account. Expired mutes are not listed.
 #[derive(Debug)]
 pub struct MuteListEntry {
+    pub expires_at: Option<OffsetDateTime>,
     pub row_id: i64,
     pub target_account_id: i64,
 }
@@ -243,7 +244,7 @@ pub async fn list_window(
             sqlx::query_as!(
                 MuteListEntry,
                 r#"
-        SELECT id AS "row_id!", target_account_id AS "target_account_id!"
+        SELECT id AS "row_id!", target_account_id AS "target_account_id!", expires_at
         FROM mutes
         WHERE account_id = $1
           AND (expires_at IS NULL OR expires_at > now())

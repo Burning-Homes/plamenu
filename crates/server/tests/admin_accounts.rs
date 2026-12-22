@@ -36,6 +36,7 @@ async fn user_with_scope(pool: &PgPool, username: &str, scope: &str) -> (Account
         })),
     )
     .await;
+    assert_eq!(app_response.1["client_secret_expires_at"], 0);
     let client_id = app_response.1["client_id"].as_str().unwrap().to_owned();
     let client_secret = app_response.1["client_secret"].as_str().unwrap().to_owned();
     let auth = post_form(
@@ -978,5 +979,147 @@ async fn v2_origin_filter(pool: PgPool) {
     assert!(
         list.iter().all(|a| a["domain"].is_null()),
         "origin=local excludes remote accounts: {body}"
+    );
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn admin_filters_ip_inviter_and_repeated_roles(pool: PgPool) {
+    let (admin, token) = user_with_scope(&pool, "moddy", "read write admin:read admin:write").await;
+    make_admin(&pool, admin.id).await;
+    let (bob, _) = user_with_scope(&pool, "bob", "read").await;
+    let issuer = user::find_by_account_id(&pool, admin.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let recipient = user::find_by_account_id(&pool, bob.id)
+        .await
+        .unwrap()
+        .unwrap();
+    let invite = plamenu_db::invite::create(
+        &pool,
+        plamenu_db::invite::NewInvite {
+            user_id: issuer.id,
+            code: "example",
+            expires_in: None,
+            max_uses: None,
+            comment: "",
+        },
+    )
+    .await
+    .unwrap();
+    let app_id: i64 = sqlx::query_scalar("SELECT id FROM oauth_apps LIMIT 1")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    sqlx::query("UPDATE users SET sign_up_ip='192.0.2.25',created_by_application_id=$1,invite_id=$2 WHERE id=$3")
+        .bind(app_id).bind(invite.id).bind(recipient.id).execute(&pool).await.unwrap();
+    user::record_sign_in_with_ip(
+        &pool,
+        recipient.id,
+        None,
+        Some("2001:db8::1"),
+        user::SignInContext::default(),
+    )
+    .await
+    .unwrap();
+    plamenu_db::login_activity::record_failure(
+        &pool,
+        recipient.id,
+        "password",
+        Some("192.0.3.1"),
+        None,
+        "invalid",
+    )
+    .await
+    .unwrap();
+    let app = test_app(pool.clone());
+    for path in [
+        "/api/v1/admin/accounts?ip=192.0.2.25",
+        "/api/v2/admin/accounts?ip=2001:db8::/64",
+        &format!(
+            "/api/v2/admin/accounts?invited_by={}&ip=192.0.2.0%2F24",
+            issuer.id
+        ),
+    ] {
+        let (code, rows) = api(app.clone(), "GET", path, Some(&token), None).await;
+        assert_eq!(code, StatusCode::OK, "{rows}");
+        assert_eq!(rows.as_array().unwrap().len(), 1, "{path}");
+        assert_eq!(rows[0]["id"], bob.id.to_string());
+        assert_eq!(rows[0]["created_by_application_id"], app_id.to_string());
+        assert_eq!(rows[0]["invited_by_account_id"], admin.id.to_string());
+    }
+    for filter in [
+        "ip=192.0.3.1",
+        "ip=invalid",
+        "ip=192.0.2.25/33",
+        "invited_by=1",
+        "role_ids[]=987654",
+    ] {
+        let (_, rows) = api(
+            app.clone(),
+            "GET",
+            &format!("/api/v2/admin/accounts?{filter}"),
+            Some(&token),
+            None,
+        )
+        .await;
+        assert_eq!(rows, json!([]), "{filter}");
+    }
+    let role = role::find_by_name(&pool, "Admin").await.unwrap().unwrap();
+    let (_, rows) = api(
+        app,
+        "GET",
+        &format!(
+            "/api/v2/admin/accounts?role_ids[]=987654&role_ids[]={}",
+            role.id
+        ),
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(rows.as_array().unwrap().len(), 1);
+    assert_eq!(rows[0]["id"], admin.id.to_string());
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn action_presets_and_email_preference_preserve_the_warning(pool: PgPool) {
+    let (admin, token) = user_with_scope(&pool, "moddy", "read write admin:read admin:write").await;
+    make_admin(&pool, admin.id).await;
+    let (bob, _) = user_with_scope(&pool, "bob", "read").await;
+    let preset = plamenu_db::warning_preset::create(&pool, "Reminder", "Be kind")
+        .await
+        .unwrap();
+    let path = format!("/api/v1/admin/accounts/{}/action", bob.id);
+    let app = common::test_app_smtp(pool.clone());
+    let pending = plamenu_db::email::pending(&pool).await.unwrap();
+    let (code, _) = api(
+        app.clone(),
+        "POST",
+        &path,
+        Some(&token),
+        Some(json!({"type":"none","warning_preset_id":"123"})),
+    )
+    .await;
+    assert_eq!(code, StatusCode::NOT_FOUND);
+    let (code,body)=api(app.clone(),"POST",&path,Some(&token),Some(json!({"type":"none","warning_preset_id":preset.id.to_string(),"text":"Details","send_email_notification":false}))).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    let warnings = plamenu_db::account_warning::for_target(&pool, bob.id)
+        .await
+        .unwrap();
+    assert_eq!(warnings.len(), 1);
+    assert_eq!(warnings[0].text, "Be kind\n\nDetails");
+    assert_eq!(plamenu_db::email::pending(&pool).await.unwrap(), pending);
+    let (code, _) = api(
+        app,
+        "POST",
+        &path,
+        Some(&token),
+        Some(json!({"type":"none","warning_preset_id":preset.id})),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(
+        plamenu_db::email::pending(&pool).await.unwrap(),
+        pending + 1
     );
 }

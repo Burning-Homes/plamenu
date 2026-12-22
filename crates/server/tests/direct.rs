@@ -1042,3 +1042,33 @@ async fn direct_parent_forces_direct_reply(pool: PgPool) {
     assert_eq!(code, StatusCode::OK, "{reply}");
     assert_eq!(reply["visibility"], "direct");
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn allowlist_includes_silent_direct_reply_recipients(pool: PgPool) {
+    let (alice, token) = user_with_token(&pool, "alice").await;
+    let (_, bob) = user_with_token(&pool, "bob").await;
+    let (carol, _) = user_with_token(&pool, "carol").await;
+    let app = test_app(pool);
+    let root = post_direct(
+        app.clone(),
+        &token,
+        "@bob @carol private conversation",
+        None,
+    )
+    .await;
+    let (code, body) = api(
+        app.clone(),
+        "POST",
+        "/api/v1/statuses",
+        Some(&bob),
+        Some(json!({"status":"reply","in_reply_to_id":root["id"],"allowed_mentions":[alice.id]})),
+    )
+    .await;
+    assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    assert_eq!(body["unexpected_accounts"].as_array().unwrap().len(), 1);
+    assert_eq!(body["unexpected_accounts"][0]["id"], carol.id.to_string());
+    let (code,body)=api(app,"POST","/api/v1/statuses",Some(&bob),
+         Some(json!({"status":"reply","in_reply_to_id":root["id"],"allowed_mentions":[alice.id,carol.id]}))).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert_eq!(body["visibility"], "direct");
+}

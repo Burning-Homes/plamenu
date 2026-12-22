@@ -177,6 +177,7 @@ pub fn validate_future(scheduled_at: OffsetDateTime) -> Result<(), ApiError> {
 /// The already-resolved post options for a status being scheduled, mirroring
 /// the fields `statuses_api::create` computes for an immediate post.
 pub struct ScheduledDraft<'a> {
+    pub allowed_mentions: Option<&'a [i64]>,
     pub kind: plamenu_ap::activity::PostKind,
     pub title: Option<&'a str>,
     pub text: &'a str,
@@ -279,7 +280,7 @@ pub async fn create_scheduled(
             "Validation failed: Limit of {DAILY_LIMIT} scheduled statuses per day exceeded"
         )));
     }
-    let row = scheduled_status::create(
+    let row = scheduled_status::create_with_mentions(
         &state.pool,
         NewScheduledStatus {
             account_id,
@@ -303,6 +304,7 @@ pub async fn create_scheduled(
             poll_hide_totals: draft.poll.is_some_and(|p| p.hide_totals),
             quote_approval_policy: Some(draft.quote_approval_policy),
         },
+        draft.allowed_mentions,
     )
     .await?;
     if !draft.media_ids.is_empty() {

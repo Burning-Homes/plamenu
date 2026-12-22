@@ -799,6 +799,7 @@ pub async fn compose(State(state): State<AppState>, user: WebUser, request: Requ
                         user.current.account.id,
                         scheduled_at,
                         crate::routes::scheduled_statuses::ScheduledDraft {
+                            allowed_mentions: None,
                             kind: preview_kind(&fields),
                             title: (!fields.title.trim().is_empty()).then(|| fields.title.trim()),
                             text: fields.status.trim(),
@@ -869,6 +870,7 @@ pub async fn compose(State(state): State<AppState>, user: WebUser, request: Requ
     let result = actions::post_status(
         &state,
         PostParams {
+            allowed_mentions: None,
             music: (kind == plamenu_ap::activity::PostKind::Audio).then_some(&fields.music),
             username: &user.current.account.username,
             text: fields.status.trim(),
@@ -2408,6 +2410,7 @@ pub async fn report(
             forward: field(&pairs, "forward").is_some_and(truthy),
             status_ids: &status_ids,
             rule_ids: (!rule_ids.is_empty()).then_some(rule_ids.as_slice()),
+            ..Default::default()
         },
     )
     .await;
@@ -2441,10 +2444,12 @@ pub async fn report_account(
         Ok(_) => return ApiError::NotFound.into_response(),
         Err(err) => return ApiError::from(err).into_response(),
     };
+    let mut collection_ids = Vec::new();
     let mut status_ids = Vec::new();
     let mut rule_ids = Vec::new();
     for (key, value) in &pairs {
         let ids = match key.as_str() {
+            "collection_ids[]" => &mut collection_ids,
             "status_ids[]" => &mut status_ids,
             "rule_ids[]" => &mut rule_ids,
             _ => continue,
@@ -2463,7 +2468,9 @@ pub async fn report_account(
             category: field(&pairs, "category"),
             forward: field(&pairs, "forward").is_some_and(truthy),
             status_ids: &status_ids,
+            collection_ids: &collection_ids,
             rule_ids: (!rule_ids.is_empty()).then_some(rule_ids.as_slice()),
+            ..Default::default()
         },
     )
     .await;

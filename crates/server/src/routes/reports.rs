@@ -23,6 +23,8 @@ struct ReportInput {
     category: Option<String>,
     forward: bool,
     status_ids: Vec<i64>,
+    collection_ids: Vec<i64>,
+    forward_to_domains: Option<Vec<String>>,
     rule_ids: Vec<i64>,
 }
 
@@ -52,6 +54,8 @@ pub async fn create(
             category: input.category.as_deref(),
             forward: input.forward,
             status_ids: &input.status_ids,
+            collection_ids: &input.collection_ids,
+            forward_to_domains: input.forward_to_domains.as_deref(),
             rule_ids,
         },
     )
@@ -93,6 +97,19 @@ fn parse_json(body: &[u8]) -> Result<ReportInput, ApiError> {
             .map(str::to_owned),
         forward: value.get("forward").is_some_and(value_truthy),
         status_ids: json_id_array(value.get("status_ids"))?,
+        collection_ids: json_id_array(
+            value
+                .get("collection_ids")
+                .or_else(|| value.get("collection_ids[]")),
+        )?,
+        forward_to_domains: value
+            .get("forward_to_domains")
+            .or_else(|| value.get("forward_to_domains[]"))
+            .map(|domains| {
+                serde_json::from_value(domains.clone())
+                    .map_err(|_| ApiError::BadRequest("Expected an array of domains".into()))
+            })
+            .transpose()?,
         rule_ids: json_id_array(value.get("rule_ids"))?,
     })
 }
@@ -105,6 +122,8 @@ fn parse_form(body: &[u8]) -> Result<ReportInput, ApiError> {
     let mut category = None;
     let mut forward = false;
     let mut status_ids = Vec::new();
+    let mut collection_ids = Vec::new();
+    let mut forward_to_domains = None;
     let mut rule_ids = Vec::new();
     for (key, value) in pairs {
         match key.as_str() {
@@ -114,6 +133,12 @@ fn parse_form(body: &[u8]) -> Result<ReportInput, ApiError> {
             "forward" => forward = truthy(Some(&value)),
             "status_ids[]" | "status_ids" => {
                 status_ids.push(value.parse().map_err(|_| ApiError::NotFound)?);
+            }
+            "collection_ids[]" | "collection_ids" => {
+                collection_ids.push(value.parse().map_err(|_| ApiError::NotFound)?);
+            }
+            "forward_to_domains[]" | "forward_to_domains" => {
+                forward_to_domains.get_or_insert_with(Vec::new).push(value);
             }
             "rule_ids[]" | "rule_ids" => {
                 rule_ids.push(value.parse().map_err(|_| ApiError::NotFound)?);
@@ -127,6 +152,8 @@ fn parse_form(body: &[u8]) -> Result<ReportInput, ApiError> {
         category,
         forward,
         status_ids,
+        collection_ids,
+        forward_to_domains,
         rule_ids,
     })
 }

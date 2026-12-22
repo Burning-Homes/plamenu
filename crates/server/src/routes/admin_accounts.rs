@@ -5,7 +5,7 @@
 
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
+use axum::extract::{Path, Query, RawQuery, State};
 use axum::http::HeaderMap;
 use axum::http::header::CONTENT_TYPE;
 use plamenu_db::admin_account::{self, AdminAccountFilter, AdminAccountView};
@@ -49,6 +49,7 @@ pub struct V1Query {
     username: Option<String>,
     display_name: Option<String>,
     email: Option<String>,
+    ip: Option<String>,
     staff: Option<String>,
 }
 
@@ -63,14 +64,15 @@ pub struct V2Query {
     username: Option<String>,
     display_name: Option<String>,
     email: Option<String>,
-    #[serde(default, rename = "role_ids")]
-    role_ids: Vec<String>,
+    ip: Option<String>,
+    invited_by: Option<String>,
 }
 
 /// `GET /api/v1/admin/accounts`.
 pub async fn index_v1(
     State(state): State<AppState>,
     admin: AdminUser,
+    RawQuery(raw): RawQuery,
     Query(page): Query<Pagination>,
     Query(query): Query<V1Query>,
 ) -> Result<(HeaderMap, Json<Value>), ApiError> {
@@ -110,42 +112,63 @@ pub async fn index_v1(
         username: prefix(query.username),
         display_name: prefix(query.display_name),
         email: prefix(query.email),
+        ip: query.ip.filter(|v| !v.is_empty()),
         role_ids,
         ..cursor(&page)
     };
-    respond(&state, "/api/v1/admin/accounts", &page, filter).await
+    respond(
+        &state,
+        "/api/v1/admin/accounts",
+        &page,
+        filter,
+        raw.as_deref(),
+    )
+    .await
 }
 
 /// `GET /api/v2/admin/accounts`.
 pub async fn index_v2(
     State(state): State<AppState>,
     admin: AdminUser,
+    RawQuery(raw): RawQuery,
     Query(page): Query<Pagination>,
     Query(query): Query<V2Query>,
 ) -> Result<(HeaderMap, Json<Value>), ApiError> {
     admin.require_resource(permission::MANAGE_USERS, false, "accounts")?;
 
     // `permissions=staff` is Mastodon's shorthand for the manage-reports roles.
-    let mut role_ids: Vec<i64> = query
-        .role_ids
-        .iter()
-        .filter_map(|r| r.parse().ok())
-        .collect();
-    if query.permissions.as_deref() == Some("staff") {
-        role_ids.extend(staff_role_ids(&state).await?);
-    }
+    let role_ids = if query.permissions.as_deref() == Some("staff") {
+        staff_role_ids(&state).await?
+    } else {
+        url::form_urlencoded::parse(raw.as_deref().unwrap_or_default().as_bytes())
+            .filter(|(k, v)| matches!(k.as_ref(), "role_ids[]" | "role_ids") && !v.is_empty())
+            .map(|(_, v)| v.parse().unwrap_or(0))
+            .collect()
+    };
 
     let filter = AdminAccountFilter {
         origin: query.origin,
         status: query.status,
+        invited_by: query
+            .invited_by
+            .filter(|v| !v.is_empty())
+            .map(|s| s.parse().unwrap_or(0)),
         by_domain: query.by_domain,
         username: prefix(query.username),
         display_name: prefix(query.display_name),
         email: prefix(query.email),
+        ip: query.ip.filter(|v| !v.is_empty()),
         role_ids,
         ..cursor(&page)
     };
-    respond(&state, "/api/v2/admin/accounts", &page, filter).await
+    respond(
+        &state,
+        "/api/v2/admin/accounts",
+        &page,
+        filter,
+        raw.as_deref(),
+    )
+    .await
 }
 
 /// `GET /api/v1/admin/accounts/{id}`.
@@ -195,18 +218,38 @@ async fn staff_role_ids(state: &AppState) -> Result<Vec<i64>, ApiError> {
         .collect())
 }
 
+fn valid_ip(value: &str) -> bool {
+    let (addr, prefix) = value
+        .split_once('/')
+        .map_or((value, None), |(a, p)| (a, Some(p)));
+    let Ok(ip) = addr.parse::<std::net::IpAddr>() else {
+        return false;
+    };
+    prefix.is_none_or(|p| {
+        p.len() <= 3
+            && !p.is_empty()
+            && p.bytes().all(|c| c.is_ascii_digit())
+            && p.parse::<u8>()
+                .is_ok_and(|n| n <= if ip.is_ipv4() { 32 } else { 128 })
+    })
+}
+
 /// Runs the listing and renders the page with a keyset `Link` header.
 async fn respond(
     state: &AppState,
     path: &str,
     page: &Pagination,
     filter: AdminAccountFilter,
+    raw: Option<&str>,
 ) -> Result<(HeaderMap, Json<Value>), ApiError> {
+    if filter.ip.as_deref().is_some_and(|value| !valid_ip(value)) {
+        return Ok((HeaderMap::new(), Json(json!([]))));
+    }
     let limit = filter.limit;
     let views = admin_account::list(&state.pool, &filter).await?;
     let out =
         crate::entities::render_admin_accounts(&state.pool, &state.config.domain, &views).await?;
-    let headers = link_header(state, path, page, limit, &views);
+    let headers = link_header(state, path, page, limit, &views, raw);
     Ok((headers, Json(Value::Array(out))))
 }
 
@@ -218,6 +261,7 @@ fn link_header(
     page: &Pagination,
     limit: i64,
     views: &[AdminAccountView],
+    raw: Option<&str>,
 ) -> HeaderMap {
     let mut headers = HeaderMap::new();
     if views.is_empty() {
@@ -234,14 +278,43 @@ fn link_header(
     } else {
         (last, first)
     };
+    let mut params = url::form_urlencoded::Serializer::new(String::new());
+    for (key, value) in url::form_urlencoded::parse(raw.unwrap_or_default().as_bytes()) {
+        if matches!(
+            key.as_ref(),
+            "ip" | "origin"
+                | "status"
+                | "permissions"
+                | "username"
+                | "by_domain"
+                | "display_name"
+                | "email"
+                | "invited_by"
+                | "role_ids"
+                | "role_ids[]"
+                | "local"
+                | "remote"
+                | "active"
+                | "pending"
+                | "disabled"
+                | "sensitized"
+                | "silenced"
+                | "suspended"
+                | "staff"
+        ) {
+            params.append_pair(&key, &value);
+        }
+    }
+    params.append_pair("limit", &limit.to_string());
+    let filters = params.finish();
     let mut links = Vec::new();
     if views.len() == usize::try_from(limit).unwrap_or(usize::MAX) {
         links.push(format!(
-            "<https://{domain}{path}?limit={limit}&max_id={oldest}>; rel=\"next\""
+            "<https://{domain}{path}?{filters}&max_id={oldest}>; rel=\"next\""
         ));
     }
     links.push(format!(
-        "<https://{domain}{path}?limit={limit}&min_id={newest}>; rel=\"prev\""
+        "<https://{domain}{path}?{filters}&min_id={newest}>; rel=\"prev\""
     ));
     if let Ok(value) = links.join(", ").parse() {
         headers.insert(axum::http::header::LINK, value);
@@ -260,6 +333,8 @@ struct AccountActionInput {
     action_type: String,
     text: String,
     report_id: Option<i64>,
+    warning_preset_id: Option<i64>,
+    send_email_notification: bool,
 }
 
 /// A JSON id field that may arrive as a string or a number.
@@ -291,6 +366,19 @@ fn parse_action(headers: &HeaderMap, body: &[u8]) -> Result<AccountActionInput, 
                 .unwrap_or_default()
                 .to_owned(),
             report_id: value.get("report_id").and_then(value_to_id),
+            warning_preset_id: value
+                .get("warning_preset_id")
+                .filter(|id| !id.is_null() && *id != "")
+                .map(|id| value_to_id(id).ok_or(ApiError::NotFound))
+                .transpose()?,
+            send_email_notification: value
+                .get("send_email_notification")
+                .is_none_or(|v| match v {
+                    Value::Bool(b) => *b,
+                    Value::String(s) => truthy(Some(s)),
+                    Value::Number(n) => n.as_i64() == Some(1),
+                    _ => false,
+                }),
         })
     } else {
         let pairs: Vec<(String, String)> = serde_urlencoded::from_bytes(body)
@@ -299,11 +387,17 @@ fn parse_action(headers: &HeaderMap, body: &[u8]) -> Result<AccountActionInput, 
             action_type: String::new(),
             text: String::new(),
             report_id: None,
+            warning_preset_id: None,
+            send_email_notification: true,
         };
         for (key, value) in pairs {
             match key.as_str() {
                 "type" => input.action_type = value,
                 "text" => input.text = value,
+                "warning_preset_id" if !value.is_empty() => {
+                    input.warning_preset_id = Some(value.parse().map_err(|_| ApiError::NotFound)?);
+                }
+                "send_email_notification" => input.send_email_notification = truthy(Some(&value)),
                 "report_id" => input.report_id = value.parse().ok(),
                 _ => {}
             }
@@ -344,13 +438,28 @@ pub async fn create_action(
         return Err(ApiError::NotFound);
     }
 
-    crate::moderation::apply_account_action(
+    let text = if let Some(preset_id) = input.warning_preset_id {
+        let preset = plamenu_db::warning_preset::find_by_id(&state.pool, preset_id)
+            .await?
+            .ok_or(ApiError::NotFound)?;
+        if input.text.is_empty() {
+            preset.text
+        } else {
+            format!("{}\n\n{}", preset.text, input.text)
+        }
+    } else {
+        input.text
+    };
+    crate::moderation::apply_account_action_with_notice(
         &state,
         &admin.role,
         admin.current.account.id,
         &target,
         &input.action_type,
-        &input.text,
+        crate::moderation::ActionNotice {
+            text: &text,
+            send_email: input.send_email_notification,
+        },
         input.report_id,
     )
     .await?;

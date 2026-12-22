@@ -3475,6 +3475,7 @@ report-remote = This account is from another server
 report-forward = Also forward this report to { $domain }
 report-forward-hint = An anonymized copy is sent to the account's own server; your report stays with our moderators either way.
 report-cancel = Cancel
+report-collection = Report collection
 report-submit = Submit report
 report-thanks = Thanks for reporting
 report-sent = Your report was sent to the moderators for review.

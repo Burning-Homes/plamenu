@@ -1161,3 +1161,78 @@ async fn consent_library_and_searchable_fields(pool: PgPool) {
     bookmark::delete(&pool, viewer.id, id).await.unwrap();
     assert!(query("sunset").await.is_empty());
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn account_offset_and_reviewed_tag_prefixes(pool: PgPool) {
+    let (_, token) = user_with_token(&pool, "searcher", "read").await;
+    for name in ["miranda", "mira", "miriam"] {
+        create_local_account(&pool, name, name).await;
+        plamenu_db::tag::ensure(&pool, name).await.unwrap();
+    }
+    sqlx::query("UPDATE tags SET reviewed_at=now(),listable=(name='miranda') WHERE name<>'mira'")
+        .execute(&pool)
+        .await
+        .unwrap();
+    let app = test_app(pool.clone());
+    let get = |path: &'static str| api(app.clone(), "GET", path, Some(&token), None);
+    let (_, all) = get("/api/v1/accounts/search?q=mir").await;
+    let (_, second) = get("/api/v1/accounts/search?q=mir&limit=1&offset=1").await;
+    assert_eq!(second, json!([all[1]]));
+    let (_, results) = get("/api/v2/search?q=mir&type=hashtags&exclude_unreviewed=true").await;
+    assert_eq!(section(&results, "hashtags").len(), 1, "{results}");
+    assert_eq!(results["hashtags"][0]["name"], "miranda");
+    let (_, exact) = get("/api/v2/search?q=mira&type=hashtags&exclude_unreviewed=true").await;
+    assert_eq!(section(&exact, "hashtags").len(), 2);
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn resolves_local_and_remote_collection_links_and_rejects_foreign_owners(pool: PgPool) {
+    let (alice, token) = user_with_token(&pool, "alice", "read write").await;
+    let remote = RemoteUser::new("other.example", "bob");
+    let stub = StubFederation::with_users(&[&remote]);
+    let app = test_app_with(pool.clone(), stub.clone());
+    let (_, created) = api(
+        app.clone(),
+        "POST",
+        "/api/v1/collections",
+        Some(&token),
+        Some(json!({"name":"Local","discoverable":true})),
+    )
+    .await;
+    let local = &created["collection"];
+    let remote_uri = "https://other.example/users/bob/collections/1";
+    let remote_web = "https://other.example/@bob/collections/1";
+    let forged = "https://other.example/forged";
+    for (uri, owner) in [
+        (remote_uri, remote.actor.id.as_str()),
+        (forged, "https://unknown.example/users/charlie"),
+    ] {
+        stub.objects.lock().unwrap().insert(uri.to_owned(),json!({"type":"FeaturedCollection","id":uri,
+            "attributedTo":owner,"url":remote_web,"name":"Remote","discoverable":true,"totalItems":0,"orderedItems":[]}));
+    }
+    for (uri, name) in [
+        (local["url"].as_str().unwrap(), "Local"),
+        (local["uri"].as_str().unwrap(), "Local"),
+        (remote_uri, "Remote"),
+        (remote_web, "Remote"),
+        (forged, ""),
+    ] {
+        let path = format!(
+            "/api/v2/search?q={}&type=collections&resolve=true",
+            urlencode(uri)
+        );
+        let (code, results) = api(app.clone(), "GET", &path, Some(&token), None).await;
+        assert_eq!(code, StatusCode::OK, "{results}");
+        if name.is_empty() {
+            assert!(section(&results, "collections").is_empty());
+        } else {
+            assert_eq!(results["collections"][0]["name"], name, "{uri} {results}");
+        }
+        if name == "Local" {
+            assert_eq!(
+                results["collections"][0]["account_id"],
+                alice.id.to_string()
+            );
+        }
+    }
+}

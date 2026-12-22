@@ -27,7 +27,7 @@ use super::pages::{account_local_path, anon_nav, not_found, status_local_path};
 use super::session::MaybeWebUser;
 use crate::AppState;
 use crate::error::ApiError;
-use crate::routes::search::{KnownUrl, UrlResource, resolve_url, resolve_url_known};
+use crate::routes::search::{KnownUrl, UrlResource, resolve_url_known};
 
 /// Sanity cap on the `uri` parameter — a federated object id, not a payload.
 const MAX_URI_LEN: usize = 2048;
@@ -165,9 +165,14 @@ pub async fn page(
         // unknown) and land on our copy; fall back to the search page, which
         // renders its own empty state.
         let viewer = Some(user.current.account.id);
-        if let Some(found) = Box::pin(resolve_url(&state, uri, viewer)).await? {
+        if let Some(found) = super::pages::resolve_web_url(&state, uri, viewer).await? {
             let path = match found {
                 UrlResource::Account(found) => account_local_path(&found, &state.config.domain),
+                UrlResource::Collection(c, owner) => format!(
+                    "{}/collections/{}",
+                    account_local_path(&owner, &state.config.domain),
+                    c.id
+                ),
                 UrlResource::Status(found) => status_local_path(&state, &found).await?,
             };
             return Ok(Redirect::to(&path).into_response());

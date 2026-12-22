@@ -147,6 +147,30 @@ pub struct ShowQuery {
     flash: Option<String>,
 }
 
+fn collection_evidence(
+    admin: &WebAdmin,
+    domain: &str,
+    report: &Report,
+    target: Option<&Account>,
+    collections: &[plamenu_db::collection::Collection],
+) -> Html {
+    html! {
+        @if !report.collection_ids.is_empty() {
+            dt { (admin.user.locale.text("collections-title")) }
+            dd {
+                @for id in &report.collection_ids {
+                    @let found = collections.iter().find(|c| c.id == *id && c.account_id == report.target_account_id && c.discoverable);
+                    @if let (Some(owner), Some(c)) = (target, found) {
+                        @let path = crate::web::pages::account_local_path(owner, domain);
+                        a href=(format!("{path}/collections/{}", c.id)) { (c.name) }
+                    } @else { "#" (id) }
+                    " "
+                }
+            }
+        }
+    }
+}
+
 /// `GET /admin/reports/{id}` — the full review view: parties, category,
 /// comment, cited statuses, violated rules, plus the assign/resolve verbs and
 /// the report-note thread.
@@ -176,6 +200,9 @@ pub async fn show(
     let statuses = status::find_by_ids(&state.pool, &report.status_ids)
         .await
         .map_err(api_err)?;
+    let collections = plamenu_db::collection::find_by_ids(&state.pool, &report.collection_ids)
+        .await
+        .map_err(api_err)?;
     let rules = match &report.rule_ids {
         Some(ids) if !ids.is_empty() => {
             rule::find_by_ids(&state.pool, ids).await.map_err(api_err)?
@@ -198,6 +225,7 @@ pub async fn show(
             dl.admin-detail__grid {
                 dt { (admin.user.locale.text("staff-target")) }
                 dd { (party_link(target.as_ref())) }
+                (collection_evidence(&admin, &state.config.domain,&report, target.as_ref(), &collections))
                 dt { (admin.user.locale.text("staff-reporter")) } dd { (party(reporter.as_ref())) }
                 dt { (admin.user.locale.text("staff-category")) } dd { (report.category) }
                 dt { (admin.user.locale.text("staff-state")) } dd { (state_badge(admin.user.locale, &report)) }

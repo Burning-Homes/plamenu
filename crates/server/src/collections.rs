@@ -167,7 +167,7 @@ async fn resolve_tag(state: &AppState, tag_name: Option<&str>) -> Result<Option<
 // ----------------------------------------------------------------------------
 
 /// The AP id of a collection (remote: stored; local: derived from the layout).
-fn collection_uri(domain: &str, collection: &Collection, owner: &Account) -> String {
+pub(crate) fn collection_uri(domain: &str, collection: &Collection, owner: &Account) -> String {
     match &collection.uri {
         Some(uri) => uri.clone(),
         None => urls::collection_uri_for_actor(&account_uri(domain, owner), collection.id),
@@ -624,7 +624,7 @@ fn extract_href_urls(html: &str) -> Vec<&str> {
 /// its stored `uri`/`url`). `None` when the link is not a known collection.
 ///
 /// Connection-scoped delivery for an enclosing mutation transaction.
-async fn resolve_linked_collection_conn(
+pub(crate) async fn resolve_linked_collection_conn(
     state: &AppState,
     conn: &mut plamenu_db::PgConnection,
     url: &str,

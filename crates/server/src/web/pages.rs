@@ -3500,6 +3500,7 @@ pub async fn edit_page(
 
 #[derive(Deserialize)]
 pub struct ReportQuery {
+    collection_id: Option<i64>,
     done: Option<String>,
     return_to: Option<String>,
 }
@@ -3597,7 +3598,7 @@ pub async fn report_page(
         section.column {
             h1 { (report_title(user.locale, &acct)) }
             (report_form(&user, &format!("/web/statuses/{}/report", stored.id),
-                &target, &back, &rules, &candidates, Some(stored.id), &state.config.domain))
+                &target, &back, &rules, &candidates, Some(stored.id),None, &state.config.domain))
         }
     };
     let title = report_title(user.locale, &acct);
@@ -3630,6 +3631,16 @@ pub async fn report_account_page(
         return Ok(layout::shell(&title, Some(&user), &body).into_response());
     }
 
+    let cited = if let Some(id) = query.collection_id {
+        Some(
+            plamenu_db::collection::find(&state.pool, id)
+                .await?
+                .filter(|c| c.account_id == target.id && c.discoverable)
+                .ok_or(ApiError::NotFound)?,
+        )
+    } else {
+        None
+    };
     let filter = status::AccountStatusesFilter {
         exclude_reblogs: true,
         ..Default::default()
@@ -3649,7 +3660,7 @@ pub async fn report_account_page(
         section.column {
             h1 { (report_title(user.locale, &acct)) }
             (report_form(&user, &format!("/web/accounts/{}/report", target.id),
-                &target, &back, &rules, &candidates, None, &state.config.domain))
+                &target, &back, &rules, &candidates, None, cited.as_ref(), &state.config.domain))
         }
     };
     let title = report_title(user.locale, &acct);
@@ -3695,6 +3706,7 @@ fn report_form(
     rules: &[rule::Rule],
     candidates: &[Status],
     lead_id: Option<i64>,
+    cited: Option<&plamenu_db::collection::Collection>,
     local_domain: &str,
 ) -> Html {
     let locale = user.locale;
@@ -3739,6 +3751,15 @@ fn report_form(
                             }
                         }
                     }
+                }
+            }
+            @if let Some(c)=cited {
+                fieldset.settings-form__group {
+                   legend { (locale.text("collections-title")) }
+                   label.settings-toggle {
+                       input type="checkbox" name="collection_ids[]" value=(c.id) checked;
+                       span.settings-toggle__text { (c.name) }
+                   }
                 }
             }
             @if !candidates.is_empty() {
@@ -4688,15 +4709,27 @@ pub struct SearchQuery {
     q: Option<String>,
 }
 
-/// The single account or status a URL query dereferences to, rendered for
+/// Web routes keep Plamenu's stricter discoverability rule for collection
+/// pages. Do not link to a page this viewer cannot open.
+pub(super) async fn resolve_web_url(
+    state: &AppState,
+    url: &str,
+    viewer: Option<i64>,
+) -> Result<Option<crate::routes::search::UrlResource>, ApiError> {
+    let resource = Box::pin(crate::routes::search::resolve_url(state, url, viewer)).await?;
+    Ok(resource.filter(|item|!matches!(item,crate::routes::search::UrlResource::Collection(c,_) if !c.discoverable && viewer!=Some(c.account_id))))
+}
+
+/// The single account, status or collection a URL resolves to, rendered for
 /// the search page — same `ResolveURLService` path as `/api/v2/search`.
 async fn search_by_url(
     state: &AppState,
     q: &str,
     viewer_id: Option<i64>,
-) -> Result<(Vec<serde_json::Value>, Vec<serde_json::Value>), ApiError> {
+) -> Result<(Vec<Value>, Vec<Value>, Option<(String, String)>), ApiError> {
     let (mut accounts, mut statuses) = (Vec::new(), Vec::new());
-    match Box::pin(crate::routes::search::resolve_url(state, q, viewer_id)).await? {
+    let mut collection = None;
+    match resolve_web_url(state, q, viewer_id).await? {
         Some(crate::routes::search::UrlResource::Account(found)) => {
             accounts = render_accounts(
                 &state.pool,
@@ -4715,9 +4748,19 @@ async fn search_by_url(
             )
             .await?;
         }
+        Some(crate::routes::search::UrlResource::Collection(c, owner)) => {
+            collection = Some((
+                format!(
+                    "{}/collections/{}",
+                    account_local_path(&owner, &state.config.domain),
+                    c.id
+                ),
+                c.name,
+            ));
+        }
         None => {}
     }
-    Ok((accounts, statuses))
+    Ok((accounts, statuses, collection))
 }
 
 /// `GET /search` — accounts, hashtags, and (for signed-in viewers) statuses.
@@ -4743,9 +4786,10 @@ pub async fn search(
     let mut accounts = Vec::new();
     let mut statuses = Vec::new();
     let mut hashtags = Vec::new();
+    let mut collection = None;
     let is_url = q.starts_with("https://") || q.starts_with("http://");
     if !q.is_empty() && is_url && viewer_id.is_some() {
-        (accounts, statuses) = search_by_url(&state, &q, viewer_id).await?;
+        (accounts, statuses, collection) = search_by_url(&state, &q, viewer_id).await?;
     } else if !q.is_empty() {
         // Same account search the API (`/api/v2/search`) uses: an exact
         // `user@domain` match first — webfinger-resolved for signed-in
@@ -4819,7 +4863,8 @@ pub async fn search(
     } else {
         html! {}
     };
-    let has_results = !accounts.is_empty()
+    let has_results = collection.is_some()
+        || !accounts.is_empty()
         || !statuses.is_empty()
         || !hashtags.is_empty()
         || !discovered.is_empty();
@@ -4858,6 +4903,9 @@ pub async fn search(
             } @else if !has_results {
                 p.empty { (empty_result_message.as_deref().unwrap_or_default()) }
             } @else {
+                @if let Some((path,name))=&collection {
+                    section.results { h2 { (locale.text("collections-title")) } a href=(path) { (name) } }
+                }
                 @if !accounts.is_empty() {
                     section.results {
                         h2 { (locale.text("page-search-people")) }
@@ -4937,17 +4985,22 @@ pub async fn go(
     user: WebUser,
     Query(query): Query<GoQuery>,
 ) -> Result<Response, ApiError> {
-    use crate::routes::search::{UrlResource, resolve_url};
+    use crate::routes::search::UrlResource;
     let url = query.url.trim();
     if !(url.starts_with("https://") || url.starts_with("http://")) || url::Url::parse(url).is_err()
     {
         return Ok(not_found(&state, Some(&user), user.locale).await);
     }
-    let found = Box::pin(resolve_url(&state, url, Some(user.current.account.id))).await?;
+    let found = resolve_web_url(&state, url, Some(user.current.account.id)).await?;
     let path = match found {
         Some(UrlResource::Account(account)) => {
             Some(account_local_path(&account, &state.config.domain))
         }
+        Some(UrlResource::Collection(c, owner)) => Some(format!(
+            "{}/collections/{}",
+            account_local_path(&owner, &state.config.domain),
+            c.id
+        )),
         Some(UrlResource::Status(status)) => Some(status_local_path(&state, &status).await?),
         None => None,
     };

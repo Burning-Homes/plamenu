@@ -78,6 +78,7 @@ pub async fn create(
     let mut entity = application_json(&app);
     entity["client_id"] = Value::String(client_id);
     entity["client_secret"] = Value::String(client_secret);
+    entity["client_secret_expires_at"] = Value::from(0);
     Ok(Json(entity))
 }
 

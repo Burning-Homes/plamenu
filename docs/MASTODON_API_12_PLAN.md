@@ -16,6 +16,8 @@ adding client functionality.
 | Collection limits, announcement reaction policy across REST, web and streaming, Web Push discovery, search validation | [Client API](api/index.md) and [operator settings](operators/configuration.md) |
 | Browser-bound OAuth registration, fresh login, invitation handling, credential state and scoped polling | [Authentication guide](api/authentication.md) and [registration tests](https://codefloe.com/plamenu/plamenu/src/branch/main/crates/server/tests/registration.rs) |
 | Four Home exclusions, both sort modes and pagination directions, saved own-post and boost settings, default warning field | [Paired checks](https://codefloe.com/plamenu/plamenu/src/branch/main/e2e/tests/test_mastodon_api12.py) and [timeline tests](https://codefloe.com/plamenu/plamenu/src/branch/main/crates/server/tests/client_api.rs) |
+| Mention restrictions at publication, collection URL resolution, account offsets, reviewed tag search, mute and application expiry fields | [Client API](api/index.md) and [authentication](api/authentication.md) |
+| Collection report evidence, selected forwarding domains, admin IP, invite and role filters, warning presets and email controls | [Reports and account moderation](api/index.md#reports-and-account-moderation) |
 | Staff dashboard and role-filtered server checks, ignored checks, independent NodeInfo opt-ins | [Monitoring guide](operators/monitoring.md) |
 | Audience labels, reply warning, filter controls, hidden interaction totals, post-menu subscriptions, Public feeds and Custom Feeds | [Member guide](members/index.md) and [composer](members/posting.md) |
 

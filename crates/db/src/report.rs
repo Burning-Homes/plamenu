@@ -29,6 +29,7 @@ pub struct Report {
     pub account_id: i64,
     pub target_account_id: i64,
     pub status_ids: Vec<i64>,
+    pub collection_ids: Vec<i64>,
     pub comment: String,
     pub category: String,
     pub forwarded: Option<bool>,
@@ -98,15 +99,24 @@ pub async fn create_scoped<'e, E: sqlx::PgExecutor<'e>>(
     report: NewReport<'_>,
     group_account_id: Option<i64>,
 ) -> Result<Report, DbError> {
+    create_with_collections(pool, report, group_account_id, &[]).await
+}
+
+pub async fn create_with_collections<'e, E: sqlx::PgExecutor<'e>>(
+    pool: E,
+    report: NewReport<'_>,
+    group_account_id: Option<i64>,
+    collection_ids: &[i64],
+) -> Result<Report, DbError> {
     let row = sqlx::query_as!(
         Report,
         r#"
         INSERT INTO reports
             (id, account_id, target_account_id, status_ids, comment, category,
-             forwarded, rule_ids, uri, group_account_id)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+             forwarded, rule_ids, uri, group_account_id, collection_ids)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
         RETURNING id, account_id, target_account_id,
-                  status_ids AS "status_ids!", comment, category, forwarded,
+                  status_ids AS "status_ids!", collection_ids AS "collection_ids!", comment, category, forwarded,
                   rule_ids, uri, action_taken_at, assigned_account_id,
                   action_taken_by_account_id, group_account_id, created_at,
                   updated_at
@@ -121,6 +131,7 @@ pub async fn create_scoped<'e, E: sqlx::PgExecutor<'e>>(
         report.rule_ids,
         report.uri,
         group_account_id,
+        collection_ids,
     )
     .fetch_one(pool)
     .await?;
@@ -144,7 +155,7 @@ pub async fn find_by_id(pool: &PgPool, report_id: i64) -> Result<Option<Report>,
     let row = sqlx::query_as!(
         Report,
         r#"
-        SELECT id, account_id, target_account_id, status_ids AS "status_ids!",
+        SELECT id, account_id, target_account_id, status_ids AS "status_ids!", collection_ids AS "collection_ids!",
                comment, category, forwarded, rule_ids, uri, action_taken_at,
                assigned_account_id, action_taken_by_account_id,
                group_account_id, created_at, updated_at
@@ -163,7 +174,7 @@ pub async fn list_by_reporter(pool: &PgPool, account_id: i64) -> Result<Vec<Repo
     let rows = sqlx::query_as!(
         Report,
         r#"
-        SELECT id, account_id, target_account_id, status_ids AS "status_ids!",
+        SELECT id, account_id, target_account_id, status_ids AS "status_ids!", collection_ids AS "collection_ids!",
                comment, category, forwarded, rule_ids, uri, action_taken_at,
                assigned_account_id, action_taken_by_account_id,
                group_account_id, created_at, updated_at
@@ -211,7 +222,7 @@ pub async fn list_for_admin(
     let rows = sqlx::query_as!(
         Report,
         r#"
-        SELECT id, account_id, target_account_id, status_ids AS "status_ids!",
+        SELECT id, account_id, target_account_id, status_ids AS "status_ids!", collection_ids AS "collection_ids!",
                comment, category, forwarded, rule_ids, uri, action_taken_at,
                assigned_account_id, action_taken_by_account_id,
                group_account_id, created_at, updated_at
@@ -291,7 +302,7 @@ pub async fn update_category(
             updated_at = now()
         WHERE id = $1
         RETURNING id, account_id, target_account_id,
-                  status_ids AS "status_ids!", comment, category, forwarded,
+                  status_ids AS "status_ids!", collection_ids AS "collection_ids!", comment, category, forwarded,
                   rule_ids, uri, action_taken_at, assigned_account_id,
                   action_taken_by_account_id, group_account_id, created_at,
                   updated_at
@@ -320,7 +331,7 @@ pub async fn assign(
         SET assigned_account_id = $2, updated_at = now()
         WHERE id = $1
         RETURNING id, account_id, target_account_id,
-                  status_ids AS "status_ids!", comment, category, forwarded,
+                  status_ids AS "status_ids!", collection_ids AS "collection_ids!", comment, category, forwarded,
                   rule_ids, uri, action_taken_at, assigned_account_id,
                   action_taken_by_account_id, group_account_id, created_at,
                   updated_at
@@ -348,7 +359,7 @@ pub async fn resolve(
             updated_at = now()
         WHERE id = $1
         RETURNING id, account_id, target_account_id,
-                  status_ids AS "status_ids!", comment, category, forwarded,
+                  status_ids AS "status_ids!", collection_ids AS "collection_ids!", comment, category, forwarded,
                   rule_ids, uri, action_taken_at, assigned_account_id,
                   action_taken_by_account_id, group_account_id, created_at,
                   updated_at
@@ -372,7 +383,7 @@ pub async fn unresolve(pool: &PgPool, report_id: i64) -> Result<Option<Report>, 
             updated_at = now()
         WHERE id = $1
         RETURNING id, account_id, target_account_id,
-                  status_ids AS "status_ids!", comment, category, forwarded,
+                  status_ids AS "status_ids!", collection_ids AS "collection_ids!", comment, category, forwarded,
                   rule_ids, uri, action_taken_at, assigned_account_id,
                   action_taken_by_account_id, group_account_id, created_at,
                   updated_at

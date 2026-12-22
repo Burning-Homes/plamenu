@@ -2679,12 +2679,33 @@ async fn handle_flag(
     // local URLs costs a fixed handful of queries, not one per URL (QC #28).
     let (targets, statuses_by_account) = resolve_flag_targets(state, &object_uris).await?;
 
+    // Resolve local collection IDs in one batch, then require both ownership
+    // and the owner's canonical actor URL before attaching the evidence.
+    let domain = &state.config.domain;
+    let collection_ids: Vec<_> = object_uris
+        .iter()
+        .filter_map(|uri| {
+            urls::parse_local_numeric_collection_url(domain, uri)
+                .map(|(_, id)| id)
+                .or_else(|| urls::parse_local_collection_url(domain, uri).map(|(_, id)| id))
+        })
+        .collect();
+    let collections = plamenu_db::collection::find_by_ids(&state.pool, &collection_ids).await?;
     for target in &targets {
+        let cited: Vec<_> = collections
+            .iter()
+            .filter(|c| {
+                c.local
+                    && c.account_id == target.id
+                    && object_uris.contains(&crate::collections::collection_uri(domain, c, target))
+            })
+            .map(|c| c.id)
+            .collect();
         let status_ids = statuses_by_account
             .get(&target.id)
             .cloned()
             .unwrap_or_default();
-        let report = report::create(
+        let report = report::create_with_collections(
             &state.pool,
             report::NewReport {
                 account_id: sender.id,
@@ -2696,6 +2717,8 @@ async fn handle_flag(
                 rule_ids: None,
                 uri: report_uri,
             },
+            None,
+            &cited,
         )
         .await?;
         tracing::info!(reporter = %sender.username, target = %target.username, "remote report stored");

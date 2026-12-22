@@ -312,6 +312,8 @@ async fn remote_author_inbox_conn(
 
 #[derive(Debug, Default)]
 pub struct PostParams<'a> {
+    /// Optional upper bound on resolved recipients. Empty explicitly forbids mentions.
+    pub allowed_mentions: Option<&'a [i64]>,
     pub username: &'a str,
     pub text: &'a str,
     pub visibility: &'a str,
@@ -1554,6 +1556,31 @@ pub(crate) async fn post_music_audio_conn(
     .await
 }
 
+async fn check_allowed_mentions(
+    state: &AppState,
+    conn: &mut plamenu_db::PgConnection,
+    stored: &Status,
+    allowed: &[i64],
+) -> Result<(), ApiError> {
+    let permitted: std::collections::HashSet<_> = allowed.iter().copied().collect();
+    let mut accounts = mention::for_statuses(&mut *conn, &[stored.id], false)
+        .await?
+        .remove(&stored.id)
+        .unwrap_or_default();
+    accounts.retain(|a| !permitted.contains(&a.id));
+    if accounts.is_empty() {
+        return Ok(());
+    }
+    let unexpected = crate::entities::render_accounts(
+        &state.pool,
+        &state.config.domain,
+        &accounts,
+        Some(stored.account_id),
+    )
+    .await?;
+    Err(ApiError::UnexpectedMentions(unexpected))
+}
+
 #[allow(clippy::too_many_lines)]
 async fn post_status_transaction(
     state: &AppState,
@@ -2066,6 +2093,11 @@ async fn post_status_transaction(
         )
         .await?;
         mention_notify.extend(inherited_notify);
+    }
+    // Check the final mention rows inside the transaction. This includes
+    // inherited private thread participants and covers scheduled publication.
+    if let Some(allowed) = params.allowed_mentions {
+        check_allowed_mentions(state, conn, &stored, allowed).await?;
     }
     // Register tag usage for the ranking engine, like Mastodon's
     // `Trends.tags.register` on post. Edits don't re-register.
@@ -5328,15 +5360,88 @@ pub async fn unmute_account(
     Ok(())
 }
 
-/// Distinct-`status_ids` ceiling for a locally-filed report. An honest report
-/// cites a handful of the target's own statuses; the value matches the inbound
-/// `Flag` object cap (`inbox::MAX_FLAG_OBJECTS`) so a forwarded report can never
-/// build a body larger than a peer would accept.
-const MAX_REPORT_STATUSES: usize = 50;
+/// Combined ceiling on distinct status and collection citations. A forwarded
+/// `Flag` also names the target account separately.
+const MAX_REPORT_EVIDENCE: usize = 50;
 
 /// Distinct-`rule_ids` ceiling for a locally-filed report. Instance rules are a
 /// small admin-defined set, so this is far above any honest citation.
 const MAX_REPORT_RULES: usize = 50;
+
+/// A foreign, missing or inaccessible status must not become report evidence.
+async fn reported_statuses(
+    state: &AppState,
+    reporter: i64,
+    target: i64,
+    ids: &[i64],
+) -> Result<Vec<Status>, ApiError> {
+    let rows = status::find_by_ids(&state.pool, ids).await?;
+    if rows.len() != ids.len() || rows.iter().any(|s| s.account_id != target) {
+        return Err(ApiError::NotFound);
+    }
+    let mut visible: std::collections::HashMap<_, _> =
+        crate::entities::filter_viewable(&state.pool, &rows, Some(reporter))
+            .await?
+            .into_iter()
+            .map(|s| (s.id, s))
+            .collect();
+    ids.iter()
+        .map(|id| visible.remove(id).ok_or(ApiError::NotFound))
+        .collect()
+}
+
+/// Domain selectors can only narrow the recipients derived from stored actors.
+/// No client-supplied hostname becomes a delivery URL.
+async fn report_inboxes(
+    state: &AppState,
+    target: &Account,
+    statuses: &[Status],
+    domains: Option<&[String]>,
+) -> Result<(bool, Vec<String>), ApiError> {
+    let selected: std::collections::HashSet<_> = domains
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|s| crate::instance_policy::normalize_domain(Some(s)).ok())
+        .collect();
+    let includes = |a: &Account| a.domain.as_ref().is_some_and(|d| selected.contains(d));
+    let forwarded = target.uri.is_some()
+        && !target.inbox_url.is_empty()
+        && (domains.is_none() || includes(target))
+        && crate::instance_policy::can_federate_url(
+            &state.pool,
+            &state.config.domain,
+            &target.inbox_url,
+        )
+        .await?;
+    let mut inboxes = Vec::new();
+    if forwarded {
+        inboxes.push(target.inbox_url.clone());
+    }
+    if selected.is_empty() {
+        return Ok((forwarded, inboxes));
+    }
+    let parent_ids: Vec<_> = statuses.iter().filter_map(|s| s.in_reply_to_id).collect();
+    let authors: Vec<_> = status::find_by_ids(&state.pool, &parent_ids)
+        .await?
+        .iter()
+        .map(|s| s.account_id)
+        .collect();
+    for author in account::find_by_ids(&state.pool, &authors).await? {
+        let inbox = author.preferred_inbox();
+        if includes(&author)
+            && !author.has_local_account_on(&state.config.domain)
+            && inbox != target.inbox_url
+            && inbox != target.shared_inbox_url
+            && !inbox.is_empty()
+            && !inboxes.iter().any(|s| s == inbox)
+            && crate::instance_policy::can_federate_url(&state.pool, &state.config.domain, inbox)
+                .await?
+        {
+            inboxes.push(inbox.to_owned());
+        }
+    }
+    Ok((forwarded, inboxes))
+}
 
 /// The local-user inputs to [`create_report`].
 #[derive(Debug, Default)]
@@ -5346,6 +5451,9 @@ pub struct ReportParams<'a> {
     /// Forward the report to a remote target's origin server.
     pub forward: bool,
     pub status_ids: &'a [i64],
+    pub collection_ids: &'a [i64],
+    /// Omission selects the origin. An explicit empty selection sends nothing.
+    pub forward_to_domains: Option<&'a [String]>,
     pub rule_ids: Option<&'a [i64]>,
 }
 
@@ -5381,14 +5489,19 @@ pub async fn create_report_scoped(
         ));
     }
 
-    // Bound + deduplicate the client id arrays before any per-id database work
-    // An honest report cites a handful of the target's own
-    // statuses and the instance's small fixed rule set; capping distinct
-    // `status_ids` at the same ceiling as an inbound `Flag` keeps the serial
-    // `find_by_id` loop, the stored array, and — when forwarded — the outbound
-    // `Flag` body all bounded regardless of what the ~2 MiB body carried.
-    let status_ids_input =
-        crate::routes::params::bounded_unique_ids(params.status_ids.to_vec(), MAX_REPORT_STATUSES)?;
+    // Share the evidence cap between post and collection citations.
+    let status_ids =
+        crate::routes::params::bounded_unique_ids(params.status_ids.to_vec(), MAX_REPORT_EVIDENCE)?;
+    let collection_ids = crate::routes::params::bounded_unique_ids(
+        params.collection_ids.to_vec(),
+        MAX_REPORT_EVIDENCE - status_ids.len(),
+    )?;
+    let collections = plamenu_db::collection::find_by_ids(&state.pool, &collection_ids).await?;
+    if collections.len() != collection_ids.len()
+        || collections.iter().any(|c| c.account_id != target.id)
+    {
+        return Err(ApiError::NotFound);
+    }
     let rule_ids_input = params
         .rule_ids
         .map(|ids| crate::routes::params::bounded_unique_ids(ids.to_vec(), MAX_REPORT_RULES))
@@ -5407,26 +5520,13 @@ pub async fn create_report_scoped(
         ));
     }
 
-    // Only the reported account's own statuses may be attached; an unknown or
-    // foreign id 404s, like Mastodon's `.find` scoped to the target's posts.
-    // Fetch the whole capped, deduplicated set in one query and verify each
-    // cited id against it, so validation is a single round trip rather than one
-    // `find_by_id` per id.
-    let owned: std::collections::HashMap<i64, status::Status> =
-        status::find_by_ids(&state.pool, &status_ids_input)
-            .await?
-            .into_iter()
-            .filter(|stored| stored.account_id == target.id)
-            .map(|stored| (stored.id, stored))
-            .collect();
-    let mut statuses = Vec::with_capacity(status_ids_input.len());
-    for status_id in &status_ids_input {
-        statuses.push(owned.get(status_id).cloned().ok_or(ApiError::NotFound)?);
-    }
-    let status_ids: Vec<i64> = statuses.iter().map(|s| s.id).collect();
-
-    // A report about a remote account can be forwarded to its origin.
-    let forwarded = !target.has_local_account_on(&state.config.domain) && params.forward;
+    let statuses = reported_statuses(state, reporter.id, target.id, &status_ids).await?;
+    let (forwarded, inboxes) =
+        if params.forward && !target.has_local_account_on(&state.config.domain) {
+            report_inboxes(state, target, &statuses, params.forward_to_domains).await?
+        } else {
+            (false, Vec::new())
+        };
     let rule_ids = rule_ids_input.as_deref().filter(|ids| !ids.is_empty());
 
     let mut tx = state
@@ -5434,7 +5534,7 @@ pub async fn create_report_scoped(
         .begin()
         .await
         .map_err(plamenu_db::DbError::from)?;
-    let report = report::create_scoped(
+    let report = report::create_with_collections(
         &mut *tx,
         report::NewReport {
             account_id: reporter.id,
@@ -5450,21 +5550,31 @@ pub async fn create_report_scoped(
             uri: None,
         },
         group_account_id,
+        &collection_ids,
     )
     .await?;
 
-    if forwarded && let Some(target_uri) = &target.uri {
+    if !inboxes.is_empty()
+        && let Some(target_uri) = &target.uri
+    {
         let mut object_uris = vec![target_uri.clone()];
         for stored in &statuses {
             object_uris.push(status_uri_for_account(&state.config.domain, stored, target));
         }
+        object_uris.extend(
+            collections
+                .iter()
+                .map(|c| crate::collections::collection_uri(&state.config.domain, c, target)),
+        );
         let flag = activity::flag(
             &InstanceActorUrls::new(&state.config.domain).id,
             &report_uri(&state.config.domain, report.id),
             params.comment,
             &object_uris,
         );
-        job::enqueue_from_instance_tx(&mut *tx, &target.inbox_url, &flag).await?;
+        for inbox in inboxes {
+            job::enqueue_from_instance_tx(&mut *tx, &inbox, &flag).await?;
+        }
         tracing::info!(reporter = %reporter.username, target = %target.username, "report forwarded");
     }
     tx.commit().await.map_err(plamenu_db::DbError::from)?;

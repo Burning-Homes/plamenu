@@ -269,3 +269,66 @@ def test_missed_rename_and_reassigned_handle(plamenu_api, db, marker):
     after = plamenu_api.post_status(f"@{address} after {marker}", visibility="direct")
     assert [m["id"] for m in after["mentions"]] == [current["id"]]
     plamenu_api.unfollow(original["id"])
+
+
+@pytest.mark.federation(direction="both", peer="mastodon")
+def test_mention_guard_mute_expiry_and_collection_reports(plamenu_user, plamenu_api):
+    peer, username = fresh_peer()
+    for api, other, remote in (
+        (peer, plamenu_api, plamenu_user.acct),
+        (plamenu_api, peer, f"{username}@{config.MASTODON_DOMAIN}"),
+    ):
+        account = api.resolve_account(remote)
+        own_id = api.get("/api/v1/accounts/verify_credentials")["id"]
+        response = api.http.post(
+            api.base_url + "/api/v1/statuses",
+            json={
+                "status": f"@{remote} check",
+                "allowed_mentions": [own_id],
+                "visibility": "direct",
+            },
+            timeout=30,
+        )
+        assert response.status_code == 422
+        assert [a["id"] for a in response.json()["unexpected_accounts"]] == [
+            account["id"]
+        ]
+
+        path = f"/api/v1/accounts/{account['id']}"
+        api.post(f"{path}/mute", duration="600")
+        try:
+            muted = next(
+                a for a in api.get("/api/v1/mutes") if a["id"] == account["id"]
+            )
+            assert muted["mute_expires_at"]
+        finally:
+            api.post(f"{path}/unmute")
+
+        collection = other.post(
+            "/api/v1/collections",
+            name="Shared recommendations",
+            sensitive="false",
+            discoverable="true",
+        )["collection"]
+        try:
+            found = api.get(
+                "/api/v2/search",
+                q=collection["uri"],
+                resolve="true",
+                type="collections",
+            )["collections"]
+            assert [item["uri"] for item in found] == [collection["uri"]]
+            assert found[0]["account_id"] == account["id"]
+            report = api.post(
+                "/api/v1/reports",
+                account_id=account["id"],
+                forward="true",
+                **{
+                    "collection_ids[]": found[0]["id"],
+                    "forward_to_domains[]": "unrelated.invalid",
+                },
+            )
+            assert report["collection_ids"] == [found[0]["id"]]
+            assert report["forwarded"] is False
+        finally:
+            other.delete(f"/api/v1/collections/{collection['id']}")

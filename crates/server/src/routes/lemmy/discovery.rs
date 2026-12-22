@@ -185,6 +185,12 @@ pub async fn resolve_object(
         ));
     };
     let response = match resource {
+        super::super::search::UrlResource::Collection(..) => {
+            return Err(LemmyError::new(
+                StatusCode::NOT_FOUND,
+                "couldnt_find_object",
+            ));
+        }
         super::super::search::UrlResource::Account(account) if account.is_group() => {
             json!({ "community": community(&state, &account, viewer).await? })
         }

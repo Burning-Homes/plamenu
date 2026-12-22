@@ -28,6 +28,8 @@ pub enum ApiError {
     Forbidden(String),
     #[error("{0}")]
     Unprocessable(String),
+    #[error("Post would be sent to unexpected accounts")]
+    UnexpectedMentions(Vec<serde_json::Value>),
     #[error("This upload exceeds your storage limit. Check Storage in settings.")]
     UploadLimit,
     #[error("{0}")]
@@ -112,9 +114,10 @@ impl IntoResponse for ApiError {
                 StatusCode::UNAUTHORIZED
             }
             Self::Forbidden(_) => StatusCode::FORBIDDEN,
-            Self::UploadLimit | Self::Unprocessable(_) | Self::Validation { .. } => {
-                StatusCode::UNPROCESSABLE_ENTITY
-            }
+            Self::UploadLimit
+            | Self::UnexpectedMentions(_)
+            | Self::Unprocessable(_)
+            | Self::Validation { .. } => StatusCode::UNPROCESSABLE_ENTITY,
             Self::Conflict(_) => StatusCode::CONFLICT,
             Self::TooManyRequests => StatusCode::TOO_MANY_REQUESTS,
             Self::ServiceUnavailable(_) => StatusCode::SERVICE_UNAVAILABLE,
@@ -125,6 +128,9 @@ impl IntoResponse for ApiError {
             }
         };
         let body = match &self {
+            Self::UnexpectedMentions(accounts) => {
+                json!({"error":self.to_string(),"unexpected_accounts":accounts})
+            }
             Self::Validation { message, details } => {
                 json!({ "error": message, "details": details })
             }

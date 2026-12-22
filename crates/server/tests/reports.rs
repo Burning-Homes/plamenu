@@ -448,6 +448,14 @@ async fn inbound_flag_stores_a_report_about_a_local_user(pool: PgPool) {
     assert_eq!(code, StatusCode::OK);
     let status_id: i64 = posted["id"].as_str().unwrap().parse().unwrap();
 
+    let coll = evidence(&pool, alice.id, None).await;
+    let uri = plamenu_ap::urls::collection_uri_for_actor(
+        alice
+            .uri
+            .as_deref()
+            .unwrap_or("https://plamenu.test/users/alice"),
+        coll.id,
+    );
     // The remote server's instance actor sends a Flag about alice + her post.
     let remote_actor = RemoteUser::new("remote.example", "actor");
     let stub = StubFederation::with_actors([remote_actor.actor.clone()]);
@@ -462,6 +470,7 @@ async fn inbound_flag_stores_a_report_about_a_local_user(pool: PgPool) {
         "object": [
             "https://plamenu.test/users/alice",
             format!("https://plamenu.test/users/alice/statuses/{status_id}"),
+            uri,
         ],
     });
     assert_eq!(
@@ -477,6 +486,7 @@ async fn inbound_flag_stores_a_report_about_a_local_user(pool: PgPool) {
     assert_eq!(stored.len(), 1);
     assert_eq!(stored[0].target_account_id, alice.id);
     assert_eq!(stored[0].status_ids, vec![status_id]);
+    assert_eq!(stored[0].collection_ids, vec![coll.id]);
     assert_eq!(stored[0].comment, "abusive");
     assert_eq!(stored[0].category, "other");
     assert_eq!(stored[0].forwarded, None);
@@ -794,6 +804,7 @@ async fn report_status_validation_query_count_is_flat(pool: PgPool) {
                 forward: false,
                 status_ids: cited,
                 rule_ids: None,
+                ..Default::default()
             },
         )
         .await
@@ -954,4 +965,120 @@ async fn an_inbound_flag_notifies_staff_once(pool: PgPool) {
     );
     assert_eq!(notifications[0]["type"], "admin.report");
     assert!(notifications[0]["report"]["id"].is_string());
+}
+
+async fn evidence(
+    pool: &PgPool,
+    owner: i64,
+    uri: Option<&str>,
+) -> plamenu_db::collection::Collection {
+    plamenu_db::collection::create(
+        pool,
+        plamenu_db::collection::NewCollection {
+            account_id: owner,
+            name: "Example",
+            description: "",
+            language: None,
+            sensitive: false,
+            discoverable: true,
+            local: uri.is_none(),
+            tag_id: None,
+            uri,
+            url: uri,
+            original_number_of_items: None,
+        },
+    )
+    .await
+    .unwrap()
+}
+
+async fn cited_status(pool: &PgPool, owner: &Account, parent: Option<i64>) -> status::Status {
+    let uri = format!("{}/statuses/1", owner.uri.as_deref().unwrap());
+    status::upsert_remote(
+        pool,
+        status::NewRemoteStatus {
+            title: None,
+            object_type: None,
+            external_url: None,
+            uri: &uri,
+            account_id: owner.id,
+            content: "<p>message</p>",
+            created_at: time::OffsetDateTime::now_utc(),
+            visibility: "public",
+            in_reply_to_id: parent,
+            in_reply_to_uri: None,
+            spoiler_text: "",
+            sensitive: false,
+            language: None,
+            url: None,
+            quote_approval_policy: 0,
+        },
+    )
+    .await
+    .unwrap()
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn report_forwarding_is_limited_to_selected_participants_and_owned_evidence(pool: PgPool) {
+    let (alice, token) = user_with_token(&pool, "alice").await;
+    let origin = RemoteUser::new("origin.example", "bob");
+    let parent = RemoteUser::new("reply.example", "carol");
+    let bob = remote::store_remote_actor(&pool, &origin.actor)
+        .await
+        .unwrap();
+    let carol = remote::store_remote_actor(&pool, &parent.actor)
+        .await
+        .unwrap();
+    let stub = StubFederation::with_users(&[&origin, &parent]);
+    let state = test_state_with(pool.clone(), stub.clone());
+    let app = test_app_with(pool.clone(), stub.clone());
+    let other = evidence(&pool, alice.id, None).await;
+    let uri = "https://origin.example/users/bob/collections/1";
+    let collection = evidence(&pool, bob.id, Some(uri)).await;
+    let first = cited_status(&pool, &carol, None).await;
+    let reply = cited_status(&pool, &bob, Some(first.id)).await;
+    let send = |body| {
+        api(
+            app.clone(),
+            "POST",
+            "/api/v1/reports",
+            Some(&token),
+            Some(body),
+        )
+    };
+    let (code, _) = send(json!({"account_id":bob.id,"collection_ids":[other.id]})).await;
+    assert_eq!(code, StatusCode::NOT_FOUND);
+    assert!(
+        report::list_by_reporter(&pool, alice.id)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    for domains in [json!([]), json!(["other.example", "bad/domain"])] {
+        let (_, body) =
+            send(json!({"account_id":bob.id,"forward":true,"forward_to_domains":domains})).await;
+        assert_eq!(body["forwarded"], false);
+    }
+    let (code,body)=send(json!({"account_id":bob.id,"status_ids":[reply.id],"forward":true,
+        "forward_to_domains":["REPLY.EXAMPLE","reply.example","other.example"],"collection_ids":[collection.id,collection.id.to_string()]})).await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert_eq!(body["forwarded"], false);
+    assert_eq!(body["collection_ids"], json!([collection.id.to_string()]));
+    let id = body["id"].as_str().unwrap().parse().unwrap();
+    assert_eq!(
+        report::find_by_id(&pool, id)
+            .await
+            .unwrap()
+            .unwrap()
+            .collection_ids,
+        vec![collection.id]
+    );
+    assert_eq!(delivery::run_due(&state).await, 1);
+    let sent = stub.deliveries();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].inbox_url, carol.preferred_inbox());
+    assert_eq!(
+        sent[0].activity["object"],
+        json!([origin.actor.id, reply.uri, uri])
+    );
 }

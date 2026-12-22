@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n            SELECT id, account_id, scheduled_at, text, content_type, visibility,\n                   in_reply_to_id, quoted_status_id, spoiler_text, sensitive, language,\n                   application_id, media_ids, poll_options, poll_expires_in,\n                   poll_multiple, poll_hide_totals, quote_approval_policy, object_type, title, video_channel_id, created_at, publish_generation\n            FROM scheduled_statuses\n            WHERE account_id = $1 AND id > $2\n              AND ($3::bigint IS NULL OR id < $3)\n            ORDER BY id ASC\n            LIMIT $4\n            ",
+  "query": "\n        SELECT id, account_id, scheduled_at, text, content_type, visibility,\n               in_reply_to_id, quoted_status_id, spoiler_text, sensitive, language,\n               application_id, media_ids, poll_options, poll_expires_in,\n               poll_multiple, poll_hide_totals, quote_approval_policy, object_type, title, video_channel_id, created_at, publish_generation, allowed_mentions\n        FROM scheduled_statuses\n        WHERE id = $1 AND account_id = $2\n        ",
   "describe": {
     "columns": [
       {
@@ -255,12 +255,21 @@
             "name": "publish_generation"
           }
         }
+      },
+      {
+        "ordinal": 23,
+        "name": "allowed_mentions",
+        "type_info": "Int8Array",
+        "origin": {
+          "Table": {
+            "table": "scheduled_statuses",
+            "name": "allowed_mentions"
+          }
+        }
       }
     ],
     "parameters": {
       "Left": [
-        "Int8",
-        "Int8",
         "Int8",
         "Int8"
       ]
@@ -288,8 +297,9 @@
       true,
       true,
       false,
-      false
+      false,
+      true
     ]
   },
-  "hash": "d8f80ace0ddd0cc4031807ce80d7d395df78e1323a27bf4660f9d7ca82e0048a"
+  "hash": "62833dd49acdb17f35ee0a5d81c794838515094da860d588a3258a46f99b7e19"
 }

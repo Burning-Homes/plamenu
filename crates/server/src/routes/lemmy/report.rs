@@ -104,6 +104,7 @@ async fn create(
             forward: true,
             status_ids: &[status.id],
             rule_ids: None,
+            ..Default::default()
         },
         group.is_local().then_some(group.id),
     )

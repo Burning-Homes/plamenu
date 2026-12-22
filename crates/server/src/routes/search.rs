@@ -61,6 +61,7 @@ fn id_param(raw: Option<&str>) -> Option<i64> {
 
 #[derive(Deserialize)]
 pub struct SearchV2Query {
+    exclude_unreviewed: Option<String>,
     q: Option<String>,
     #[serde(rename = "type")]
     kind: Option<String>,
@@ -89,6 +90,21 @@ fn search_query(raw: &str) -> Result<String, ApiError> {
     Ok(q)
 }
 
+fn validate_anonymous_search(query: &SearchV2Query) -> Result<(), ApiError> {
+    if query.offset.is_some() {
+        return Err(ApiError::Unauthorized(
+            "Search queries pagination is not supported without authentication".into(),
+        ));
+    }
+    if truthy(query.resolve.as_deref()) {
+        return Err(ApiError::Unauthorized(
+            "Search queries that resolve remote resources are not supported without authentication"
+                .into(),
+        ));
+    }
+    Ok(())
+}
+
 /// `GET /api/v2/search`. Anonymous use requires `public_search`; when allowed
 /// it runs, like Mastodon's, without pagination or remote resolution, and
 /// never over statuses.
@@ -107,19 +123,8 @@ pub async fn search_v2(
         ApiError::BadRequest("param is missing or the value is empty or invalid: q".into())
     })?;
     if viewer.is_none() {
-        if query.offset.is_some() {
-            return Err(ApiError::Unauthorized(
-                "Search queries pagination is not supported without authentication".into(),
-            ));
-        }
-        if truthy(query.resolve.as_deref()) {
-            return Err(ApiError::Unauthorized(
-                "Search queries that resolve remote resources are not supported without authentication"
-                    .into(),
-            ));
-        }
+        validate_anonymous_search(&query)?;
     }
-
     let q = search_query(raw)?;
     let limit = limit_param(query.limit.as_deref(), RESULTS_LIMIT);
     let kind = query.kind.as_deref().filter(|k| !k.is_empty());
@@ -174,8 +179,17 @@ pub async fn search_v2(
     }
 
     if kind.is_none_or(|k| k == "hashtags") {
-        results["hashtags"] =
-            Value::Array(search_hashtags(&state, viewer_id, &q, limit, offset).await?);
+        results["hashtags"] = Value::Array(
+            search_hashtags(
+                &state,
+                viewer_id,
+                &q,
+                limit,
+                offset,
+                truthy(query.exclude_unreviewed.as_deref()),
+            )
+            .await?,
+        );
     }
     // Catalogue objects are intentionally not fabricated as imported Mastodon
     // account/status ids. First-party and supporting clients can open these
@@ -216,9 +230,10 @@ async fn search_hashtags(
     q: &str,
     limit: i64,
     offset: i64,
+    exclude_unreviewed: bool,
 ) -> Result<Vec<Value>, ApiError> {
     let term = q.strip_prefix('#').unwrap_or(q);
-    let found = tag::search(&state.pool, term, limit, offset).await?;
+    let found = tag::search_reviewed(&state.pool, term, limit, offset, exclude_unreviewed).await?;
     let (following, featuring) = match viewer_id {
         Some(id) => {
             let ids: Vec<i64> = found.iter().map(|t| t.id).collect();
@@ -245,6 +260,7 @@ async fn search_hashtags(
 
 #[derive(Deserialize)]
 pub struct AccountSearchV1Query {
+    offset: Option<String>,
     q: Option<String>,
     resolve: Option<String>,
     following: Option<String>,
@@ -263,7 +279,7 @@ pub async fn search_accounts_v1(
     let q = query.q.unwrap_or_default();
     let opts = AccountSearchOpts {
         limit: limit_param(query.limit.as_deref(), ACCOUNTS_LIMIT),
-        offset: 0,
+        offset: id_param(query.offset.as_deref()).unwrap_or(0).max(0),
         resolve: truthy(query.resolve.as_deref()),
         following: truthy(query.following.as_deref()),
     };
@@ -288,6 +304,15 @@ async fn url_search(
     results: &mut Value,
 ) -> Result<(), ApiError> {
     match Box::pin(resolve_url(state, q, viewer_id)).await? {
+        Some(UrlResource::Collection(collection, _)) if kind.is_none_or(|k| k == "collections") => {
+            results["collections"] = json!([crate::collections::collection_json(
+                &state.pool,
+                &state.config.domain,
+                &collection,
+                viewer_id
+            )
+            .await?]);
+        }
         Some(UrlResource::Account(found)) if kind.is_none_or(|k| k == "accounts") => {
             results["accounts"] =
                 json!([account_json(&state.pool, &state.config.domain, &found, viewer_id).await?]);
@@ -524,6 +549,7 @@ pub(crate) async fn search_accounts(
 }
 
 pub enum UrlResource {
+    Collection(Box<plamenu_db::collection::Collection>, Box<Account>),
     Account(Box<Account>),
     Status(Box<Status>),
 }
@@ -584,6 +610,14 @@ pub async fn resolve_url_known(
 ) -> Result<KnownUrl, ApiError> {
     let domain = &state.config.domain;
     // Local URLs never go through the network.
+    if urls::parse_local_collection_url(domain, url).is_some()
+        || urls::parse_local_numeric_collection_url(domain, url).is_some()
+        || urls::parse_local_collection_web_url(domain, url).is_some()
+    {
+        return known_collection(state, url, viewer)
+            .await
+            .map(|k| k.unwrap_or(KnownUrl::Refused));
+    }
     if crate::local_identity::has_local_actor_shape(domain, url) {
         return Ok(crate::local_identity::find_actor(&state.pool, domain, url)
             .await?
@@ -652,7 +686,96 @@ pub async fn resolve_url_known(
         }
         return Ok(KnownUrl::Found(UrlResource::Account(Box::new(found))));
     }
-    Ok(KnownUrl::Unknown)
+    Ok(known_collection(state, url, viewer)
+        .await?
+        .unwrap_or(KnownUrl::Unknown))
+}
+
+async fn collection_visible(
+    state: &AppState,
+    owner: &Account,
+    viewer: Option<i64>,
+) -> Result<bool, ApiError> {
+    if !crate::instance_policy::public_account_visible(&state.pool, &state.config.domain, owner)
+        .await?
+    {
+        return Ok(false);
+    }
+    if let Some(viewer) = viewer
+        && plamenu_db::block::exists(&state.pool, owner.id, viewer).await?
+    {
+        return Ok(false);
+    }
+    Ok(true)
+}
+
+async fn known_collection(
+    state: &AppState,
+    url: &str,
+    viewer: Option<i64>,
+) -> Result<Option<KnownUrl>, ApiError> {
+    let collection = {
+        let mut conn = state.pool.acquire().await?;
+        crate::collections::resolve_linked_collection_conn(state, &mut conn, url).await?
+    };
+    let Some(collection) = collection else {
+        return Ok(None);
+    };
+    if !collection.local && host_of(url) != collection.uri.as_deref().and_then(host_of) {
+        return Ok(None);
+    }
+    let Some(owner) = account::find_by_id(&state.pool, collection.account_id).await? else {
+        return Ok(Some(KnownUrl::Refused));
+    };
+    if !collection_visible(state, &owner, viewer).await? {
+        return Ok(Some(KnownUrl::Refused));
+    }
+    Ok(Some(KnownUrl::Found(UrlResource::Collection(
+        Box::new(collection),
+        Box::new(owner),
+    ))))
+}
+
+async fn remote_collection(
+    state: &AppState,
+    object: &Value,
+    viewer: Option<i64>,
+) -> Result<Option<UrlResource>, ApiError> {
+    let Some(uri) = object["id"].as_str() else {
+        return Ok(None);
+    };
+    let Some(owner_uri) = object
+        .get("attributedTo")
+        .and_then(plamenu_ap::activity::id_of)
+    else {
+        return Ok(None);
+    };
+    let Some(host) = host_of(uri) else {
+        return Ok(None);
+    };
+    if state.config.is_local_domain(host)
+        || host_of(owner_uri) != Some(host)
+        || !crate::instance_policy::can_federate_url(&state.pool, &state.config.domain, owner_uri)
+            .await?
+    {
+        return Ok(None);
+    }
+    let owner = if let Some(known) = account::find_by_uri(&state.pool, owner_uri).await? {
+        known
+    } else {
+        let Ok(actor) = fetch_actor_for_viewer(state, owner_uri, viewer).await else {
+            return Ok(None);
+        };
+        if actor.id != owner_uri {
+            return Ok(None);
+        }
+        refresh_remote_actor(state, &actor).await?
+    };
+    if !collection_visible(state, &owner, viewer).await? {
+        return Ok(None);
+    }
+    let row = crate::collections::process_remote_collection(state, &owner, object).await?;
+    Ok(row.map(|collection| UrlResource::Collection(Box::new(collection), Box::new(owner))))
 }
 
 fn normalized_web_url(raw: &str) -> Option<String> {
@@ -839,6 +962,7 @@ pub async fn resolve_url(
         }
     }
     match object.get("type").and_then(Value::as_str) {
+        Some("FeaturedCollection") => Box::pin(remote_collection(state, &object, viewer)).await,
         Some("Person" | "Service" | "Application" | "Group" | "Organization") => {
             let Ok(actor) = serde_json::from_value::<RemoteActor>(object.clone()) else {
                 return Ok(None);

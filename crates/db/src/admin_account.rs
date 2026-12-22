@@ -35,6 +35,7 @@ pub struct AdminAccountView {
     pub invite_request_text: Option<String>,
     /// The OAuth application that submitted the registration, when that app
     /// still exists.
+    pub created_by_application_id: Option<i64>,
     pub sign_up_application: Option<String>,
     pub sign_up_invite: Option<AdminSignupInvite>,
     pub confirmation_sent_at: Option<OffsetDateTime>,
@@ -83,6 +84,9 @@ pub struct AdminAccountFilter {
     pub search: Option<String>,
     /// Restrict to accounts whose user holds one of these roles; empty = any.
     pub role_ids: Vec<i64>,
+    pub ip: Option<String>,
+    /// User id of the invite issuer, as in Mastodon's `Invite.user_id`.
+    pub invited_by: Option<i64>,
     pub max_id: Option<i64>,
     pub since_id: Option<i64>,
     pub min_id: Option<i64>,
@@ -159,6 +163,15 @@ pub async fn ids(pool: &PgPool, filter: &AdminAccountFilter) -> Result<Vec<i64>,
                u.sign_up_ip ILIKE $12 OR
                u.locale ILIKE $12 OR
                signup_app.name ILIKE $12)
+          AND ($15::bigint IS NULL OR EXISTS (
+               SELECT 1 FROM invites i WHERE i.id=u.invite_id AND i.user_id=$15))
+          AND ($14::text IS NULL OR EXISTS (
+               SELECT 1 FROM (
+                    SELECT u.sign_up_ip AS ip
+                    UNION ALL
+                    SELECT la.ip FROM login_activities la WHERE la.user_id=u.id AND la.success
+               ) known_ips WHERE CASE WHEN pg_input_is_valid(ip, 'inet')
+                    THEN ip::inet <<= $14::text::inet ELSE false END))
         ORDER BY a.id * (CASE WHEN $11 THEN 1 ELSE -1 END)
         LIMIT $13
         ",
@@ -176,6 +189,8 @@ pub async fn ids(pool: &PgPool, filter: &AdminAccountFilter) -> Result<Vec<i64>,
     .bind(ascending)
     .bind(&filter.search)
     .bind(filter.limit)
+    .bind(&filter.ip)
+    .bind(filter.invited_by)
     .fetch_all(pool)
     .await
     .map_err(Into::into)
@@ -220,6 +235,15 @@ pub async fn stats(
                u.sign_up_ip ILIKE $11 OR
                u.locale ILIKE $11 OR
                signup_app.name ILIKE $11)
+          AND ($13::bigint IS NULL OR EXISTS (
+               SELECT 1 FROM invites i WHERE i.id=u.invite_id AND i.user_id=$13))
+          AND ($12::text IS NULL OR EXISTS (
+               SELECT 1 FROM (
+                    SELECT u.sign_up_ip AS ip
+                    UNION ALL
+                    SELECT la.ip FROM login_activities la WHERE la.user_id=u.id AND la.success
+               ) known_ips WHERE CASE WHEN pg_input_is_valid(ip, 'inet')
+                    THEN ip::inet <<= $12::text::inet ELSE false END))
         ",
     )
     .bind(&filter.origin)
@@ -233,6 +257,8 @@ pub async fn stats(
     .bind(filter.since_id)
     .bind(filter.min_id)
     .bind(&filter.search)
+    .bind(&filter.ip)
+    .bind(filter.invited_by)
     .fetch_one(pool)
     .await
     .map_err(Into::into)
@@ -403,6 +429,7 @@ struct Overlay {
     locale: Option<String>,
     sign_up_ip: Option<String>,
     invite_request_text: Option<String>,
+    created_by_application_id: Option<i64>,
     sign_up_application: Option<String>,
     sign_up_invite: Option<AdminSignupInvite>,
     confirmation_sent_at: Option<OffsetDateTime>,
@@ -425,6 +452,7 @@ impl Overlay {
             locale: self.locale,
             sign_up_ip: self.sign_up_ip,
             invite_request_text: self.invite_request_text,
+            created_by_application_id: self.created_by_application_id,
             sign_up_application: self.sign_up_application,
             sign_up_invite: self.sign_up_invite,
             confirmation_sent_at: self.confirmation_sent_at,
@@ -453,7 +481,7 @@ async fn overlay_for(
                u.disabled      AS "disabled?",
                u.locale        AS "locale?",
                u.sign_up_ip AS "sign_up_ip?", u.invite_request_text AS "invite_request_text?",
-               signup_app.name AS "sign_up_application?", signup_invite.code AS "invite_code?",
+               u.created_by_application_id AS "created_by_application_id?", signup_app.name AS "sign_up_application?", signup_invite.code AS "invite_code?",
                inviter_account.id AS "inviter_account_id?", inviter_account.username AS "inviter_username?",
                u.confirmation_sent_at AS "confirmation_sent_at?", u.time_zone AS "time_zone?", u.age_verified_at AS "age_verified_at?",
                r.id            AS "role_id?",
@@ -528,6 +556,7 @@ async fn overlay_for(
                 locale: row.locale,
                 sign_up_ip: row.sign_up_ip,
                 invite_request_text: row.invite_request_text,
+                created_by_application_id: row.created_by_application_id,
                 sign_up_application: row.sign_up_application,
                 sign_up_invite,
                 confirmation_sent_at: row.confirmation_sent_at,

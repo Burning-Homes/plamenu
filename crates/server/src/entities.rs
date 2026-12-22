@@ -475,8 +475,7 @@ pub fn status_web_url(domain: &str, item: &Status, author_username: &str) -> Str
     }
 }
 
-/// The Mastodon `Report` entity. Plamenu has no collections, so
-/// `collection_ids` is always empty.
+/// The Mastodon `Report` entity.
 pub async fn report_json(pool: &PgPool, domain: &str, report: &Report) -> Result<Value, ApiError> {
     let target = account::find_by_id(pool, report.target_account_id)
         .await?
@@ -504,7 +503,7 @@ fn report_fields(report: &Report, target: &Value) -> Result<Value, ApiError> {
         "created_at": rfc3339(report.created_at)?,
         "status_ids": status_ids,
         "rule_ids": rule_ids,
-        "collection_ids": [],
+        "collection_ids": report.collection_ids.iter().map(i64::to_string).collect::<Vec<_>>(),
         "target_account": target,
     }))
 }
@@ -1476,6 +1475,7 @@ fn admin_report_fields(
         "assigned_account": report.assigned_account_id.and_then(|id|accounts.get(&id)),
         "action_taken_by_account": report.action_taken_by_account_id.and_then(|id|accounts.get(&id)),
         "statuses": statuses,
+        "collection_ids": report.collection_ids.iter().map(i64::to_string).collect::<Vec<_>>(),
         "rules": rules,
     }))
 }
@@ -2267,6 +2267,16 @@ fn admin_account_fields(view: &AdminAccountView, account: Value) -> Result<Value
         "sensitized": view.account.sensitized(),
     });
     fields["account"] = account;
+    if let Some(id) = view.created_by_application_id {
+        fields["created_by_application_id"] = json!(id.to_string());
+    }
+    if let Some(id) = view
+        .sign_up_invite
+        .as_ref()
+        .and_then(|invite| invite.inviter_account_id)
+    {
+        fields["invited_by_account_id"] = json!(id.to_string());
+    }
     Ok(fields)
 }
 

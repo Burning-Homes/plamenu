@@ -22,6 +22,7 @@ use crate::state::AppState;
 
 #[derive(Deserialize)]
 pub struct CreateParams {
+    pub allowed_mentions: Option<Vec<Value>>,
     pub status: Option<String>,
     pub visibility: Option<String>,
     /// Clients send this as a string id; accept numbers too.
@@ -309,6 +310,21 @@ pub async fn create(
     {
         params.media_ids = ids;
     }
+    let allowed_mentions = if super::params::form_has_field(&headers, &body, "allowed_mentions") {
+        Some(
+            super::params::repeated_form_field(&headers, &body, "allowed_mentions")
+                .into_iter()
+                .filter(|v| !v.is_empty())
+                .map(|v| id_param(&Value::String(v)))
+                .collect::<Result<Vec<_>, _>>()?,
+        )
+    } else {
+        params
+            .allowed_mentions
+            .as_ref()
+            .map(|ids| ids.iter().map(id_param).collect::<Result<Vec<_>, _>>())
+            .transpose()?
+    };
     // Media-only posts have no text; post_status validates the combination.
     let text = params.status.as_deref().unwrap_or("");
     let in_reply_to_id = params.in_reply_to_id.as_ref().map(id_param).transpose()?;
@@ -396,6 +412,7 @@ pub async fn create(
                 current.account.id,
                 scheduled_at,
                 super::scheduled_statuses::ScheduledDraft {
+                    allowed_mentions: allowed_mentions.as_deref(),
                     kind,
                     title: params.title.as_deref(),
                     text,
@@ -420,6 +437,7 @@ pub async fn create(
     let (stored, _) = actions::post_status_for_application(
         &state,
         PostParams {
+            allowed_mentions: allowed_mentions.as_deref(),
             music: params.music.as_ref(),
             username: &current.account.username,
             text,

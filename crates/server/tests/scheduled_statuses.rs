@@ -915,3 +915,77 @@ async fn one_failed_post_does_not_block_the_batch(pool: PgPool) {
     assert_eq!(plamenu::scheduled_status_publish::run_due(&state).await, 1);
     assert_eq!(published_count(&pool, account.id).await, 2);
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn mention_allowlist_uses_resolved_ids_and_rolls_back(pool: PgPool) {
+    let (alice, token) = user_with_token(&pool, "alice").await;
+    let bob = create_local_account(&pool, "bob", "Bob").await;
+    for allowed in [json!([]), json!([alice.id.to_string()])] {
+        let (code, body) = api(
+            test_app(pool.clone()),
+            "POST",
+            "/api/v1/statuses",
+            Some(&token),
+            Some(json!({"status":"@bob private","visibility":"direct","allowed_mentions":allowed})),
+        )
+        .await;
+        assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+        assert_eq!(body["unexpected_accounts"][0]["id"], bob.id.to_string());
+        assert_eq!(published_count(&pool, alice.id).await, 0);
+    }
+    let (code, body) = post_form(
+        test_app(pool.clone()),
+        "/api/v1/statuses",
+        Some(&token),
+        &[
+            ("status", "@bob hi"),
+            ("allowed_mentions[]", &alice.id.to_string()),
+            ("allowed_mentions[]", &bob.id.to_string()),
+        ],
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    assert_eq!(published_count(&pool, alice.id).await, 1);
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn scheduled_allowlist_rechecks_the_recipient_at_publication(pool: PgPool) {
+    let (alice, token) = user_with_token(&pool, "alice").await;
+    let (code, body) = api(
+        test_app(pool.clone()),
+        "POST",
+        "/api/v1/statuses",
+        Some(&token),
+        Some(json!({"status":"@later hi","scheduled_at":rfc3339_in(30),"allowed_mentions":[]})),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{body}");
+    let recipient = create_local_account(&pool, "later", "Later").await;
+    sqlx::query(
+        "UPDATE scheduled_statuses SET scheduled_at=now()-interval '1 second' WHERE account_id=$1",
+    )
+    .bind(alice.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let state = test_state_with(pool.clone(), StubFederation::with_users(&[]));
+    let row = scheduled_status::claim_due(&pool, 1)
+        .await
+        .unwrap()
+        .remove(0);
+    assert_eq!(row.allowed_mentions, Some(vec![]));
+    let error = plamenu::scheduled_status_publish::publish_claimed(&state, &row)
+        .await
+        .unwrap_err();
+    let plamenu::error::ApiError::UnexpectedMentions(accounts) = error else {
+        panic!("{error:?}")
+    };
+    assert_eq!(accounts[0]["id"], recipient.id.to_string());
+    assert_eq!(published_count(&pool, alice.id).await, 0);
+    assert!(
+        scheduled_status::find_for_account(&pool, alice.id, row.id)
+            .await
+            .unwrap()
+            .is_some()
+    );
+}

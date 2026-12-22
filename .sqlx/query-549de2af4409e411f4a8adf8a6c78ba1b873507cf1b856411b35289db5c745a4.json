@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        SELECT id, account_id, target_account_id, status_ids AS \"status_ids!\",\n               comment, category, forwarded, rule_ids, uri, action_taken_at,\n               assigned_account_id, action_taken_by_account_id,\n               group_account_id, created_at, updated_at\n        FROM reports\n        WHERE id = $1\n        ",
+  "query": "\n        UPDATE reports\n        SET action_taken_at = NULL, action_taken_by_account_id = NULL,\n            updated_at = now()\n        WHERE id = $1\n        RETURNING id, account_id, target_account_id,\n                  status_ids AS \"status_ids!\", collection_ids AS \"collection_ids!\", comment, category, forwarded,\n                  rule_ids, uri, action_taken_at, assigned_account_id,\n                  action_taken_by_account_id, group_account_id, created_at,\n                  updated_at\n        ",
   "describe": {
     "columns": [
       {
@@ -49,6 +49,17 @@
       },
       {
         "ordinal": 4,
+        "name": "collection_ids!",
+        "type_info": "Int8Array",
+        "origin": {
+          "Table": {
+            "table": "reports",
+            "name": "collection_ids"
+          }
+        }
+      },
+      {
+        "ordinal": 5,
         "name": "comment",
         "type_info": "Text",
         "origin": {
@@ -59,7 +70,7 @@
         }
       },
       {
-        "ordinal": 5,
+        "ordinal": 6,
         "name": "category",
         "type_info": "Text",
         "origin": {
@@ -70,7 +81,7 @@
         }
       },
       {
-        "ordinal": 6,
+        "ordinal": 7,
         "name": "forwarded",
         "type_info": "Bool",
         "origin": {
@@ -81,7 +92,7 @@
         }
       },
       {
-        "ordinal": 7,
+        "ordinal": 8,
         "name": "rule_ids",
         "type_info": "Int8Array",
         "origin": {
@@ -92,7 +103,7 @@
         }
       },
       {
-        "ordinal": 8,
+        "ordinal": 9,
         "name": "uri",
         "type_info": "Text",
         "origin": {
@@ -103,7 +114,7 @@
         }
       },
       {
-        "ordinal": 9,
+        "ordinal": 10,
         "name": "action_taken_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -114,7 +125,7 @@
         }
       },
       {
-        "ordinal": 10,
+        "ordinal": 11,
         "name": "assigned_account_id",
         "type_info": "Int8",
         "origin": {
@@ -125,7 +136,7 @@
         }
       },
       {
-        "ordinal": 11,
+        "ordinal": 12,
         "name": "action_taken_by_account_id",
         "type_info": "Int8",
         "origin": {
@@ -136,7 +147,7 @@
         }
       },
       {
-        "ordinal": 12,
+        "ordinal": 13,
         "name": "group_account_id",
         "type_info": "Int8",
         "origin": {
@@ -147,7 +158,7 @@
         }
       },
       {
-        "ordinal": 13,
+        "ordinal": 14,
         "name": "created_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -158,7 +169,7 @@
         }
       },
       {
-        "ordinal": 14,
+        "ordinal": 15,
         "name": "updated_at",
         "type_info": "Timestamptz",
         "origin": {
@@ -181,6 +192,7 @@
       false,
       false,
       false,
+      false,
       true,
       true,
       true,
@@ -192,5 +204,5 @@
       false
     ]
   },
-  "hash": "3ca3281bc759e897cf0c3a425c68365fa72b68eb67c1f28f9a94112333a02070"
+  "hash": "549de2af4409e411f4a8adf8a6c78ba1b873507cf1b856411b35289db5c745a4"
 }

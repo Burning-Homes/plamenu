@@ -55,6 +55,41 @@ server settings and test the endpoints your client uses.
 - Staff clients can read [server checks](../operators/monitoring.md)
   with the appropriate scope and role.
 
+### Posting, search and mutes
+
+- On `POST /api/v1/statuses`, send `allowed_mentions[]` with the account IDs
+  the user approved. Omission leaves recipients unrestricted. An empty JSON
+  array allows no mentions. Plamenu checks resolved recipients at publication,
+  including inherited private thread recipients. A mismatch rolls back the post
+  and returns 422 with `unexpected_accounts` containing account objects.
+  Scheduled posts keep this restriction when the publisher runs.
+- Page `GET /api/v1/accounts/search` with `limit` and `offset`. On
+  `GET /api/v2/search`, `exclude_unreviewed=true` limits prefix matches to
+  reviewed hashtags. Exact names still match unless hidden from listings.
+  To look up a shared account collection, send its URL as `q` with
+  `resolve=true` and an authenticated token. Read the `collections` array.
+- `GET /api/v1/mutes` includes `mute_expires_at` on each returned account.
+  A permanent mute has a null expiry.
+
+### Reports and account moderation
+
+- `POST /api/v1/reports` accepts `collection_ids[]` alongside `status_ids[]`.
+  Evidence must belong to the reported account. Both kinds count toward the
+  combined limit of 50 distinct items.
+- For remote targets, `forward=true` defaults to the origin server. Supply
+  `forward_to_domains[]` to choose recipients explicitly. Eligible servers
+  are the origin and the servers of accounts whose posts the cited posts
+  directly reply to. An empty JSON list sends nothing. The `forwarded`
+  response flag describes delivery to the origin only.
+- Both admin account listings accept `ip` with an address or network prefix.
+  Matches include registration and successful logins. The v2 listing also
+  accepts repeated `role_ids[]` and `invited_by` with the inviter's user ID.
+  Admin account responses include `invited_by_account_id` and
+  `created_by_application_id` when available.
+- On `POST /api/v1/admin/accounts/:id/action`, `warning_preset_id` prepends
+  a saved warning to `text`. Set `send_email_notification=false` to suppress
+  the warning email. The local member still receives the in-app warning.
+
 ## Reassigned handles
 
 Keep relationships and historical mentions keyed by account ID. A displaced

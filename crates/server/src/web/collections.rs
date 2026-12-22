@@ -991,6 +991,11 @@ pub async fn public_page(
                     a href=(owner_path) { "← " (account_handle(&state.config.domain, &owner)) }
                 }
                 h1 { (view::icon("collection")) " " (collection.name) }
+                @if viewer_id.is_some_and(|id|id!=owner.id){
+                    @let back=format!("{owner_path}/collections/{}",collection.id);
+                    @let query=serde_urlencoded::to_string([("return_to",back)]).unwrap_or_default();
+                    a href=(format!("/web/accounts/{}/report?collection_id={}&{query}",owner.id,collection.id)){(locale.text("report-collection"))}
+                }
                 @if !collection.description.is_empty() {
                     p.profile__note { (collection.description) }
                 }
