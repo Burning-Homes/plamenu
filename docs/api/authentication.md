@@ -20,9 +20,9 @@ curl --request POST https://social.example.com/api/v1/apps \
 ```
 
 Save `client_id` and `client_secret` from the JSON response. The secret is returned
-only at creation. Plamenu requires both values in the POST body when exchanging
-a code or revoking a token, including when using PKCE. HTTP Basic client
-authentication and exchanges without a client secret are not supported.
+only at creation. Code exchange and token revocation require client credentials
+even with PKCE. For code exchange use HTTP Basic authentication or include the
+credentials in the POST body. See the examples below.
 
 `redirect_uris` accepts newline-separated URIs in a form request or an array in a
 JSON request. Use an HTTPS callback for a web client; native clients can register
@@ -98,7 +98,8 @@ requiring an invitation or approval.
   state check and PKCE exchange as for sign-in. Direct registration through
   `POST /api/v1/accounts` remains available and is deprecated.
 - Use `prompt=login` for fresh authentication, including any required second
-  factor. Omit the prompt for the normal account chooser.
+  factor. Legacy clients can use `force_login=true`. Omit both parameters
+  for the normal account chooser.
 - Keep the authorization in one browser. The request is bound to a secure
   cookie and expires after ten minutes. Restart from the client after expiry
   or a server restart. Deployments with multiple server processes need
@@ -183,7 +184,7 @@ refresh-token grants are not supported.
 
 | Error | What to check |
 | --- | --- |
-| `invalid_client` | Send the client ID and secret from this server in the POST body. |
+| `invalid_client` | Check the client ID, secret and authentication method for this server. |
 | `invalid_scope` | Requested scopes must be recognized and covered by the application's registration. |
 | `invalid_grant` | Check code age, exact redirect URI, application, and PKCE verifier. Start a new authorization attempt; a failed exchange may have consumed the code. |
 | `unsupported_grant_type` | Use `authorization_code` or `client_credentials`. |

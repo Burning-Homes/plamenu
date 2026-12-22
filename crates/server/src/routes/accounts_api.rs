@@ -580,6 +580,9 @@ pub async fn show(
         return Err(ApiError::NotFound);
     }
     let viewer_id = viewer.as_ref().map(|u| u.account.id);
+    if viewer_id.is_some() {
+        crate::remote::refresh_handle_on_view(&state, &account);
+    }
     Ok(Json(
         account_json(&state.pool, &state.config.domain, &account, viewer_id).await?,
     ))
@@ -897,7 +900,17 @@ const ACCOUNTS_MAX_LIMIT: i64 = 80;
 pub struct FollowListQuery {
     max_id: Option<i64>,
     since_id: Option<i64>,
+    min_id: Option<i64>,
     limit: Option<i64>,
+}
+impl FollowListQuery {
+    fn bounds(&self) -> plamenu_db::IdPage {
+        plamenu_db::IdPage {
+            max_id: self.max_id,
+            since_id: self.since_id,
+            min_id: self.min_id,
+        }
+    }
 }
 
 /// `GET /api/v1/accounts/{id}/followers` — public like Mastodon's, but a
@@ -950,25 +963,11 @@ async fn follow_list(
     // lists, but still see themselves and are always visible to the list owner
     // — `viewer_id` carries that identity into the query.
     let entries = if which == "followers" {
-        follow::followers_of(
-            &state.pool,
-            account_id,
-            query.max_id,
-            query.since_id,
-            limit,
-            viewer_id,
-        )
-        .await?
+        follow::followers_of_window(&state.pool, account_id, query.bounds(), limit, viewer_id)
+            .await?
     } else {
-        follow::following_of(
-            &state.pool,
-            account_id,
-            query.max_id,
-            query.since_id,
-            limit,
-            viewer_id,
-        )
-        .await?
+        follow::following_of_window(&state.pool, account_id, query.bounds(), limit, viewer_id)
+            .await?
     };
     let pairs: Vec<(i64, i64)> = entries
         .iter()
@@ -1310,11 +1309,10 @@ pub async fn endorsements_index(
         .limit
         .unwrap_or(ACCOUNTS_LIMIT)
         .clamp(1, ACCOUNTS_MAX_LIMIT);
-    let entries = plamenu_db::endorsement::list(
+    let entries = plamenu_db::endorsement::list_window(
         &state.pool,
         current.account.id,
-        query.max_id,
-        query.since_id,
+        query.bounds(),
         limit,
     )
     .await?;
@@ -1351,7 +1349,7 @@ pub async fn account_endorsements(
         .unwrap_or(ACCOUNTS_LIMIT)
         .clamp(1, ACCOUNTS_MAX_LIMIT);
     let entries =
-        plamenu_db::endorsement::list(&state.pool, account_id, query.max_id, query.since_id, limit)
+        plamenu_db::endorsement::list_window(&state.pool, account_id, query.bounds(), limit)
             .await?;
     let pairs: Vec<(i64, i64)> = entries
         .iter()
@@ -1376,14 +1374,9 @@ pub async fn blocks_index(
         .limit
         .unwrap_or(ACCOUNTS_LIMIT)
         .clamp(1, ACCOUNTS_MAX_LIMIT);
-    let entries = plamenu_db::block::list(
-        &state.pool,
-        current.account.id,
-        query.max_id,
-        query.since_id,
-        limit,
-    )
-    .await?;
+    let entries =
+        plamenu_db::block::list_window(&state.pool, current.account.id, query.bounds(), limit)
+            .await?;
     let pairs: Vec<(i64, i64)> = entries
         .iter()
         .map(|e| (e.row_id, e.target_account_id))
@@ -1412,14 +1405,9 @@ pub async fn mutes_index(
         .limit
         .unwrap_or(ACCOUNTS_LIMIT)
         .clamp(1, ACCOUNTS_MAX_LIMIT);
-    let entries = plamenu_db::mute::list(
-        &state.pool,
-        current.account.id,
-        query.max_id,
-        query.since_id,
-        limit,
-    )
-    .await?;
+    let entries =
+        plamenu_db::mute::list_window(&state.pool, current.account.id, query.bounds(), limit)
+            .await?;
     let pairs: Vec<(i64, i64)> = entries
         .iter()
         .map(|e| (e.row_id, e.target_account_id))
@@ -1449,14 +1437,8 @@ pub async fn follow_requests_index(
         .limit
         .unwrap_or(ACCOUNTS_LIMIT)
         .clamp(1, ACCOUNTS_MAX_LIMIT);
-    let entries = follow::requests_of(
-        &state.pool,
-        current.account.id,
-        query.max_id,
-        query.since_id,
-        limit,
-    )
-    .await?;
+    let entries =
+        follow::requests_of_window(&state.pool, current.account.id, query.bounds(), limit).await?;
     let pairs: Vec<(i64, i64)> = entries
         .iter()
         .map(|entry| (entry.follow_id, entry.account_id))
@@ -1537,7 +1519,7 @@ pub(super) async fn render_account_page(
     }
     if let Some((first_id, _)) = pairs.first() {
         links.push(format!(
-            "<https://{}{path}?limit={limit}&since_id={first_id}>; rel=\"prev\"",
+            "<https://{}{path}?limit={limit}&min_id={first_id}>; rel=\"prev\"",
             state.config.domain
         ));
     }

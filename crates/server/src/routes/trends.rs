@@ -217,6 +217,8 @@ async fn admin_trend_status_entities(
 
 #[derive(Deserialize)]
 pub struct LinkTimelineQuery {
+    min_id: Option<i64>,
+    since_id: Option<i64>,
     url: Option<String>,
     max_id: Option<i64>,
     limit: Option<i64>,
@@ -235,25 +237,29 @@ pub async fn link_timeline(
     };
     let limit = query.limit.unwrap_or(DEFAULT_STATUSES_LIMIT).clamp(1, 40);
     let viewer_id = viewer.as_ref().map(|user| user.account.id);
-    let statuses =
-        preview_card_trend::link_timeline(&state.pool, &url, viewer_id, query.max_id, limit)
-            .await?;
-    let entities = render_statuses(&state.pool, &state.config.domain, &statuses, viewer_id).await?;
-
-    let mut headers = HeaderMap::new();
-    if statuses.len() == usize::try_from(limit).unwrap_or(usize::MAX)
-        && let Some(last) = statuses.last()
-    {
-        let encoded_url = urlencoding_encode(&url);
-        if let Ok(value) = format!(
-            "<https://{}/api/v1/timelines/link?url={encoded_url}&limit={limit}&max_id={}>; rel=\"next\"",
-            state.config.domain, last.id
-        )
-        .parse()
-        {
-            headers.insert(header::LINK, value);
-        }
+    if let Some(user) = &viewer {
+        user.require_scope("read:statuses")?;
     }
+    let statuses = preview_card_trend::link_timeline_window(
+        &state.pool,
+        &url,
+        viewer_id,
+        plamenu_db::IdPage {
+            max_id: query.max_id,
+            min_id: query.min_id,
+            since_id: query.since_id,
+        },
+        limit,
+    )
+    .await?;
+    let entities = render_statuses(&state.pool, &state.config.domain, &statuses, viewer_id).await?;
+    let headers = super::timelines::page_links(
+        &state.config.domain,
+        "/api/v1/timelines/link",
+        limit,
+        &statuses,
+        &format!("url={}", urlencoding_encode(&url)),
+    );
     Ok((headers, Json(Value::Array(entities))))
 }
 
@@ -287,7 +293,7 @@ fn link_history_window() -> (time::Date, time::Date) {
 /// disabled, like Mastodon.
 pub async fn links_index(
     State(state): State<AppState>,
-    MaybeUser(_viewer): MaybeUser,
+    MaybeUser(viewer): MaybeUser,
     Query(query): Query<TrendsQuery>,
 ) -> Result<(HeaderMap, Json<Value>), ApiError> {
     let settings = state.settings_cache.get(&state.pool).await?;
@@ -310,13 +316,12 @@ pub async fn links_index(
     let mut entities = Vec::with_capacity(cards.len());
     for card in &cards {
         let counts = histories.get(&card.id).unwrap_or(&empty);
-        entities.push(trends_link_json(
-            &state.config.domain,
-            card,
-            counts,
-            today,
-            None,
-        )?);
+        let mut entity = trends_link_json(&state.config.domain, card, counts, today, None)?;
+        if let Some(user) = &viewer {
+            entity["missing_attribution"] =
+                serde_json::json!(card.unverified_author_account_id == Some(user.account.id));
+        }
+        entities.push(entity);
     }
 
     let mut links = Vec::new();

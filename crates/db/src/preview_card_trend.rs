@@ -255,7 +255,7 @@ pub async fn allowed(pool: &PgPool, limit: i64, offset: i64) -> Result<Vec<Previ
                c.author_url, c.provider_name, c.provider_url, c.html, c.width,
                c.height, c.image_url, c.image_file_name, c.image_content_type,
                c.image_file_size, c.image_cached_at, c.image_description,
-               c.embed_url, c.language, c.published_at, c.author_account_id,
+               c.embed_url, c.language, c.published_at, c.author_account_id, c.unverified_author_account_id,
                c.updated_at
         FROM preview_card_trends tr
         JOIN preview_cards c ON c.id = tr.preview_card_id
@@ -287,7 +287,7 @@ pub async fn all_admin(
                c.author_url, c.provider_name, c.provider_url, c.html, c.width,
                c.height, c.image_url, c.image_file_name, c.image_content_type,
                c.image_file_size, c.image_cached_at, c.image_description,
-               c.embed_url, c.language, c.published_at, c.author_account_id,
+               c.embed_url, c.language, c.published_at, c.author_account_id, c.unverified_author_account_id,
                c.updated_at
         FROM preview_card_trends tr
         JOIN preview_cards c ON c.id = tr.preview_card_id
@@ -314,9 +314,32 @@ pub async fn link_timeline(
     max_id: Option<i64>,
     limit: i64,
 ) -> Result<Vec<crate::status::Status>, DbError> {
-    let rows = sqlx::query_as!(
-        crate::status::Status,
-        r#"
+    link_timeline_window(
+        pool,
+        url,
+        viewer,
+        crate::IdPage {
+            max_id,
+            since_id: None,
+            min_id: None,
+        },
+        limit,
+    )
+    .await
+}
+
+pub async fn link_timeline_window(
+    pool: &PgPool,
+    url: &str,
+    viewer: Option<i64>,
+    page: crate::IdPage,
+    limit: i64,
+) -> Result<Vec<crate::status::Status>, DbError> {
+    macro_rules! fetch_page {
+        ($dir:tt) => {
+            sqlx::query_as!(
+                crate::status::Status,
+                r#"
         SELECT s.id, s.uri, s.account_id, s.content, s.created_at, s.updated_at,
                s.visibility, s.in_reply_to_id, s.reblog_of_id, s.edited_at,
                s.spoiler_text, s.sensitive, s.language, s.url,
@@ -334,17 +357,29 @@ pub async fn link_timeline(
           AND NOT account_silenced(s.account_id)
           AND (a.portable OR instance_domain_allowed(a.domain))
           AND ($3::bigint IS NULL OR s.id < $3)
-        ORDER BY s.id DESC
+          AND ($5::bigint IS NULL OR s.id > $5)
+        ORDER BY s.id "#
+                    + $dir
+                    + r#"
         LIMIT $4
         "#,
-        url,
-        viewer,
-        max_id,
-        limit,
-    )
-    .fetch_all(pool)
-    .await?;
-    Ok(rows)
+                url,
+                viewer,
+                page.max_id,
+                limit,
+                page.min_id.or(page.since_id),
+            )
+            .fetch_all(pool)
+            .await?
+        };
+    }
+    if page.min_id.is_some() {
+        let mut entries = fetch_page!("ASC");
+        entries.reverse();
+        Ok(entries)
+    } else {
+        Ok(fetch_page!("DESC"))
+    }
 }
 
 /// Of `card_ids`, those whose `trendable` is unset — i.e. still pending review

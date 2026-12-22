@@ -18,7 +18,7 @@ use serde_json::Value;
 
 use crate::AppState;
 use crate::error::ApiError;
-use crate::remote::resolve_remote_account;
+use crate::remote::resolve_remote_accounts;
 
 /// The format a status' source text is authored in — Pleroma's
 /// `content_type` parameter. Unsupported values (`BBCode`, MFM) fall back to
@@ -337,28 +337,72 @@ async fn resolve_mention(
         return Ok(Some(account));
     }
     let acct = acct.expect("remote domain checked above");
-    // Match account search: prefer a person when a handle names both a Person
-    // and a Group, but allow a channel/community when it is the only match.
+    // Synthetic profile links never become outgoing address claims.
+    if acct.domain() == "handle.invalid" {
+        return Ok(None);
+    }
     if !fetch_remote {
-        let person =
-            account::find_remote_person_by_acct(&state.pool, acct.username(), acct.domain())
-                .await?;
-        if person.is_some() {
-            return Ok(person);
+        return Ok(crate::remote::find_known_account(state, &acct.to_string(), false).await?);
+    }
+    let mut before =
+        account::find_remote_by_acct_all(&state.pool, acct.username(), acct.domain()).await?;
+    // A previously selected community must not become a person silently.
+    if before.iter().any(|a| !a.is_group()) {
+        before.retain(|a| !a.is_group());
+    }
+    let mut matches =
+        resolve_remote_accounts(state, &acct, account::ActorClass::PersonLike).await?;
+    if matches.is_empty() && before.iter().all(Account::is_group) {
+        matches = resolve_remote_accounts(state, &acct, account::ActorClass::Group).await?;
+    }
+    // If a refresh changed the recipient, require the author to review
+    // the address. Never silently reroute a post, especially a direct one.
+    if matches.len() > 1
+        || matches.iter().any(Account::disputed_handle)
+        || before
+            .iter()
+            .any(|prior| !matches.iter().any(|next| next.id == prior.id))
+    {
+        return Err(ApiError::Unprocessable(format!(
+            "The recipient @{acct} is ambiguous or has changed. Check the address before sending."
+        )));
+    }
+    Ok(matches.pop())
+}
+
+/// Re-composing an edit after a rename must not silently deliver the
+/// original text to the new owner of an address left in that text.
+pub(crate) async fn check_edit_recipients(
+    state: &AppState,
+    status_id: i64,
+    original: &str,
+    composed: &Composed,
+) -> Result<(), ApiError> {
+    if !composed.mentions.iter().any(|a| a.domain.is_some()) {
+        return Ok(());
+    }
+    let prior = plamenu_db::mention::for_statuses(&state.pool, &[status_id], true)
+        .await?
+        .remove(&status_id)
+        .unwrap_or_default();
+    for segment in tokenize(original) {
+        if let Segment::Mention {
+            username,
+            domain: Some(domain),
+        } = segment
+            && let Ok(acct) = Acct::new(username, domain)
+            && composed.mentions.iter().any(|a| {
+                a.username.eq_ignore_ascii_case(acct.username())
+                    && a.domain.as_deref() == Some(acct.domain())
+                    && !prior.iter().any(|p| p.id == a.id)
+            })
+        {
+            return Err(ApiError::Unprocessable(format!(
+                "The recipient @{acct} has changed since this post was written. Remove the mention before editing."
+            )));
         }
-        return account::find_remote_group_by_acct(&state.pool, acct.username(), acct.domain())
-            .await
-            .map_err(Into::into);
     }
-    // Known remote or best-effort fresh resolution; failures degrade to
-    // plain text.
-    let person = resolve_remote_account(state, &acct, account::ActorClass::PersonLike).await?;
-    if person.is_some() {
-        return Ok(person);
-    }
-    resolve_remote_account(state, &acct, account::ActorClass::Group)
-        .await
-        .map_err(Into::into)
+    Ok(())
 }
 
 fn mention_anchor(url: &str, username: &str) -> String {

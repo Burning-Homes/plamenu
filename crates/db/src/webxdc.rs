@@ -1380,7 +1380,7 @@ avatar_file_name, header_file_name, avatar_remote_url, header_remote_url, \
 account_fields_json(id) AS fields, note_source, locked, also_known_as, moved_to_uri, \
 url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections, \
 avatar_description, header_description, suspended_at, silenced_at, sensitized_at, \
-suspension_origin, show_media, show_media_replies, show_featured, memorial, actor_type";
+suspension_origin, show_media, show_media_replies, show_featured, memorial, actor_type, handle_state";
 
 async fn reserve_session_package<'a>(
     conn: &mut PgConnection,

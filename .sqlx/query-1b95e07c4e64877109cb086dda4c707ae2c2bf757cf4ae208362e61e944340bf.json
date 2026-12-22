@@ -1,0 +1,23 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT (handle_state IN ('disputed','invalidated') OR last_webfingered_at IS NULL\n                OR last_webfingered_at < now() - interval '1 day') AS \"stale!\"\n        FROM accounts WHERE id = $1\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "stale!",
+        "type_info": "Bool",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      null
+    ]
+  },
+  "hash": "1b95e07c4e64877109cb086dda4c707ae2c2bf757cf4ae208362e61e944340bf"
+}

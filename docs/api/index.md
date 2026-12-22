@@ -1,6 +1,6 @@
 # Clients and APIs
 
-Plamenu provides a Mastodon-compatible REST API, OAuth 2, WebSocket streaming,
+Plamenu provides a Mastodon-compatible REST API, OAuth 2, WebSocket and server-sent event streaming,
 Web Push, and an experimental Lemmy `/api/v3` adapter.
 
 ## Sign in from an app
@@ -35,7 +35,8 @@ server settings and test the endpoints your client uses.
   `exclude_direct=true` hides direct posts that the viewer could otherwise
   read. Plamenu preserves this filter in paging links. Pinned posts and
   vote-ranked group views have separate ordering rules.
-- On Home and account timelines, follow the returned Link URLs to preserve
+- On Home, account, list, hashtag, link and public timelines, follow the
+  returned Link URLs to preserve
   filters and page size.
   `max_id` goes older, `min_id` gets the nearest newer page, and `since_id`
   gets the newest results above an anchor. Bounds are exclusive. Respect
@@ -53,6 +54,63 @@ server settings and test the endpoints your client uses.
   Plamenu has no active annual report or donation campaign.
 - Staff clients can read [server checks](../operators/monitoring.md)
   with the appropriate scope and role.
+
+## Reassigned handles
+
+Keep relationships and historical mentions keyed by account ID. A displaced
+account may have `invalid_handle: true`, a numeric `username` and an `acct` of
+`ID@handle.invalid`. This is a local profile reference. Never send it to
+WebFinger or import it as a portable address. Reload the account by ID to
+pick up its next verified handle.
+
+A single-account lookup can return 404 when several people share a name.
+Use account search to inspect the actor URIs. Posting to an ambiguous
+recipient or editing an existing mention that would change hands returns 422.
+See [remote handle ownership](../federation/protocol.md#remote-handle-ownership).
+
+## Search and library
+
+Signed-in status search covers the post body, title, content warning, media
+descriptions and poll choices. `in:public` searches public posts whose authors
+allow indexing. `in:library` searches your posts, mentions, favourites, boosts,
+bookmarks and polls you voted in. Omitting the scope searches both. Saving a
+post does not grant continued access if its visibility changes.
+
+Use quotes for phrases and a minus sign to exclude words or filters.
+For example, `"night sailing" has:media -is:reply` excludes replies.
+Use `from:me` or `from:@name@example.org`, `language:en`, `before:`, `after:`
+and `during:`. Calendar dates use the reader's time zone. Property filters
+include `image`, `video`, `audio`, `media`, `poll`, `link`, `embed`, `sensitive`,
+`reply` and `quote`.
+
+## Timeline filters and streaming
+
+On public and hashtag timelines, pass `local=true`, `remote=true` or
+`only_media=true`. Repeat `any[]`, `all[]` and `none[]` for hashtag combinations.
+The path tag counts as the first of up to four alternatives. Each of the two
+other lists accepts four tags.
+
+Subscribe to `public:media`, `public:local:media` or `public:remote:media` over
+WebSocket. To receive server-sent events, send a bearer token to a GET route
+under `/api/v1/streaming/`. Use `user`, `user/notification`, `direct`, `list?list=ID`,
+`hashtag?tag=NAME`, `hashtag/local?tag=NAME`, `public`, `public/local` or
+`public/remote`. The three public routes accept `only_media=true`.
+
+## Media and thread updates
+
+Send a still image in the multipart `thumbnail` field with `POST /api/v1/media`,
+`POST /api/v2/media` or `PUT /api/v1/media/:id`. Replacement is limited to your
+unattached uploads. The v2 transcoding worker retains the custom preview.
+An authenticated preview card's `missing_attribution` flag is true only for
+the named creator when the publishing domain lacks authorization.
+
+When a remote status context has a pending reply crawl, the
+`Mastodon-Async-Refresh` header can supply an opaque ID, retry interval in
+seconds and initial count. With the same account and `read` scope, poll
+`GET /api/v1_alpha/async_refreshes/:id` at that interval. Read
+`async_refresh.status` and `async_refresh.result_count`. Reload the context
+when new visible replies arrive. Stop polling on `finished` or 404. Handles
+are short-lived and local to the serving process. The crawl survives a restart.
 
 ## Build a client
 

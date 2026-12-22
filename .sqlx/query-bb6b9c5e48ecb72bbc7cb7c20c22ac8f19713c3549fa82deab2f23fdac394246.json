@@ -1,0 +1,18 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE accounts SET handle_state='disputed',handle_challenge=$1\n        WHERE lower(username)=lower($2) AND lower(domain)=lower($3) AND NOT portable\n          AND NOT is_internal AND deleted_at IS NULL AND suspended_at IS NULL\n          AND (coalesce(actor_type,'Person')='Group')=$4\n          AND handle_state <> 'invalidated' AND uri IS NOT NULL AND NOT (uri=ANY($5))",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Text",
+        "Text",
+        "Bool",
+        "TextArray"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "bb6b9c5e48ecb72bbc7cb7c20c22ac8f19713c3549fa82deab2f23fdac394246"
+}

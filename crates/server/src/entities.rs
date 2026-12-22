@@ -114,6 +114,9 @@ pub fn account_uri(domain: &str, account: &Account) -> String {
 /// Mastodon's `TagManager#url_for`.
 #[must_use]
 pub fn account_web_url(domain: &str, account: &Account) -> String {
+    if account.invalid_handle() || account.disputed_handle() {
+        return account_uri(domain, account);
+    }
     if account.has_local_account_on(domain) {
         LocalUserUrls::new(domain, &account.username).web_url
     } else {
@@ -128,6 +131,9 @@ pub fn account_web_url(domain: &str, account: &Account) -> String {
 /// local handle namespace even though their actor identity remains remote.
 #[must_use]
 pub fn account_acct(domain: &str, account: &Account) -> String {
+    if account.invalid_handle() {
+        return format!("{}@handle.invalid", account.id);
+    }
     if account.has_local_account_on(domain) {
         account.username.clone()
     } else if let Some(remote) = account.domain.as_deref() {
@@ -553,7 +559,7 @@ pub fn announcement_mention_json(domain: &str, account: &Account) -> Value {
     let acct = account_acct(domain, account);
     json!({
         "id": account.id.to_string(),
-        "username": account.username,
+        "username": account.client_username(),
         "url": account_web_url(domain, account),
         "acct": acct,
     })
@@ -1997,7 +2003,7 @@ async fn account_json_with_counts(
     };
     let mut entity = json!({
         "id": account.id.to_string(),
-        "username": account.username,
+        "username": account.client_username(),
         "acct": acct,
         "display_name": if unavailable { "" } else { &account.display_name },
         "locked": if unavailable { false } else { account.locked },
@@ -2032,6 +2038,9 @@ async fn account_json_with_counts(
             fields_json(account)
         },
     });
+    if account.invalid_handle() {
+        entity["invalid_handle"] = Value::Bool(true);
+    }
     // Mastodon's `AccountSerializer` emits `moved` only when the account has
     // actually migrated (`if: :moved_and_not_nested?`) — the key is absent
     // otherwise. A `moved: null` we used to always send is a shape divergence
@@ -3259,7 +3268,7 @@ struct SharedMaps {
 struct VariantMaps {
     attachments: HashMap<i64, Vec<Value>>,
     /// Rendered `PreviewCard` entities, keyed by status id.
-    cards: HashMap<i64, Value>,
+    cards: HashMap<i64, RenderedCard>,
     /// Rendered `CustomEmoji` entities, keyed by status id.
     emojis: HashMap<i64, Vec<Value>>,
     /// The loaded emoji table the per-viewer poll assembly selects its
@@ -3602,13 +3611,29 @@ fn assemble_tagged_collections(
     Ok(rendered)
 }
 
+#[derive(Clone)]
+struct RenderedCard {
+    public: Value,
+    unverified: Option<i64>,
+}
+
+impl RenderedCard {
+    fn for_viewer(&self, viewer: Option<i64>) -> Value {
+        let mut card = self.public.clone();
+        if let Some(viewer) = viewer {
+            card["missing_attribution"] = json!(self.unverified == Some(viewer));
+        }
+        card
+    }
+}
+
 /// Pre-rendered `PreviewCard` entities for a batch of statuses.
 async fn card_map(
     pool: &PgPool,
     domain: &str,
     all_ids: &[i64],
     allow_direct: bool,
-) -> Result<HashMap<i64, Value>, ApiError> {
+) -> Result<HashMap<i64, RenderedCard>, ApiError> {
     let mut cards = HashMap::new();
     let page = preview_card::for_statuses(pool, all_ids).await?;
     // Verified `fediverse:creator` authors are rare; fetch the distinct set in
@@ -3633,7 +3658,13 @@ async fn card_map(
         {
             entity["authors"][0]["account"] = rendered.clone();
         }
-        cards.insert(status_id, entity);
+        cards.insert(
+            status_id,
+            RenderedCard {
+                public: entity,
+                unverified: card.unverified_author_account_id,
+            },
+        );
     }
     Ok(cards)
 }
@@ -5310,7 +5341,7 @@ async fn mention_and_tag_maps(
                     let url = account_web_url(domain, account);
                     json!({
                         "id": account.id.to_string(),
-                        "username": account.username,
+                        "username": account.client_username(),
                         "url": url,
                         "acct": acct,
                     })
@@ -5657,7 +5688,7 @@ fn render_plain(domain: &str, item: &Status, maps: &RenderMaps<'_>) -> Result<Va
         "tags": maps.shared.tags.get(&item.id).cloned().unwrap_or_default(),
         "tagged_collections": maps.viewer_maps.tagged_collections.get(&item.id).cloned().unwrap_or_default(),
         "emojis": maps.variant.emojis.get(&item.id).cloned().unwrap_or_default(),
-        "card": maps.variant.cards.get(&item.id).cloned(),
+        "card": maps.variant.cards.get(&item.id).map(|card|card.for_viewer(maps.viewer_maps.viewer)),
         "poll": maps.viewer_maps.polls.get(&item.id).cloned(),
         "quote": maps.viewer_maps.quotes.get(&item.id).cloned(),
         "quote_approval": quote_approval(item, maps),

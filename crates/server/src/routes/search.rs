@@ -328,7 +328,7 @@ async fn search_statuses(
         }
         None => None,
     };
-    let found = status::search(
+    let found = status::search_on(
         &state.pool,
         q,
         &StatusSearch {
@@ -339,6 +339,7 @@ async fn search_statuses(
             limit,
             offset,
         },
+        &[&state.config.domain, &state.config.account_domain],
     )
     .await?;
     render_statuses(
@@ -463,6 +464,9 @@ pub(crate) async fn search_accounts(
             exact_handle_candidates(state, &acct, mode, opts.resolve).await?
         };
         for found in candidates {
+            if found.disputed_handle() {
+                continue;
+            }
             if !crate::instance_policy::account_visible(&state.pool, &state.config.domain, &found)
                 .await?
             {

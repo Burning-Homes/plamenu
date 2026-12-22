@@ -25,8 +25,7 @@ use crate::AppState;
 use crate::error::ApiError;
 use crate::sync::RecoverableMutex as _;
 
-/// A stream a client can subscribe to — Mastodon's channel set, minus the
-/// `only_media` variants.
+/// Mastodon stream names, including the three media-only public variants.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Channel {
     User(i64),
@@ -34,6 +33,9 @@ pub enum Channel {
     Public,
     PublicLocal,
     PublicRemote,
+    PublicMedia,
+    PublicLocalMedia,
+    PublicRemoteMedia,
     /// Lowercased hashtag name.
     Hashtag(String),
     HashtagLocal(String),
@@ -43,6 +45,13 @@ pub enum Channel {
 }
 
 impl Channel {
+    fn media_only(&self) -> bool {
+        matches!(
+            self,
+            Self::PublicMedia | Self::PublicLocalMedia | Self::PublicRemoteMedia
+        )
+    }
+
     /// The `stream` array carried on every message of this channel —
     /// Mastodon's `streamNameFromChannelName`.
     fn stream_name(&self) -> Value {
@@ -52,6 +61,9 @@ impl Channel {
             Self::Public => json!(["public"]),
             Self::PublicLocal => json!(["public:local"]),
             Self::PublicRemote => json!(["public:remote"]),
+            Self::PublicMedia => json!(["public:media"]),
+            Self::PublicLocalMedia => json!(["public:local:media"]),
+            Self::PublicRemoteMedia => json!(["public:remote:media"]),
             Self::Hashtag(tag) => json!(["hashtag", tag]),
             Self::HashtagLocal(tag) => json!(["hashtag:local", tag]),
             Self::Direct(_) => json!(["direct"]),
@@ -838,15 +850,13 @@ async fn route_status(state: &AppState, status_id: i64, event: &str) -> Result<(
         if !author.has_local_account_on(&state.config.domain) {
             return Ok(());
         }
-        let viewers = hub.viewers_of(&Channel::PublicLocal);
-        if viewers.is_empty() {
-            return Ok(());
-        }
-        let allowed = events::unhidden_viewers(&state.pool, &viewers, item.account_id).await?;
-        let entity =
-            crate::entities::render_status(&state.pool, &state.config.domain, &item, None).await?;
-        hub.send_to_viewers(&Channel::PublicLocal, event, &entity.to_string(), &allowed);
-        return Ok(());
+        return fan_out_to_shared_channels(
+            state,
+            &item,
+            event,
+            vec![Channel::PublicLocal, Channel::PublicLocalMedia],
+        )
+        .await;
     }
 
     // Shared streams carry public originals only, like the public/tag
@@ -860,14 +870,12 @@ async fn route_status(state: &AppState, status_id: i64, event: &str) -> Result<(
     let mut channels = if hidden_from_public_streams(state, item.id).await? {
         Vec::new()
     } else {
-        vec![
-            Channel::Public,
-            if author.has_local_account_on(&state.config.domain) {
-                Channel::PublicLocal
-            } else {
-                Channel::PublicRemote
-            },
-        ]
+        let (origin, media) = if author.has_local_account_on(&state.config.domain) {
+            (Channel::PublicLocal, Channel::PublicLocalMedia)
+        } else {
+            (Channel::PublicRemote, Channel::PublicRemoteMedia)
+        };
+        vec![Channel::Public, Channel::PublicMedia, origin, media]
     };
     let tags = tag::names_for_statuses(&state.pool, &[item.id])
         .await?
@@ -916,8 +924,14 @@ async fn fan_out_to_shared_channels(
     // broadcast payloads.
     let entity =
         crate::entities::render_status(&state.pool, &state.config.domain, item, None).await?;
+    let has_media = entity["media_attachments"]
+        .as_array()
+        .is_some_and(|items| !items.is_empty());
     let payload = entity.to_string();
     for (channel, viewers) in channel_viewers {
+        if channel.media_only() && !has_media {
+            continue;
+        }
         let channel_allowed: Vec<i64> = viewers
             .into_iter()
             .filter(|viewer| allowed.contains(viewer))
@@ -980,10 +994,21 @@ async fn route_delete(
     }
     if local_only {
         hub.send(&Channel::PublicLocal, "delete", &payload);
+        hub.send(&Channel::PublicLocalMedia, "delete", &payload);
         return Ok(());
     }
     if public {
         hub.send(&Channel::Public, "delete", &payload);
+        hub.send(&Channel::PublicMedia, "delete", &payload);
+        hub.send(
+            &if local {
+                Channel::PublicLocalMedia
+            } else {
+                Channel::PublicRemoteMedia
+            },
+            "delete",
+            &payload,
+        );
         let origin = if local {
             Channel::PublicLocal
         } else {

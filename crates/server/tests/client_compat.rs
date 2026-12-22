@@ -734,3 +734,138 @@ async fn favourited_by_and_reblogged_by_list_accounts(pool: PgPool) {
     .await;
     assert_eq!(body.as_array().unwrap().len(), 1);
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn remote_context_refresh_is_scoped_and_counts_visible_additions(pool: PgPool) {
+    use plamenu_db::reply_fetch;
+    let (_, token) = user_with_token(&pool, "reader").await;
+    let (author, other) = user_with_token(&pool, "author").await;
+    let root = status::upsert_remote(
+        &pool,
+        status::NewRemoteStatus {
+            title: None,
+            object_type: None,
+            external_url: None,
+            uri: "https://remote.test/notes/1",
+            account_id: author.id,
+            content: "<p>root</p>",
+            created_at: time::OffsetDateTime::now_utc(),
+            visibility: "public",
+            in_reply_to_id: None,
+            in_reply_to_uri: None,
+            spoiler_text: "",
+            sensitive: false,
+            language: None,
+            url: None,
+            quote_approval_policy: 0,
+        },
+    )
+    .await
+    .unwrap();
+    let app = test_app(pool.clone());
+    let context = format!("/api/v1/statuses/{}/context", root.id);
+    let (_, anonymous, _) = api_with_headers(app.clone(), "GET", &context, None, None).await;
+    assert!(!anonymous.contains_key("mastodon-async-refresh"));
+    let (code, headers, _) =
+        api_with_headers(app.clone(), "GET", &context, Some(&token), None).await;
+    assert_eq!(code, StatusCode::OK);
+    let header = headers["mastodon-async-refresh"].to_str().unwrap();
+    let id = header.split('"').nth(1).unwrap();
+    let path = format!("/api/v1_alpha/async_refreshes/{id}");
+    assert_eq!(
+        api(app.clone(), "GET", &path, None, None).await.0,
+        StatusCode::UNAUTHORIZED
+    );
+    assert_eq!(
+        api(app.clone(), "GET", &path, Some(&other), None).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let (_, result) = api(app.clone(), "GET", &path, Some(&token), None).await;
+    assert_eq!(
+        result["async_refresh"],
+        json!({"id":id,"status":"running","result_count":0})
+    );
+    for visibility in ["public", "private"] {
+        status::create_local(
+            &pool,
+            status::NewLocalStatus::new(author.id, "reply", visibility, Some(root.id)),
+        )
+        .await
+        .unwrap();
+    }
+    let jobs = reply_fetch::claim_due(&pool, 1).await.unwrap();
+    reply_fetch::complete(&pool, jobs[0].id).await.unwrap();
+    let (_, result) = api(app, "GET", &path, Some(&token), None).await;
+    assert_eq!(
+        result["async_refresh"],
+        json!({"id":id,"status":"finished","result_count":1})
+    );
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn timeline_nearest_page_keeps_origin_and_tag_constraints(pool: PgPool) {
+    let (_, token) = user_with_token(&pool, "writer").await;
+    let mut ids = Vec::new();
+    for tags in [
+        "#boats",
+        "#ships #blue",
+        "#boats #blue #skip",
+        "#ships #blue #boats",
+        "#boats #blue",
+    ] {
+        ids.push(
+            post_status(&pool, &token, json!({"status":tags,"visibility":"public"})).await["id"]
+                .clone(),
+        );
+    }
+    let app = test_app(pool);
+    let floor = ids[0].as_str().unwrap();
+    for (uri, expected) in [
+        (
+            format!("public?min_id={floor}&limit=2&local=1"),
+            vec![&ids[2], &ids[1]],
+        ),
+        (
+            format!("public?since_id={floor}&limit=2"),
+            vec![&ids[4], &ids[3]],
+        ),
+        (
+            format!("tag/boats?any[]=ships&all[]=blue&none[]=skip&local=1&min_id={floor}&limit=2"),
+            vec![&ids[3], &ids[1]],
+        ),
+        ("tag/boats?remote=1".into(), vec![]),
+        ("public?only_media=1".into(), vec![]),
+    ] {
+        let (code, headers, rows) = api_with_headers(
+            app.clone(),
+            "GET",
+            &format!("/api/v1/timelines/{uri}"),
+            Some(&token),
+            None,
+        )
+        .await;
+        assert_eq!(code, StatusCode::OK, "{uri}");
+        assert_eq!(
+            rows.as_array()
+                .unwrap()
+                .iter()
+                .map(|r| &r["id"])
+                .collect::<Vec<_>>(),
+            expected,
+            "{uri}"
+        );
+        if uri.starts_with("tag/boats?any") {
+            let links = headers["link"].to_str().unwrap();
+            for key in [
+                "any%5B%5D=ships",
+                "all%5B%5D=blue",
+                "none%5B%5D=skip",
+                "local=1",
+                "min_id=",
+                "max_id=",
+            ] {
+                assert!(links.contains(key), "{links}");
+            }
+        }
+    }
+}

@@ -1073,8 +1073,18 @@ async fn profile_tab_view_sorted(
     // The owner's `show_media` / `show_featured` settings turn the sections
     // off; a direct link to a disabled one lands back on the profile, like
     // Mastodon's client-side redirect.
-    let account_value =
+    let mut account_value =
         account_json(&state.pool, &state.config.domain, &account, viewer_id).await?;
+    if viewer_id.is_some() {
+        crate::remote::refresh_handle_on_view(state, &account);
+    }
+    if account.invalid_handle() {
+        account_value["former_address"] = Value::String(format!(
+            "{}@{}",
+            account.username,
+            account.domain.as_deref().unwrap_or_default()
+        ));
+    }
     let account_entity = view::Account(&account_value);
     let path = account_entity.profile_path();
     match &tab {
@@ -2342,6 +2352,18 @@ fn identity_badges(account: &view::Account, locale: Locale) -> Html {
     }
 }
 
+fn profile_handle(account: &view::Account, locale: Locale) -> Html {
+    html! {
+        span.profile__acct {
+            @if let Some(former)=account.0["former_address"].as_str(){
+                s { (account.handle_prefix()) (former) } " · " (locale.text("profile-invalid-handle"))
+            } @else {
+                (account.handle_prefix()) (account.display_acct())
+            }
+        }
+    }
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "the profile header assembles independent account, viewer, moderation, follow and locale state"
@@ -2385,7 +2407,7 @@ fn profile_header(
                         (profile_menu(account, user, relation, locale))
                     }
                     p.profile__meta {
-                        span.profile__acct { (account.handle_prefix()) (account.display_acct()) }
+                        (profile_handle(account,locale))
                         @if !account.created_at().is_empty() {
                             @let joined = clock.tooltip_iso(account.created_at());
                             span.profile__joined title=(joined) {
@@ -4751,7 +4773,7 @@ pub async fn search(
         // Status full-text search is viewer-scoped, so it is offered to
         // signed-in viewers only, exactly like the API.
         if let Some(viewer_id) = viewer_id {
-            let found = status::search(
+            let found = status::search_on(
                 &state.pool,
                 &q,
                 &StatusSearch {
@@ -4762,6 +4784,7 @@ pub async fn search(
                     limit: LIMIT,
                     offset: 0,
                 },
+                &[&state.config.domain, &state.config.account_domain],
             )
             .await?;
             statuses =
@@ -4822,6 +4845,14 @@ pub async fn search(
         section.column {
             h1.visually-hidden { (locale.text("page-search")) }
             (view::search_form(&q, locale))
+            @if session.is_some() {
+                details.search-operators {
+                    summary { (locale.text("search-operators")) }
+                    p { (locale.text("search-operators-help")) }
+                    p { code { "from:me has:media" } " · " code { "in:library is:reply" } " · " code { "language:en -has:poll" } }
+                    p { code { "from:@name@example.org" } " · " code { "after:2025-01-01 before:2026-01-01" } }
+                }
+            }
             @if q.is_empty() {
                 p.muted { (locale.text("page-search-help")) }
             } @else if !has_results {

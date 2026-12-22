@@ -1080,3 +1080,84 @@ async fn search_disambiguates_lemmy_person_and_group(pool: PgPool) {
     assert_eq!(accounts[0]["group"], false, "person leads");
     assert_eq!(accounts[1]["group"], true);
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn consent_library_and_searchable_fields(pool: PgPool) {
+    use plamenu_db::{bookmark, media, poll};
+    let (viewer, token) = user_with_token(&pool, "reader", "read write").await;
+    let author = create_local_account(&pool, "writer", "Writer").await;
+    let id = post_status(&pool, "writer", "night sailing", "public").await;
+    sqlx::query(
+        "UPDATE statuses SET language='en',spoiler_text='coastal chart',sensitive=true WHERE id=$1",
+    )
+    .bind(id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let mid = plamenu_db::id::next();
+    media::create_local(
+        &pool,
+        media::NewLocalMedia {
+            description: Some("harbour sunset"),
+            ..media::NewLocalMedia::new(author.id, mid, "chart.png", "image/png")
+        },
+    )
+    .await
+    .unwrap();
+    media::attach(&pool, &[mid], id, author.id).await.unwrap();
+    let poll_id = post_status(&pool, "writer", "heading", "public").await;
+    poll::create(
+        &pool,
+        poll::NewPoll {
+            status_id: poll_id,
+            account_id: author.id,
+            options: &["westward".into(), "eastward".into()],
+            cached_tallies: &[0, 0],
+            multiple: false,
+            hide_totals: false,
+            voters_count: Some(0),
+            expires_at: None,
+        },
+    )
+    .await
+    .unwrap();
+    let query = async |q: &str| {
+        let path = format!("/api/v2/search?type=statuses&q={}", urlencode(q));
+        let (code, result) = api(test_app(pool.clone()), "GET", &path, Some(&token), None).await;
+        assert_eq!(code, StatusCode::OK, "{q}: {result}");
+        section(&result, "statuses")
+            .iter()
+            .map(|s| s["id"].as_str().unwrap().parse::<i64>().unwrap())
+            .collect::<Vec<_>>()
+    };
+    for q in [
+        "\"night sailing\" from:writer has:image in:public",
+        "sailing sunset language:en is:sensitive -is:reply",
+        "coastal chart has:media -has:poll",
+        "from:@writer@plamenu.test before:2099-01-01 after:2000-01-01 has:media",
+    ] {
+        assert_eq!(query(q).await, [id], "{q}");
+    }
+    assert_eq!(query("westward has:poll").await, [poll_id]);
+    for q in [
+        "sunset -chart",
+        "sailing from:me",
+        "sunset in:library",
+        "westward has:video",
+        "chart language:fr",
+        "\"sailing night\"",
+    ] {
+        assert!(query(q).await.is_empty(), "{q}");
+    }
+    sqlx::query("UPDATE accounts SET indexable=false WHERE id=$1")
+        .bind(author.id)
+        .execute(&pool)
+        .await
+        .unwrap();
+    assert!(query("sunset").await.is_empty());
+    bookmark::create(&pool, viewer.id, id).await.unwrap();
+    assert_eq!(query("sunset in:library").await, [id]);
+    assert!(query("sunset in:public").await.is_empty());
+    bookmark::delete(&pool, viewer.id, id).await.unwrap();
+    assert!(query("sunset").await.is_empty());
+}

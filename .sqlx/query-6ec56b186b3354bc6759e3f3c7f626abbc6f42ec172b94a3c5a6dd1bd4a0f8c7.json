@@ -1,0 +1,15 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE accounts a SET handle_state='invalidated',handle_challenge=NULL\n        FROM accounts b WHERE a.id=$1 AND b.id=$2 AND a.handle_challenge=b.id\n        AND a.handle_state='disputed' AND b.handle_state='verified'\n        AND lower(a.username)=lower(b.username) AND lower(a.domain)=lower(b.domain)\n        AND (coalesce(a.actor_type,'Person')='Group')=(coalesce(b.actor_type,'Person')='Group')\n        AND NOT a.portable AND NOT b.portable AND a.suspended_at IS NULL AND b.suspended_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "6ec56b186b3354bc6759e3f3c7f626abbc6f42ec172b94a3c5a6dd1bd4a0f8c7"
+}

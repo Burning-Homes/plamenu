@@ -891,7 +891,7 @@ pub async fn context(
     State(state): State<AppState>,
     MaybeUser(viewer): MaybeUser,
     Path(status_id): Path<i64>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<(HeaderMap, Json<Value>), ApiError> {
     if let Some(viewer) = &viewer {
         viewer.require_scope("read:statuses")?;
     }
@@ -952,14 +952,19 @@ pub async fn context(
     let keep_ancestors = filter_viewable(&state.pool, &ancestors, viewer_id).await?;
     let mut keep_descendants = filter_viewable(&state.pool, &descendants, viewer_id).await?;
     status::promote_self_replies(&mut keep_descendants, &self_replies);
-    Ok(Json(json!({
-        "ancestors":
-            render_statuses(&state.pool, &state.config.domain, &keep_ancestors, viewer_id)
-                .await?,
-        "descendants":
-            render_statuses(&state.pool, &state.config.domain, &keep_descendants, viewer_id)
-                .await?,
-    })))
+    let headers =
+        super::async_refresh::headers(&state, &stored, viewer_id, &keep_descendants).await?;
+    Ok((
+        headers,
+        Json(json!({
+            "ancestors":
+                render_statuses(&state.pool, &state.config.domain, &keep_ancestors, viewer_id)
+                    .await?,
+            "descendants":
+                render_statuses(&state.pool, &state.config.domain, &keep_descendants, viewer_id)
+                    .await?,
+        })),
+    ))
 }
 
 /// `DELETE /api/v1/statuses/{id}`.
@@ -1473,7 +1478,17 @@ const ACCOUNTS_MAX_LIMIT: i64 = 80;
 pub struct AccountsPageQuery {
     max_id: Option<i64>,
     since_id: Option<i64>,
+    min_id: Option<i64>,
     limit: Option<i64>,
+}
+impl AccountsPageQuery {
+    fn bounds(&self) -> plamenu_db::IdPage {
+        plamenu_db::IdPage {
+            max_id: self.max_id,
+            since_id: self.since_id,
+            min_id: self.min_id,
+        }
+    }
 }
 
 /// `GET /api/v1/statuses/{id}/favourited_by` — who favourited a status.
@@ -1499,12 +1514,11 @@ pub async fn favourited_by(
         .limit
         .unwrap_or(ACCOUNTS_LIMIT)
         .clamp(1, ACCOUNTS_MAX_LIMIT);
-    let entries = plamenu_db::favourite::favers_of(
+    let entries = plamenu_db::favourite::favers_of_window(
         &state.pool,
         status_id,
         viewer_id,
-        query.max_id,
-        query.since_id,
+        query.bounds(),
         limit,
     )
     .await?;
@@ -1536,15 +1550,9 @@ pub async fn reblogged_by(
         .limit
         .unwrap_or(ACCOUNTS_LIMIT)
         .clamp(1, ACCOUNTS_MAX_LIMIT);
-    let entries = status::rebloggers_of(
-        &state.pool,
-        status_id,
-        viewer_id,
-        query.max_id,
-        query.since_id,
-        limit,
-    )
-    .await?;
+    let entries =
+        status::rebloggers_of_window(&state.pool, status_id, viewer_id, query.bounds(), limit)
+            .await?;
     let pairs: Vec<(i64, i64)> = entries.iter().map(|e| (e.row_id, e.account_id)).collect();
     let path = format!("/api/v1/statuses/{status_id}/reblogged_by");
     super::accounts_api::render_account_page(&state, &path, limit, &pairs, viewer_id).await
@@ -1575,14 +1583,9 @@ pub async fn quotes(
         .limit
         .unwrap_or(ACCOUNTS_LIMIT)
         .clamp(1, ACCOUNTS_MAX_LIMIT);
-    let entries = plamenu_db::quote::accepted_quotes_of(
-        &state.pool,
-        status_id,
-        query.max_id,
-        query.since_id,
-        limit,
-    )
-    .await?;
+    let entries =
+        plamenu_db::quote::accepted_quotes_of_window(&state.pool, status_id, query.bounds(), limit)
+            .await?;
     // A viewable quoting status: posts since hidden or not visible to the
     // viewer are skipped, never an error.
     let ids: Vec<i64> = entries.iter().map(|e| e.status_id).collect();
@@ -1601,7 +1604,7 @@ pub async fn quotes(
     }
     if let Some(first) = entries.first() {
         links.push(format!(
-            "<https://{}/api/v1/statuses/{status_id}/quotes?limit={limit}&since_id={}>; rel=\"prev\"",
+            "<https://{}/api/v1/statuses/{status_id}/quotes?limit={limit}&min_id={}>; rel=\"prev\"",
             state.config.domain, first.quote_id
         ));
     }

@@ -152,15 +152,31 @@ def check_profile_paging(api, remote, marker):
     me = api.get("/api/v1/accounts/verify_credentials")
     path = f"/api/v1/accounts/{me['id']}/statuses"
     ids = []
+    tag = unique("paging")
     for n in range(6):
         if n == 2:
             post = api.post_status(f"@{remote} Message {marker}", visibility="direct")
         else:
-            post = api.post_status(f"Profile {marker} {n}", visibility="public")
+            post = api.post_status(f"Profile {marker} {n} #{tag}", visibility="public")
         ids.append(post["id"])
 
     def page(**params):
         return [post["id"] for post in api.get(path, **params)]
+
+    tag_path = f"/api/v1/timelines/tag/{tag}"
+
+    def tagged(**params):
+        return [post["id"] for post in api.get(tag_path, **params)]
+
+    wait_for(
+        lambda: tagged(local="true") == [ids[5], ids[4], ids[3], ids[1], ids[0]],
+        desc="local tag timeline after indexing",
+    )
+    assert tagged(min_id=ids[0], limit=2) == [ids[3], ids[1]]
+    assert tagged(since_id=ids[0], limit=2) == [ids[5], ids[4]]
+    assert tagged(max_id=ids[4], limit=2) == [ids[3], ids[1]]
+    assert tagged(remote="true") == []
+    assert tagged(only_media="true") == []
 
     assert page() == ids[::-1]
     assert page(min_id=ids[-1]) == []
@@ -192,3 +208,64 @@ def test_profile_status_filters_and_pagination(plamenu_api, plamenu_user, marker
     ):
         assert api.resolve_account(remote)
         check_profile_paging(api, remote, marker)
+
+
+@pytest.mark.federation(direction="both", peer="mastodon")
+def test_missed_rename_and_reassigned_handle(plamenu_api, db, marker):
+    """An address changes hands before Plamenu hears about the rename."""
+    first, second, renamed = (unique("claim") for _ in range(3))
+    mastodon.create_account(first)
+    mastodon.create_account(second)
+    address = f"{first}@{config.MASTODON_DOMAIN}"
+    moved = f"{renamed}@{config.MASTODON_DOMAIN}"
+    original = plamenu_api.resolve_account(address)
+    assert original and original["acct"] == address
+    plamenu_api.follow(original["id"])
+    wait_for(
+        lambda: plamenu_api.relationship(original["id"])["following"],
+        desc="the original Mastodon actor to accept the follow",
+    )
+    post = plamenu_api.post_status(f"@{address} before {marker}", visibility="direct")
+    assert [m["id"] for m in post["mentions"]] == [original["id"]]
+    mastodon.reassign_fixture_handle(first, second, renamed)
+    # Simulate expiry of the WebFinger cache without changing the binding.
+    db.conn.execute(
+        "UPDATE accounts SET last_webfingered_at = now() - interval '2 days' WHERE id = %s",
+        (original["id"],),
+    )
+    current = plamenu_api.resolve_account(address)
+    assert current and current["acct"] == address
+    assert current["id"] != original["id"] and current["uri"] != original["uri"]
+    assert plamenu_api.lookup(address)["id"] == current["id"]
+    # WebFinger can change before the cached actor document. In that
+    # window the former owner must be accessible by ID without routing the
+    # retired address back to it. Expire only this fixture's cached document.
+    mastodon.expire_fixture_actor(renamed)
+    previous = plamenu_api.account(original["id"])
+    assert previous["uri"] == original["uri"]
+    if previous.get("invalid_handle"):
+        assert previous["acct"] == f"{original['id']}@handle.invalid"
+        assert previous["username"] == original["id"]
+    else:
+        assert previous["acct"] == moved
+    wait_for(
+        lambda: plamenu_api.lookup(moved),
+        desc="profile refresh to verify the displaced actor's new address",
+    )
+    restored = plamenu_api.account(original["id"])
+    assert restored["uri"] == original["uri"]
+    assert restored["acct"] == moved and not restored.get("invalid_handle")
+    assert plamenu_api.lookup(moved)["id"] == original["id"]
+    assert plamenu_api.relationship(original["id"])["following"]
+    assert not plamenu_api.relationship(current["id"])["following"]
+    prior = plamenu_api.get_status(post["id"])
+    assert [m["id"] for m in prior["mentions"]] == [original["id"]]
+    edit = plamenu_api.http.put(
+        f"{plamenu_api.base_url}/api/v1/statuses/{post['id']}",
+        json={"status": f"@{address} edited {marker}"},
+        timeout=15,
+    )
+    assert edit.status_code == 422 and "recipient" in edit.json()["error"]
+    after = plamenu_api.post_status(f"@{address} after {marker}", visibility="direct")
+    assert [m["id"] for m in after["mentions"]] == [current["id"]]
+    plamenu_api.unfollow(original["id"])

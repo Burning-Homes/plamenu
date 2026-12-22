@@ -2159,3 +2159,79 @@ async fn attachment_file_names_are_not_derivable_from_the_media_id(pool: PgPool)
         "the suffix must stay inside the served character class: {stem}"
     );
 }
+
+async fn with_thumbnail(
+    state: &AppState,
+    token: &str,
+    uri: &str,
+    file: Option<&[u8]>,
+    cover: &[u8],
+) -> (StatusCode, Value) {
+    let (content_type, mut body) = multipart_body(
+        file.unwrap_or_default(),
+        &[("description", "cover text"), ("focus", "0.2,-0.5")],
+    );
+    let closing = b"--plamenu-media-test-boundary--\r\n";
+    body.truncate(body.len() - closing.len());
+    body.extend_from_slice(b"--plamenu-media-test-boundary\r\nContent-Disposition: form-data; name=\"thumbnail\"; filename=\"cover.png\"\r\nContent-Type: image/png\r\n\r\n");
+    body.extend_from_slice(cover);
+    body.extend_from_slice(b"\r\n");
+    body.extend_from_slice(closing);
+    let request = Request::builder()
+        .method(if file.is_some() { "POST" } else { "PUT" })
+        .uri(uri)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, content_type)
+        .body(Body::from(body))
+        .unwrap();
+    let response = router(state).oneshot(request).await.unwrap();
+    let code = response.status();
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (code, serde_json::from_slice(&bytes).unwrap_or(Value::Null))
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn custom_thumbnail_survives_processing_and_replacement(pool: PgPool) {
+    let token = user_with_token(&pool, "owner").await;
+    let other = user_with_token(&pool, "other").await;
+    let state = test_state_with(pool.clone(), Arc::default());
+    let cover = sample_png(56, 48);
+    for (uri, file, expected) in [
+        ("/api/v1/media", sample_png(120, 100), StatusCode::OK),
+        ("/api/v2/media", soundless_mp4(), StatusCode::ACCEPTED),
+    ] {
+        let (code, entity) = with_thumbnail(&state, &token, uri, Some(&file), &cover).await;
+        assert_eq!(code, expected, "{entity}");
+        let id = entity["id"].as_str().unwrap();
+        let path = format!("/api/v1/media/{id}");
+        let first = entity["preview_url"].as_str().unwrap();
+        if code == StatusCode::ACCEPTED {
+            assert_eq!(media_worker::run_due(&state).await, 1);
+        }
+        let (code, item) = api(router(&state), "GET", &path, Some(&token), None).await;
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(item["preview_url"], first);
+        assert_eq!(fetch_media_file(&state, first).await, StatusCode::OK);
+        assert_eq!(
+            with_thumbnail(&state, &other, &path, None, &cover).await.0,
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            with_thumbnail(&state, &token, &path, None, b"invalid")
+                .await
+                .0,
+            StatusCode::UNPROCESSABLE_ENTITY
+        );
+        assert_eq!(fetch_media_file(&state, first).await, StatusCode::OK);
+        let (code, replaced) =
+            with_thumbnail(&state, &token, &path, None, &sample_png(42, 60)).await;
+        assert_eq!(code, StatusCode::OK);
+        assert_eq!(replaced["description"], "cover text");
+        assert_eq!(replaced["url"], item["url"]);
+        assert_ne!(replaced["preview_url"], first);
+        assert_eq!(fetch_media_file(&state, first).await, StatusCode::NOT_FOUND);
+        let dims:(i32,i32,i64)=sqlx::query_as("SELECT small_width,small_height,thumbnail_file_size FROM media_attachments WHERE id=$1").bind(id.parse::<i64>().unwrap()).fetch_one(&pool).await.unwrap();
+        assert_eq!((dims.0, dims.1), (42, 60));
+        assert!(dims.2 > 0);
+    }
+}

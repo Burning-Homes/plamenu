@@ -45,6 +45,52 @@ column order. It creates no new server-side favorites collection.
   newer migration ledger. Use a compatible binary or a tested backup
   restore, and remove new TOML keys before starting an older parser.
 
+### Search, feeds and client behavior, 22 December 2026
+
+The [client API guide](api/index.md) covers search consent, library membership,
+advanced operators, hashtag combinations, public feed filters, server-sent
+events, media streams, custom thumbnails and thread refresh polling.
+Social graph and interaction pages use their relationship row IDs as cursors.
+Follow the returned links to request the adjacent newer page.
+
+Migration 0230 adds search indexes for post titles, warnings, media text and
+poll choices. Visibility, indexing consent and library relationships are
+checked when reading results. Migration 0231 records the account named by an
+unverified preview card separately from the verified author. Only that reader
+receives a positive missing-attribution flag.
+
+The thread refresh ID is bound to a reader and a queued reply crawl. A handle
+can expire on process restart, after an hour or under cache pressure. Threads
+with more than 2,048 visible descendants still load and refresh without
+retaining an extra ID snapshot. A worker's raw fetch count stays private.
+
+Plamenu preserves its existing handle resolution for actors without an
+account address and for communities and people sharing an address. The [remote handle policy](federation/protocol.md#remote-handle-ownership)
+keeps account IDs, keys and relationships tied to the actor URI. Migration
+0232 records verification, disputes and invalidation separately from identity.
+
+The subsequent handle-ownership run passed all 130 cases in one invocation
+with no skips. It covered 117 Mastodon 5.0.4 and client cases plus 13 Lemmy
+0.19.20 federation cases. Two disposable Mastodon actors exchanged an
+address without advance notification. The test checked that the old follow
+and direct mention stayed with the original actor, profile refresh picked
+up the new address and an edit could not redirect the conversation.
+Lemmy advertised a person and community together. Both remained discoverable
+and the typed mention selected the person. Chromium and Firefox displayed
+the retired address and the replacement profile separately.
+
+Verification used the same Mastodon 5.0.4 pair as the earlier qualification.
+The full run passed 113 of 116 cases. The three remaining cases passed on a
+targeted rerun with the same Plamenu binary. Two fixtures now exercise explicit
+indexing consent and one waits for emoji ingestion after the status arrives.
+The run includes both Mastodon.py flows and checks hashtag filters and paging
+against each server. Mixed scenarios requiring another server implementation
+are outside this pair.
+
+The focused Rust checks passed 121 database and 395 server tests. Chromium
+and Firefox both exercised signed-in mobile search, OAuth and Phanpy Home.
+Masto.js checked library search and a local hashtag feed.
+
 ### 5.0.4 compatibility qualification, 22 December 2026
 
 The candidate used the proposed prefix on an isolated pair with Mastodon

@@ -30,12 +30,10 @@ async fn account_by_name(
             plamenu_db::account::find_public_local_account_by_username(&state.pool, username)
                 .await?
         }
-        Some((username, domain)) => {
+        Some((username, domain)) => plamenu_db::account::unique_recipient(
             plamenu_db::account::find_remote_by_acct_class(&state.pool, username, domain, class)
-                .await?
-                .into_iter()
-                .next()
-        }
+                .await?,
+        ),
     }
     .filter(|account| match class {
         ActorClass::Any => true,
@@ -283,7 +281,7 @@ pub async fn search(
     if matches!(kind, "All" | "Posts" | "Comments")
         && let Some(user) = current.as_ref()
     {
-        let statuses = plamenu_db::status::search(
+        let statuses = plamenu_db::status::search_on(
             &state.pool,
             &query.q,
             &plamenu_db::status::StatusSearch {
@@ -294,6 +292,7 @@ pub async fn search(
                 limit,
                 offset,
             },
+            &[&state.config.domain, &state.config.account_domain],
         )
         .await?;
         let statuses: Vec<_> = statuses

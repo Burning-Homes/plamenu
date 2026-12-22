@@ -2713,6 +2713,27 @@ pub async fn notify_status_edited(state: &AppState, edited: &Status) -> Result<(
     Ok(())
 }
 
+fn edited_title(stored: &Status, requested: Option<&str>) -> Result<Option<String>, ApiError> {
+    // A headline is editable on a post that has one; a typo in a title is as
+    // worth fixing as one in the body, and the `Update` carries the new `name`
+    // wherever the post reached. The kind itself never changes.
+    let title = match requested.map(str::trim) {
+        Some(_) if stored.title.is_none() => {
+            return Err(ApiError::Unprocessable(
+                "Validation failed: This post has no title".into(),
+            ));
+        }
+        Some("") => {
+            return Err(ApiError::Unprocessable(
+                "Validation failed: The title can't be blank".into(),
+            ));
+        }
+        Some(new_title) => Some(new_title.to_owned()),
+        None => None,
+    };
+    Ok(title)
+}
+
 /// Validates and renders an edit without changing any durable state.
 ///
 /// Callers must already have resolved the owned, non-boost status. The result
@@ -2756,23 +2777,7 @@ pub(crate) async fn prepare_status_edit(
         character_limit_for(stored.object_type.as_deref(), &limits),
     )?;
 
-    // A headline is editable on a post that has one; a typo in a title is as
-    // worth fixing as one in the body, and the `Update` carries the new `name`
-    // wherever the post reached. The kind itself never changes.
-    let title = match params.title.map(str::trim) {
-        Some(_) if stored.title.is_none() => {
-            return Err(ApiError::Unprocessable(
-                "Validation failed: This post has no title".into(),
-            ));
-        }
-        Some("") => {
-            return Err(ApiError::Unprocessable(
-                "Validation failed: The title can't be blank".into(),
-            ));
-        }
-        Some(new_title) => Some(new_title.to_owned()),
-        None => None,
-    };
+    let title = edited_title(&stored, params.title)?;
     let effective_title = title.clone().or_else(|| stored.title.clone());
 
     let (mut kept_media, current_media_ids) = validated_edit_media(
@@ -2791,6 +2796,8 @@ pub(crate) async fn prepare_status_edit(
     crate::audio::validate_edit(&stored, &kept_media, effective_title.as_deref())?;
 
     let composed = compose(state, &text, content_type).await?;
+    crate::compose::check_edit_recipients(state, stored.id, &current_source.text, &composed)
+        .await?;
     let article = stored.object_type.as_deref() == Some("Article");
     let mut html = expand_inline_media(&state.config.domain, &composed.html, &kept_media, article)?;
     if let Some(row) = &quote_row
@@ -5517,6 +5524,11 @@ pub async fn follow_remote(
     let acct: Acct = target
         .parse()
         .map_err(|e: plamenu_ap::acct::AcctError| ApiError::BadRequest(e.to_string()))?;
+    if acct.domain() == "handle.invalid" {
+        return Err(ApiError::Unprocessable(
+            "This address is no longer valid".into(),
+        ));
+    }
     if state.config.is_local_domain(acct.domain()) {
         return Err(ApiError::BadRequest(
             "local-to-local follows are not federated".into(),
@@ -5561,7 +5573,35 @@ pub async fn follow_remote(
         .fetch_actor(&uri)
         .await
         .map_err(|e| ApiError::BadRequest(format!("cannot fetch {uri}: {e}")))?;
+    let class = account::ActorClass::of(actor.actor_type());
+    // The CLI uses the primary WebFinger link. Never follow a first
+    // candidate when another link could denote a second actor of its class.
+    if resolved.candidates.iter().any(|other| {
+        other.actor_uri != actor.id
+            && (other.advertised_type.is_none() || class.matches(other.advertised_type.as_deref()))
+    }) {
+        return Err(ApiError::Unprocessable("Ambiguous follow target".into()));
+    }
+    let before = account::find_remote_by_acct_class(
+        &state.pool,
+        resolved.acct.username(),
+        resolved.acct.domain(),
+        class,
+    )
+    .await?;
     let remote = store_remote_actor_from_resolution(state, &actor, &resolved).await?;
+    let candidates = account::find_remote_by_acct_class(
+        &state.pool,
+        &remote.username,
+        remote.domain.as_deref().unwrap_or_default(),
+        account::ActorClass::of(remote.actor_type.as_deref()),
+    )
+    .await?;
+    if before.iter().any(|a| a.id != remote.id)
+        || account::unique_recipient(candidates).is_none_or(|a| a.id != remote.id)
+    {
+        return Err(ApiError::Unprocessable("Ambiguous follow target".into()));
+    }
 
     follow_account(state, &local, &remote).await?;
     Ok(FollowOutcome {

@@ -158,7 +158,7 @@ fn community_object(
     );
     Ok(json!({
         "id": account.id,
-        "name": account.username,
+        "name": account.client_username(),
         "title": if account.display_name.is_empty() { account.username.as_str() } else { account.display_name.as_str() },
         "description": (!description.is_empty()).then_some(description),
         "removed": account.suspended(),
@@ -347,7 +347,7 @@ pub(super) fn person_object(state: &AppState, account: &Account) -> Result<Value
     });
     Ok(json!({
         "id": account.id,
-        "name": account.username,
+        "name": account.client_username(),
         "display_name": (!account.display_name.is_empty()).then_some(account.display_name.as_str()),
         "avatar": avatar_url(&state.config.domain, account, false),
         "banned": account.suspended(),

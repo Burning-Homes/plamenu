@@ -525,6 +525,11 @@ async fn resolve_import_account(
         let Ok(parsed) = acct.parse::<Acct>() else {
             return Ok(None);
         };
+        // Synthetic profile references are local database IDs, never
+        // portable proof of identity in another instance's export.
+        if parsed.domain() == "handle.invalid" {
+            return Ok(None);
+        }
         // Imported follows/mutes/blocks name person-like actors.
         return Ok(crate::remote::resolve_remote_account(
             state,

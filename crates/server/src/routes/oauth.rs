@@ -89,6 +89,7 @@ pub struct AuthorizeParams {
     pub response_type: String,
     pub response_mode: Option<String>,
     pub prompt: Option<String>,
+    pub force_login: Option<String>,
     pub invite_code: Option<String>,
     pub client_id: String,
     pub redirect_uri: String,
@@ -173,6 +174,7 @@ pub async fn authorize_form(
     let prompt = match params.prompt.as_deref() {
         Some("login") => Some(Prompt::Login),
         Some("create") => Some(Prompt::Create),
+        _ if super::params::truthy(params.force_login.as_deref()) => Some(Prompt::Login),
         _ => None,
     };
     let flow = if let Some(prompt) = prompt {

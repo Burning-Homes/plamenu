@@ -276,7 +276,7 @@ async fn api_follow_lists_paginate_by_follow_id(pool: PgPool) {
         follow_ids[1]
     );
     let prev = format!(
-        "<https://{TEST_DOMAIN}{base}?limit=2&since_id={}>; rel=\"prev\"",
+        "<https://{TEST_DOMAIN}{base}?limit=2&min_id={}>; rel=\"prev\"",
         follow_ids[2]
     );
     assert_eq!(link, format!("{next}, {prev}"));

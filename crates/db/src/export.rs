@@ -122,8 +122,8 @@ pub async fn following(
     let rows = sqlx::query_as!(
         FollowingRow,
         r#"
-        SELECT f.id AS cursor, a.username,
-               CASE WHEN a.portable THEN NULL ELSE a.domain END AS domain,
+        SELECT f.id AS cursor, CASE WHEN a.handle_state IN ('invalidated','disputed') THEN a.id::text ELSE a.username END AS "username!",
+               CASE WHEN a.portable THEN NULL WHEN a.handle_state IN ('invalidated','disputed') THEN 'handle.invalid' ELSE a.domain END AS domain,
                f.show_reblogs, f.notify, f.languages, f.with_replies
         FROM follows f
         JOIN accounts a ON a.id = f.target_account_id
@@ -151,8 +151,8 @@ pub async fn blocked_accounts(
     let rows = sqlx::query_as!(
         AcctRow,
         r#"
-        SELECT b.id AS cursor, a.username,
-               CASE WHEN a.portable THEN NULL ELSE a.domain END AS domain
+        SELECT b.id AS cursor, CASE WHEN a.handle_state IN ('invalidated','disputed') THEN a.id::text ELSE a.username END AS "username!",
+               CASE WHEN a.portable THEN NULL WHEN a.handle_state IN ('invalidated','disputed') THEN 'handle.invalid' ELSE a.domain END AS domain
         FROM blocks b
         JOIN accounts a ON a.id = b.target_account_id
         WHERE b.account_id = $1 AND ($2::bigint IS NULL OR b.id < $2)
@@ -179,8 +179,8 @@ pub async fn muted_accounts(
     let rows = sqlx::query_as!(
         MutedRow,
         r#"
-        SELECT m.id AS cursor, a.username,
-               CASE WHEN a.portable THEN NULL ELSE a.domain END AS domain,
+        SELECT m.id AS cursor, CASE WHEN a.handle_state IN ('invalidated','disputed') THEN a.id::text ELSE a.username END AS "username!",
+               CASE WHEN a.portable THEN NULL WHEN a.handle_state IN ('invalidated','disputed') THEN 'handle.invalid' ELSE a.domain END AS domain,
                m.hide_notifications
         FROM mutes m
         JOIN accounts a ON a.id = m.target_account_id
@@ -334,8 +334,8 @@ pub async fn lists(
     let rows = sqlx::query_as!(
         ListMembershipRow,
         r#"
-        SELECT l.id AS list_cursor, la.id AS member_cursor, l.title, a.username,
-               CASE WHEN a.portable THEN NULL ELSE a.domain END AS domain
+        SELECT l.id AS list_cursor, la.id AS member_cursor, l.title, CASE WHEN a.handle_state IN ('invalidated','disputed') THEN a.id::text ELSE a.username END AS "username!",
+               CASE WHEN a.portable THEN NULL WHEN a.handle_state IN ('invalidated','disputed') THEN 'handle.invalid' ELSE a.domain END AS domain
         FROM lists l
         JOIN list_accounts la ON la.list_id = l.id
         JOIN accounts a ON a.id = la.account_id

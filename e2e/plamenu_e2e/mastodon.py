@@ -431,3 +431,49 @@ def add_alias(username: str, acct: str) -> str:
         if line.startswith("alias-created "):
             return line.removeprefix("alias-created ")
     raise RuntimeError(f"alias runner failed: {out[-500:]}")
+
+
+def reassign_fixture_handle(original: str, replacement: str, renamed: str) -> None:
+    """Simulate missed rename delivery using two fresh test-only local actors.
+
+    Keep the actor IDs and keys unchanged. Exercise the real WebFinger, actor
+    and inbox endpoints after the swap, bypassing only the rename notification.
+    """
+    for name in (original, replacement, renamed):
+        if not _safe_identifier(name).startswith("claim"):
+            raise ValueError("expected a disposable handle fixture")
+    runner = f"""
+Account.transaction do
+  previous = Account.find_local('{original}')
+  current = Account.find_local('{replacement}')
+  raise 'unexpected fixture' unless [previous, current].all? {{ |a|
+    a.local? && a.user.email == "#{{a.username}}@mastodon.local"
+  }}
+  raise 'fixture handle already in use' if Account.find_local('{renamed}')
+  previous.update_columns(username: '{renamed}', updated_at: Time.current)
+  current.update_columns(username: '{original}', updated_at: Time.current)
+end
+puts 'fixture-reassigned'
+"""
+    result = shell.masto_compose(
+        "run", "--rm", "-T", "web", "bin/rails", "runner", runner
+    )
+    if "fixture-reassigned" not in result:
+        raise RuntimeError("fixture handle reassignment failed")
+
+
+def expire_fixture_actor(name: str) -> None:
+    """Expire only the disposable actor document cached before the rename."""
+    if not _safe_identifier(name).startswith("claim"):
+        raise ValueError("expected a disposable handle fixture")
+    runner = f"""
+account = Account.find_local('{name}')
+raise 'unexpected actor' unless account.local? && account.user.email.start_with?('claim')
+Rails.cache.delete("accounts/show:#{{account.cache_key}}")
+puts 'fixture-cache-expired'
+"""
+    result = shell.masto_compose(
+        "run", "--rm", "-T", "web", "bin/rails", "runner", runner
+    )
+    if "fixture-cache-expired" not in result:
+        raise RuntimeError("fixture actor cache expiry failed")

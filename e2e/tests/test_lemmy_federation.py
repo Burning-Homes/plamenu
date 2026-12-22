@@ -781,6 +781,15 @@ def test_user_and_community_same_handle_disambiguate(
         uris = {a["uri"] for a in both}
         assert person["uri"] in uris, both
         assert group["uri"] in uris, both
+        assert all(not a.get("invalid_handle") for a in both)
+        assert plamenu_api.lookup(acct)["id"] == person["id"]
+        assert plamenu_api.lookup(f"!{acct}")["id"] == group["id"]
+
+    with step("a typed mention goes only to the person"):
+        post = plamenu_api.post_status(
+            f"@{acct} {unique('mention')}", visibility="direct"
+        )
+        assert [mention["id"] for mention in post["mentions"]] == [person["id"]]
 
 
 @pytest.mark.federation(

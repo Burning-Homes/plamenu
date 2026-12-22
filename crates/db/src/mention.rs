@@ -134,7 +134,7 @@ pub async fn for_statuses<'e, E: PgExecutor<'e>>(
                a.avatar_description, a.header_description,
                a.suspended_at, a.silenced_at, a.sensitized_at, a.suspension_origin,
                a.show_media, a.show_media_replies, a.show_featured, a.memorial,
-               a.actor_type
+               a.actor_type, a.handle_state
         FROM status_mentions sm
         JOIN accounts a ON a.id = sm.account_id
         WHERE sm.status_id = ANY($1)
@@ -187,6 +187,7 @@ pub async fn for_statuses<'e, E: PgExecutor<'e>>(
             show_featured: row.show_featured,
             memorial: row.memorial,
             actor_type: row.actor_type,
+            handle_state: row.handle_state,
         });
     }
     Ok(map)

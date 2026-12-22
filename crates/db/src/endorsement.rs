@@ -101,25 +101,56 @@ pub async fn list(
     since_id: Option<i64>,
     limit: i64,
 ) -> Result<Vec<Endorsement>, DbError> {
-    let rows = sqlx::query_as!(
-        Endorsement,
-        r#"
+    list_window(
+        pool,
+        account_id,
+        crate::IdPage {
+            max_id,
+            since_id,
+            min_id: None,
+        },
+        limit,
+    )
+    .await
+}
+
+pub async fn list_window(
+    pool: &PgPool,
+    account_id: i64,
+    page: crate::IdPage,
+    limit: i64,
+) -> Result<Vec<Endorsement>, DbError> {
+    macro_rules! fetch_page {
+        ($dir:tt) => {
+            sqlx::query_as!(
+                Endorsement,
+                r#"
         SELECT id AS "id!", target_account_id AS "target_account_id!"
         FROM account_endorsements
         WHERE account_id = $1
           AND ($2::bigint IS NULL OR id < $2)
           AND ($3::bigint IS NULL OR id > $3)
-        ORDER BY id DESC
+        ORDER BY id "#
+                    + $dir
+                    + r#"
         LIMIT $4
         "#,
-        account_id,
-        max_id,
-        since_id,
-        limit,
-    )
-    .fetch_all(pool)
-    .await?;
-    Ok(rows)
+                account_id,
+                page.max_id,
+                page.min_id.or(page.since_id),
+                limit,
+            )
+            .fetch_all(pool)
+            .await?
+        };
+    }
+    if page.min_id.is_some() {
+        let mut entries = fetch_page!("ASC");
+        entries.reverse();
+        Ok(entries)
+    } else {
+        Ok(fetch_page!("DESC"))
+    }
 }
 
 #[cfg(test)]

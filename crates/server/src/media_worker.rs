@@ -1240,10 +1240,14 @@ async fn transcode_local(state: &AppState, media_id: i64, orig_name: &str) -> Re
         let params = crate::media_transcode::TranscodeParams::from_settings(&settings);
         let processed = process_stored_av(state, orig_name, &params).await?;
         let stored = store_av_output(state, media_id, &processed).await?;
-        let finalized: Result<(), ApiError> = async {
+        let finalized: Result<bool, ApiError> = async {
             let mut tx = state.pool.begin().await?;
+            // A queued local upload can already have a user-supplied
+            // cover. Serialize with PUT so a later edit always wins.
+            let cover=sqlx::query!("SELECT small_file_name,small_width,small_height,thumbnail_file_size FROM media_attachments WHERE id=$1 AND processing='queued' FOR UPDATE",media_id).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
+            let custom=cover.small_file_name.as_deref().map(|file_name|media::SmallStyle{file_name,width:cover.small_width.unwrap_or_default(),height:cover.small_height.unwrap_or_default()});
             // Release the spool allocation before admitting the replacement.
-            media::set_file_sizes(&mut *tx, media_id, 0, None).await?;
+            media::set_file_sizes(&mut *tx, media_id, 0, cover.thumbnail_file_size).await?;
             media::complete_processing(
                 &mut *tx,
                 media::ProcessedMedia {
@@ -1254,14 +1258,14 @@ async fn transcode_local(state: &AppState, media_id: i64, orig_name: &str) -> Re
                     width: processed.width,
                     height: processed.height,
                     blurhash: processed.blurhash.as_deref(),
-                    small: stored
+                    small: custom.or_else(||stored
                         .small
                         .as_ref()
                         .map(|(name, width, height)| media::SmallStyle {
                             file_name: name,
                             width: *width,
                             height: *height,
-                        }),
+                        })),
                     duration: processed.duration,
                     frame_rate: processed.frame_rate.as_deref(),
                     bitrate: processed.bitrate,
@@ -1272,13 +1276,16 @@ async fn transcode_local(state: &AppState, media_id: i64, orig_name: &str) -> Re
                 &mut *tx,
                 media_id,
                 stored.file_size,
-                stored.thumbnail_file_size,
+                cover.thumbnail_file_size.or(stored.thumbnail_file_size),
             )
             .await?;
             tx.commit().await?;
-            Ok(())
+            Ok(custom.is_some())
         }
         .await;
+        if matches!(finalized,Ok(true)) && let Some((key,_,_))=&stored.small {
+            let _=state.media.delete(key).await;
+        }
         if let Err(error) = finalized {
             let _ = state.media.delete(&stored.file_name).await;
             if let Some((key, _, _)) = stored.small {
@@ -1299,7 +1306,12 @@ async fn transcode_local(state: &AppState, media_id: i64, orig_name: &str) -> Re
         .execute(&state.pool)
         .await?;
         if state.media.delete(orig_name).await.is_ok() {
-            media::set_file_sizes(&state.pool, media_id, 0, None).await?;
+            sqlx::query!(
+                "UPDATE media_attachments SET file_size=0 WHERE id=$1",
+                media_id
+            )
+            .execute(&state.pool)
+            .await?;
         }
         return Err(error);
     }

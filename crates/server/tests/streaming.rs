@@ -1375,3 +1375,68 @@ async fn disabled_announcement_reactions_stay_off_the_stream(pool: PgPool) {
     assert_eq!(body["reactions_allowed"], false);
     assert_eq!(body["reactions"], json!([]));
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn media_only_sse_and_websocket_share_public_delivery(pool: PgPool) {
+    use plamenu_db::media;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+    let state = test_state_with(pool.clone(), std::sync::Arc::default());
+    let addr = start_server(&state).await;
+    let (author, token) = user_with_token(&pool, "alice", "read").await;
+    let mut socket = connect(
+        addr,
+        &format!("?access_token={token}&stream=public:local:media"),
+    )
+    .await;
+    let mut http = tokio::net::TcpStream::connect(addr).await.unwrap();
+    http.write_all(format!("GET /api/v1/streaming/public/local?only_media=true HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {token}\r\n\r\n").as_bytes()).await.unwrap();
+    let mut lines = BufReader::new(http).lines();
+    tokio::time::timeout(RECV_TIMEOUT, async {
+        assert!(lines.next_line().await.unwrap().unwrap().contains("200 OK"));
+        let mut sse = false;
+        while let Some(line) = lines.next_line().await.unwrap() {
+            if line.is_empty() {
+                break;
+            }
+            sse |= line.contains("text/event-stream");
+        }
+        assert!(sse);
+        wait_subscribed(&state, 2).await;
+        post(&state, "alice", "no attachment").await;
+        let mid = plamenu_db::id::next();
+        media::create_local(
+            &pool,
+            media::NewLocalMedia::new(author.id, mid, "stream.png", "image/png"),
+        )
+        .await
+        .unwrap();
+        let (item, _) = actions::post_status(
+            &state,
+            actions::PostParams {
+                username: "alice",
+                text: "picture",
+                visibility: "public",
+                media_ids: &[mid],
+                ..Default::default()
+            },
+        )
+        .await
+        .unwrap();
+        let message = next_json(&mut socket).await;
+        assert_eq!(message["stream"], json!(["public:local:media"]));
+        assert_eq!(payload_json(&message)["id"], item.id.to_string());
+        let mut update = false;
+        loop {
+            let line = lines.next_line().await.unwrap().unwrap();
+            update |= line == "event: update";
+            if let Some(data) = line.strip_prefix("data: ") {
+                assert!(update);
+                let payload: Value = serde_json::from_str(data).unwrap();
+                assert_eq!(payload["id"], item.id.to_string());
+                break;
+            }
+        }
+    })
+    .await
+    .unwrap();
+}

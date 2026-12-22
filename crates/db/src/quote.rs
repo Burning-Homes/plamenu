@@ -427,26 +427,57 @@ pub async fn accepted_quotes_of(
     since_id: Option<i64>,
     limit: i64,
 ) -> Result<Vec<QuoteOfStatus>, DbError> {
-    let rows = sqlx::query_as!(
-        QuoteOfStatus,
-        r#"
+    accepted_quotes_of_window(
+        pool,
+        quoted_status_id,
+        crate::IdPage {
+            max_id,
+            since_id,
+            min_id: None,
+        },
+        limit,
+    )
+    .await
+}
+
+pub async fn accepted_quotes_of_window(
+    pool: &PgPool,
+    quoted_status_id: i64,
+    page: crate::IdPage,
+    limit: i64,
+) -> Result<Vec<QuoteOfStatus>, DbError> {
+    macro_rules! fetch_page {
+        ($dir:tt) => {
+            sqlx::query_as!(
+                QuoteOfStatus,
+                r#"
         SELECT q.id AS "quote_id!", q.status_id AS "status_id!"
         FROM quotes q
         WHERE q.quoted_status_id = $1 AND q.state = 'accepted'
           AND q.status_id IS NOT NULL
           AND ($2::bigint IS NULL OR q.id < $2)
           AND ($3::bigint IS NULL OR q.id > $3)
-        ORDER BY q.id DESC
+        ORDER BY q.id "#
+                    + $dir
+                    + r#"
         LIMIT $4
         "#,
-        quoted_status_id,
-        max_id,
-        since_id,
-        limit,
-    )
-    .fetch_all(pool)
-    .await?;
-    Ok(rows)
+                quoted_status_id,
+                page.max_id,
+                page.min_id.or(page.since_id),
+                limit,
+            )
+            .fetch_all(pool)
+            .await?
+        };
+    }
+    if page.min_id.is_some() {
+        let mut entries = fetch_page!("ASC");
+        entries.reverse();
+        Ok(entries)
+    } else {
+        Ok(fetch_page!("DESC"))
+    }
 }
 
 /// Quotes for a batch of (quoting) statuses, keyed by status id.

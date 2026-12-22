@@ -9,6 +9,7 @@ mod admin_video_mirrors;
 pub(crate) mod announcements;
 pub(crate) mod api;
 mod apps;
+pub(crate) mod async_refresh;
 pub(crate) mod collections_ap;
 mod compat;
 mod contexts;
@@ -448,6 +449,10 @@ fn status_routes() -> Router<AppState> {
                 .patch(statuses_api::update)
                 .delete(statuses_api::delete),
         )
+        .route(
+            "/api/v1_alpha/async_refreshes/{id}",
+            get(async_refresh::show),
+        )
         .route("/api/v1/statuses/{id}/context", get(statuses_api::context))
         .route("/api/v1/statuses/{id}/quotes", get(statuses_api::quotes))
         .route(
@@ -611,6 +616,18 @@ fn timeline_routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/streaming", get(streaming::streaming))
         .route("/api/v1/streaming/health", get(streaming::health))
+        .route("/api/v1/streaming/user", get(streaming::events))
+        .route(
+            "/api/v1/streaming/user/notification",
+            get(streaming::events),
+        )
+        .route("/api/v1/streaming/public", get(streaming::events))
+        .route("/api/v1/streaming/public/local", get(streaming::events))
+        .route("/api/v1/streaming/public/remote", get(streaming::events))
+        .route("/api/v1/streaming/hashtag", get(streaming::events))
+        .route("/api/v1/streaming/hashtag/local", get(streaming::events))
+        .route("/api/v1/streaming/direct", get(streaming::events))
+        .route("/api/v1/streaming/list", get(streaming::events))
         .route("/api/v1/timelines/home", get(timelines::home))
         .route("/api/v1/timelines/public", get(timelines::public))
         .route("/api/v1/timelines/tag/{hashtag}", get(timelines::tag))
@@ -698,13 +715,16 @@ fn media_routes() -> Router<AppState> {
     Router::new()
         .route("/api/v1/media", post(media::upload_v1))
         .route("/api/v2/media", post(media::upload_v2))
-        .layer(DefaultBodyLimit::max(MAX_AV_UPLOAD_BYTES + 1024 * 1024))
+        .layer(DefaultBodyLimit::max(
+            MAX_AV_UPLOAD_BYTES + MAX_UPLOAD_BYTES + 1024 * 1024,
+        ))
         .route(
             "/api/v1/media/{id}",
             get(media::show)
                 .put(media::update)
                 .patch(media::update)
-                .delete(media::destroy),
+                .delete(media::destroy)
+                .layer(DefaultBodyLimit::max(MAX_UPLOAD_BYTES + 1024 * 1024)),
         )
 }
 
@@ -1088,6 +1108,7 @@ fn api_routes(state: AppState) -> Router<AppState> {
                 ])
                 .expose_headers([
                     header::LINK,
+                    HeaderName::from_static("mastodon-async-refresh"),
                     HeaderName::from_static("x-ratelimit-reset"),
                     HeaderName::from_static("x-ratelimit-limit"),
                     HeaderName::from_static("x-ratelimit-remaining"),

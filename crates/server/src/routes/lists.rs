@@ -14,7 +14,7 @@ use serde_json::{Value, json};
 
 use super::accounts_api::render_account_page;
 use super::params::{parse_body, truthy};
-use super::timelines::link_header;
+use super::timelines::page_links;
 use crate::auth::CurrentUser;
 use crate::entities::{render_accounts, render_statuses};
 use crate::error::ApiError;
@@ -180,7 +180,17 @@ pub async fn destroy(
 pub struct AccountsQuery {
     max_id: Option<i64>,
     since_id: Option<i64>,
+    min_id: Option<i64>,
     limit: Option<i64>,
+}
+impl AccountsQuery {
+    fn bounds(&self) -> plamenu_db::IdPage {
+        plamenu_db::IdPage {
+            max_id: self.max_id,
+            since_id: self.since_id,
+            min_id: self.min_id,
+        }
+    }
 }
 
 /// `GET /api/v1/lists/{id}/accounts` — members newest-account-first,
@@ -240,14 +250,7 @@ pub async fn accounts_index(
         .limit
         .unwrap_or(DEFAULT_ACCOUNTS_LIMIT)
         .clamp(1, MAX_ACCOUNTS_LIMIT);
-    let ids = list::members_page(
-        &state.pool,
-        list_id,
-        query.max_id,
-        query.since_id,
-        Some(limit),
-    )
-    .await?;
+    let ids = list::members_page_window(&state.pool, list_id, query.bounds(), Some(limit)).await?;
     let pairs: Vec<(i64, i64)> = ids.iter().map(|&id| (id, id)).collect();
     render_account_page(&state, &path, limit, &pairs, Some(current.account.id)).await
 }
@@ -355,6 +358,8 @@ pub async fn account_lists(
 
 #[derive(Deserialize)]
 pub struct TimelineQuery {
+    min_id: Option<i64>,
+    since_id: Option<i64>,
     max_id: Option<i64>,
     limit: Option<i64>,
 }
@@ -373,8 +378,19 @@ pub async fn timeline(
         .unwrap_or(DEFAULT_STATUSES_LIMIT)
         .clamp(1, MAX_STATUSES_LIMIT);
     let order = super::timelines::order_for(&state, Some(current.user.id)).await?;
-    let statuses: Vec<status::Status> =
-        list::timeline(&state.pool, &list, order, query.max_id, limit).await?;
+    let statuses: Vec<status::Status> = list::timeline_page(
+        &state.pool,
+        &list,
+        order,
+        &status::FeedPage {
+            max_id: query.max_id,
+            min_id: query.min_id,
+            since_id: query.since_id,
+            ..Default::default()
+        },
+        limit,
+    )
+    .await?;
     let entities = render_statuses(
         &state.pool,
         &state.config.domain,
@@ -383,6 +399,6 @@ pub async fn timeline(
     )
     .await?;
     let path = format!("/api/v1/timelines/list/{list_id}");
-    let headers = link_header(&state.config.domain, &path, limit, &statuses);
+    let headers = page_links(&state.config.domain, &path, limit, &statuses, "");
     Ok((headers, Json(entities)))
 }

@@ -215,27 +215,60 @@ pub async fn favers_of(
     since_id: Option<i64>,
     limit: i64,
 ) -> Result<Vec<FaverEntry>, DbError> {
-    let entries = sqlx::query_as!(
-        FaverEntry,
-        r#"
+    favers_of_window(
+        pool,
+        status_id,
+        viewer,
+        crate::IdPage {
+            max_id,
+            since_id,
+            min_id: None,
+        },
+        limit,
+    )
+    .await
+}
+
+pub async fn favers_of_window(
+    pool: &PgPool,
+    status_id: i64,
+    viewer: Option<i64>,
+    page: crate::IdPage,
+    limit: i64,
+) -> Result<Vec<FaverEntry>, DbError> {
+    macro_rules! fetch_page {
+        ($dir:tt) => {
+            sqlx::query_as!(
+                FaverEntry,
+                r#"
         SELECT f.id AS "row_id!", f.account_id AS "account_id!"
         FROM favourites f
         WHERE f.status_id = $1
           AND ($2::bigint IS NULL OR f.id < $2)
           AND ($3::bigint IS NULL OR f.id > $3)
           AND NOT account_hidden($4, f.account_id)
-        ORDER BY f.id DESC
+        ORDER BY f.id "#
+                    + $dir
+                    + r#"
         LIMIT $5
         "#,
-        status_id,
-        max_id,
-        since_id,
-        viewer,
-        limit,
-    )
-    .fetch_all(pool)
-    .await?;
-    Ok(entries)
+                status_id,
+                page.max_id,
+                page.min_id.or(page.since_id),
+                viewer,
+                limit,
+            )
+            .fetch_all(pool)
+            .await?
+        };
+    }
+    if page.min_id.is_some() {
+        let mut entries = fetch_page!("ASC");
+        entries.reverse();
+        Ok(entries)
+    } else {
+        Ok(fetch_page!("DESC"))
+    }
 }
 
 #[cfg(test)]

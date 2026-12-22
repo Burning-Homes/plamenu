@@ -1,0 +1,64 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "SELECT small_file_name,small_width,small_height,thumbnail_file_size FROM media_attachments WHERE id=$1 AND processing='queued' FOR UPDATE",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "small_file_name",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "media_attachments",
+            "name": "small_file_name"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "small_width",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "media_attachments",
+            "name": "small_width"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "small_height",
+        "type_info": "Int4",
+        "origin": {
+          "Table": {
+            "table": "media_attachments",
+            "name": "small_height"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "thumbnail_file_size",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "media_attachments",
+            "name": "thumbnail_file_size"
+          }
+        }
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8"
+      ]
+    },
+    "nullable": [
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "hash": "04523459ef53322ffa241820e1660d636b7655bbf0ee1aa4148a1b4203bdb6e9"
+}

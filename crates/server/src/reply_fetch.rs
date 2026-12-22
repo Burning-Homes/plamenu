@@ -13,10 +13,8 @@
 //! caps on replies and collection pages per crawl, and a per-status cooldown
 //! (`status_reply_fetches`) so repeated opens don't hammer the origin.
 //!
-//! Deliberate differences from Mastodon: we do not emit the 4.x
-//! `Mastodon-Async-Refresh` response header / polling endpoint — the crawl runs
-//! in the background and the client (or a web page reload) sees the fetched
-//! replies on its next request. We also skip Mastodon's separate shallow
+//! The REST context handler exposes a viewer-scoped refresh handle while the
+//! crawl is pending. Plamenu skips Mastodon's separate shallow
 //! inline-replies pass on ingest; the context-open crawl re-fetches the root
 //! and picks up its inlined self-replies too.
 

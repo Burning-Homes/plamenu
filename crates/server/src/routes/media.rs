@@ -5,7 +5,7 @@ use std::time::Duration;
 
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{Multipart, Path, Query, State};
+use axum::extract::{FromRequest, Multipart, Path, Query, Request, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Redirect, Response};
 use plamenu_db::{account, account_media, id, media, video_captions};
@@ -42,24 +42,92 @@ pub(crate) fn parse_focus(raw: &str) -> (f64, f64) {
     (x, y)
 }
 
+struct Cover {
+    key: String,
+    width: i32,
+    height: i32,
+    size: i64,
+}
+
+impl Cover {
+    fn style(&self) -> (media::SmallStyle<'_>, i64) {
+        (
+            media::SmallStyle {
+                file_name: &self.key,
+                width: self.width,
+                height: self.height,
+            },
+            self.size,
+        )
+    }
+
+    async fn store(state: &AppState, raw: Option<Vec<u8>>) -> Result<Option<Self>, ApiError> {
+        let Some(bytes) = raw else { return Ok(None) };
+        if !is_still_image(&bytes) || crate::media_processing::is_animated_image(&bytes) {
+            return Err(ApiError::Unprocessable(
+                "Thumbnail must be a still image".into(),
+            ));
+        }
+        let settings = state.settings_cache.get(&state.pool).await?;
+        let preview = PreviewMedia::from_setting(&settings.media_preview_processing);
+        let params = crate::media_processing::EncodeParams::from_settings(
+            &settings,
+            &state.config.ffmpeg_path,
+        );
+        let image = process_upload_blocking(bytes, FullMedia::Passthrough, preview, params).await?;
+        let small = image
+            .small
+            .ok_or_else(|| ApiError::Unprocessable(PROCESSING_ERROR.into()))?;
+        // Never overwrite a cached or referenced preview in place.
+        let key = format!(
+            "{}.small.{}",
+            crate::media_processing::storage_stem(id::next()),
+            small.extension
+        );
+        let size = i64::try_from(small.bytes.len()).unwrap_or(i64::MAX);
+        state
+            .media
+            .put(&key, small.bytes)
+            .await
+            .map_err(|e| ApiError::Internal(Box::new(e)))?;
+        Ok(Some(Self {
+            key,
+            width: i32::try_from(small.width).unwrap_or(i32::MAX),
+            height: i32::try_from(small.height).unwrap_or(i32::MAX),
+            size,
+        }))
+    }
+}
+
+#[derive(Default)]
 struct UploadForm {
+    thumbnail: Option<Vec<u8>>,
+    cover: Option<Cover>,
     file: Option<Vec<u8>>,
     description: Option<String>,
     focus: Option<(f64, f64)>,
 }
 
 async fn read_upload_form(mut multipart: Multipart) -> Result<UploadForm, ApiError> {
-    let mut form = UploadForm {
-        file: None,
-        description: None,
-        focus: None,
-    };
+    let mut form = UploadForm::default();
     while let Some(field) = multipart
         .next_field()
         .await
         .map_err(|e| ApiError::BadRequest(format!("invalid multipart body: {e}")))?
     {
         match field.name().unwrap_or_default() {
+            "thumbnail" => {
+                let bytes = field
+                    .bytes()
+                    .await
+                    .map_err(|e| ApiError::BadRequest(format!("thumbnail upload failed: {e}")))?;
+                if bytes.len() > MAX_UPLOAD_BYTES {
+                    return Err(ApiError::Unprocessable(
+                        "Thumbnail exceeds the image size limit".into(),
+                    ));
+                }
+                form.thumbnail = Some(bytes.to_vec());
+            }
             "file" => {
                 let bytes = field
                     .bytes()
@@ -110,18 +178,27 @@ async fn create_image(
         .await
         .map_err(|e| ApiError::Internal(Box::new(e)))?;
     let mut thumbnail_file_size = None;
-    let small = match processed.small {
-        Some(small) => {
-            let small_name = format!("{stem}.small.{}", small.extension);
-            thumbnail_file_size = Some(i64::try_from(small.bytes.len()).unwrap_or(i64::MAX));
-            state
-                .media
-                .put(&small_name, small.bytes)
-                .await
-                .map_err(|e| ApiError::Internal(Box::new(e)))?;
-            Some((small_name, small.width, small.height))
+    let small = if let Some(cover) = &form.cover {
+        thumbnail_file_size = Some(cover.size);
+        Some((cover.key.clone(), cover.width, cover.height))
+    } else {
+        match processed.small {
+            Some(small) => {
+                let small_name = format!("{stem}.small.{}", small.extension);
+                thumbnail_file_size = Some(i64::try_from(small.bytes.len()).unwrap_or(i64::MAX));
+                state
+                    .media
+                    .put(&small_name, small.bytes)
+                    .await
+                    .map_err(|e| ApiError::Internal(Box::new(e)))?;
+                Some((
+                    small_name,
+                    i32::try_from(small.width).unwrap_or(i32::MAX),
+                    i32::try_from(small.height).unwrap_or(i32::MAX),
+                ))
+            }
+            None => None,
         }
-        None => None,
     };
     let stored = media::create_local_sized(
         &state.pool,
@@ -135,8 +212,8 @@ async fn create_image(
                 .as_ref()
                 .map(|(name, width, height)| media::SmallStyle {
                     file_name: name,
-                    width: i32::try_from(*width).unwrap_or(i32::MAX),
-                    height: i32::try_from(*height).unwrap_or(i32::MAX),
+                    width: *width,
+                    height: *height,
                 }),
             ..media::NewLocalMedia::new(account_id, media_id, &file_name, processed.content_type)
         },
@@ -169,11 +246,18 @@ async fn create_av_sync(
 async fn store_processed_av(
     state: &AppState,
     account_id: i64,
-    processed: crate::media_transcode::ProcessedAv,
+    mut processed: crate::media_transcode::ProcessedAv,
     form: &UploadForm,
 ) -> Result<Value, ApiError> {
     let media_id = id::next();
-    let out = store_av_output(state, media_id, &processed).await?;
+    if form.cover.is_some() {
+        processed.small = None;
+    }
+    let mut out = store_av_output(state, media_id, &processed).await?;
+    if let Some(cover) = &form.cover {
+        out.small = Some((cover.key.clone(), cover.width, cover.height));
+        out.thumbnail_file_size = Some(cover.size);
+    }
     let stored = media::create_local_sized(
         &state.pool,
         media::NewLocalMedia {
@@ -231,7 +315,7 @@ async fn create_av_queued(
         .put(&orig_name, file)
         .await
         .map_err(|e| ApiError::Internal(Box::new(e)))?;
-    let stored = media::create_queued_sized(
+    let stored = media::create_queued_with_preview(
         &state.pool,
         media::NewQueuedMedia {
             account_id,
@@ -250,6 +334,7 @@ async fn create_av_queued(
             focus: form.focus,
         },
         Some(size),
+        form.cover.as_ref().map(Cover::style),
     )
     .await;
     if stored.is_err() {
@@ -271,11 +356,20 @@ pub(crate) async fn store_upload(
     delay_processing: bool,
 ) -> Result<(StatusCode, Value), ApiError> {
     let form = UploadForm {
-        file: None,
         description,
         focus,
+        ..Default::default()
     };
+    store_form(state, account_id, file, &form, delay_processing).await
+}
 
+async fn store_form(
+    state: &AppState,
+    account_id: i64,
+    file: Vec<u8>,
+    form: &UploadForm,
+    delay_processing: bool,
+) -> Result<(StatusCode, Value), ApiError> {
     // Images (and still GIFs) always process in-request; animated GIFs and
     // anything that is not an image go through ffmpeg.
     if is_still_image(&file) {
@@ -284,7 +378,7 @@ pub(crate) async fn store_upload(
                 "Validation failed: File size exceeds the limit".into(),
             ));
         }
-        let entity = create_image(state, account_id, file, &form).await?;
+        let entity = create_image(state, account_id, file, form).await?;
         return Ok((StatusCode::OK, entity));
     }
 
@@ -305,7 +399,7 @@ pub(crate) async fn store_upload(
         // The animated guard in the image pipeline passes the GIF through
         // whatever the full-processing mode is; the row's kind stays "image"
         // and browsers animate it natively.
-        let entity = create_image(state, account_id, file, &form).await?;
+        let entity = create_image(state, account_id, file, form).await?;
         return Ok((StatusCode::OK, entity));
     }
 
@@ -314,10 +408,10 @@ pub(crate) async fn store_upload(
     let params = crate::media_transcode::TranscodeParams::from_settings(&settings);
     let kind = crate::media_transcode::classify_upload(&state.config, &file, &params).await?;
     if delay_processing {
-        let entity = create_av_queued(state, account_id, kind, file, &form).await?;
+        let entity = create_av_queued(state, account_id, kind, file, form).await?;
         return Ok((StatusCode::ACCEPTED, entity));
     }
-    let entity = create_av_sync(state, account_id, &file, &form, &params).await?;
+    let entity = create_av_sync(state, account_id, &file, form, &params).await?;
     Ok((StatusCode::OK, entity))
 }
 
@@ -333,15 +427,14 @@ async fn upload(
         .file
         .take()
         .ok_or_else(|| ApiError::Unprocessable("Validation failed: File can't be blank".into()))?;
-    let (code, entity) = store_upload(
-        &state,
-        current.account.id,
-        file,
-        form.description,
-        form.focus,
-        delay_processing,
-    )
-    .await?;
+    form.cover = Cover::store(&state, form.thumbnail.take()).await?;
+    let result = store_form(&state, current.account.id, file, &form, delay_processing).await;
+    if result.is_err()
+        && let Some(cover) = form.cover
+    {
+        let _ = state.media.delete(&cover.key).await;
+    }
+    let (code, entity) = result?;
     Ok((code, Json(entity)))
 }
 
@@ -420,29 +513,64 @@ pub async fn update(
     State(state): State<AppState>,
     current: CurrentUser,
     Path(media_id): Path<i64>,
-    headers: HeaderMap,
-    body: Bytes,
+    request: Request,
 ) -> Result<(StatusCode, Json<Value>), ApiError> {
     current.require_scope("write:media")?;
-    let params: UpdateParams = parse_body(&headers, &body)?;
     owned_unattached(&state, &current, media_id).await?;
-    let focus = params
-        .focus
-        .as_deref()
-        .filter(|raw| !raw.trim().is_empty())
-        .map(parse_focus);
-    let updated = media::update_attributes(
+    let (description, focus, cover) = if request
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .and_then(|h| h.to_str().ok())
+        .is_some_and(|s| {
+            s.split(';')
+                .next()
+                .is_some_and(|v| v.trim().eq_ignore_ascii_case("multipart/form-data"))
+        }) {
+        let multipart = Multipart::from_request(request, &state)
+            .await
+            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        let form = read_upload_form(multipart).await?;
+        (
+            form.description,
+            form.focus,
+            Cover::store(&state, form.thumbnail).await?,
+        )
+    } else {
+        let headers = request.headers().clone();
+        let body = Bytes::from_request(request, &state)
+            .await
+            .map_err(|e| ApiError::BadRequest(e.to_string()))?;
+        let params: UpdateParams = parse_body(&headers, &body)?;
+        (
+            params.description,
+            params
+                .focus
+                .as_deref()
+                .filter(|v| !v.trim().is_empty())
+                .map(parse_focus),
+            None,
+        )
+    };
+    let result = media::update_with_preview(
         &state.pool,
         media_id,
         current.account.id,
-        params.description.as_ref().map(|d| {
-            let trimmed: Option<&str> = Some(d.as_str()).filter(|d| !d.is_empty());
-            trimmed
-        }),
+        description
+            .as_deref()
+            .map(|s| Some(s).filter(|v| !v.is_empty())),
         focus,
+        cover.as_ref().map(Cover::style),
     )
-    .await?
-    .ok_or(ApiError::NotFound)?;
+    .await;
+    if !matches!(result, Ok(Some(_)))
+        && let Some(cover) = cover
+    {
+        let _ = state.media.delete(&cover.key).await;
+    }
+    let (updated, obsolete) = result?.ok_or(ApiError::NotFound)?;
+    if let Some(key) = obsolete {
+        let _ = state.media.delete(&key).await;
+    }
     Ok((
         status_for(&updated),
         Json(media_json(&state.config.domain, &updated, false)),

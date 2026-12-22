@@ -1,4 +1,4 @@
-//! `/api/v1/streaming` — the websocket streaming API, speaking Mastodon's
+//! `/api/v1/streaming` — WebSocket and HTTP server-sent events, speaking Mastodon's
 //! streaming protocol: authenticate at the upgrade, subscribe via the
 //! `stream` query parameter or `{"type":"subscribe",...}` messages, and
 //! receive `{"stream":[...],"event":...,"payload":...}` messages.
@@ -14,7 +14,10 @@ use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
 use axum::extract::{Query, State};
 use axum::http::HeaderMap;
 use axum::http::header::AUTHORIZATION;
-use axum::response::Response;
+use axum::response::{
+    IntoResponse, Response, Sse,
+    sse::{Event, KeepAlive},
+};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use tokio::sync::{Notify, mpsc};
@@ -45,6 +48,7 @@ pub struct StreamingQuery {
     stream: Option<String>,
     tag: Option<String>,
     list: Option<String>,
+    only_media: Option<String>,
 }
 
 /// `GET /api/v1/streaming/health` — liveness, no authentication.
@@ -155,6 +159,9 @@ async fn resolve_channel(
         "public" => Channel::Public,
         "public:local" => Channel::PublicLocal,
         "public:remote" => Channel::PublicRemote,
+        "public:media" => Channel::PublicMedia,
+        "public:local:media" => Channel::PublicLocalMedia,
+        "public:remote:media" => Channel::PublicRemoteMedia,
         "hashtag" => Channel::Hashtag(hashtag()?),
         "hashtag:local" => Channel::HashtagLocal(hashtag()?),
         "direct" => Channel::Direct(me),
@@ -175,6 +182,100 @@ async fn resolve_channel(
         _ => return Err(StreamError::new("Unknown stream type", 400)),
     };
     Ok((channel, notifications))
+}
+
+/// Unsubscribe even if the response body is dropped before the first event.
+struct EventFeed {
+    hub: Arc<Hub>,
+    connection: u64,
+    _guard: ConnectionGuard,
+    close: Arc<Notify>,
+    outbound: mpsc::Receiver<String>,
+}
+impl Drop for EventFeed {
+    fn drop(&mut self) {
+        self.hub.disconnect(self.connection);
+    }
+}
+
+#[derive(Deserialize)]
+struct WireEvent {
+    event: String,
+    payload: String,
+}
+
+pub async fn events(
+    State(state): State<AppState>,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    Query(query): Query<StreamingQuery>,
+) -> Result<Response, ApiError> {
+    let token = headers
+        .get(AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .or(query.access_token.as_deref())
+        .ok_or_else(|| ApiError::Unauthorized("Missing access token".into()))?;
+    let current = auth::user_for_token(&state, token).await?;
+    let mut name = uri
+        .path()
+        .trim_start_matches("/api/v1/streaming/")
+        .replace('/', ":");
+    if name.starts_with("public") && super::params::truthy(query.only_media.as_deref()) {
+        name.push_str(":media");
+    }
+    let (channel, notifications) = resolve_channel(
+        &state,
+        &current,
+        &name,
+        query.tag.as_deref(),
+        query.list.as_deref(),
+    )
+    .await
+    .map_err(|error| match error.status {
+        401 => ApiError::Unauthorized(error.message.into()),
+        _ => ApiError::BadRequest(error.message.into()),
+    })?;
+    let hub = state.streaming.clone();
+    let viewer = current.account.id;
+    let guard = hub
+        .try_open_connection(viewer)
+        .ok_or(ApiError::TooManyRequests)?;
+    let connection = hub.connection_id();
+    let close = Arc::new(Notify::new());
+    let (sender, outbound) = mpsc::channel(CONNECTION_QUEUE_CAP);
+    hub.subscribe(
+        connection,
+        channel,
+        viewer,
+        notifications,
+        sender,
+        close.clone(),
+    );
+    let feed = EventFeed {
+        hub,
+        connection,
+        _guard: guard,
+        close,
+        outbound,
+    };
+    let stream = futures_util::stream::unfold(feed, |mut feed| async move {
+        let message = tokio::select! {
+            biased;
+            ()=feed.close.notified()=>return None,
+            value=feed.outbound.recv()=>value?,
+        };
+        let wire: WireEvent = serde_json::from_str(&message).ok()?;
+        let event = Event::default().event(wire.event).data(wire.payload);
+        Some((Ok::<_, std::convert::Infallible>(event), feed))
+    });
+    Ok((
+        [("x-accel-buffering", "no")],
+        Sse::new(stream)
+            .keep_alive(KeepAlive::default())
+            .into_response(),
+    )
+        .into_response())
 }
 
 struct Session {

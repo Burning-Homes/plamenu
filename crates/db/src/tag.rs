@@ -418,18 +418,47 @@ pub async fn timeline(
     max_id: Option<i64>,
     limit: i64,
 ) -> Result<Vec<Status>, DbError> {
-    // Resolve the tag once (`lower(name)` is unique) so both orderings can
-    // drive the status_tags indexes with a bare tag id. A never-seen tag has
-    // no memberships: empty page.
+    timeline_page(
+        pool,
+        name,
+        viewer,
+        order,
+        &crate::status::FeedPage {
+            max_id,
+            ..Default::default()
+        },
+        &TagFilters::default(),
+        limit,
+    )
+    .await
+}
+
+#[derive(Default)]
+pub struct TagFilters {
+    pub any: Vec<String>,
+    pub all: Vec<String>,
+    pub none: Vec<String>,
+}
+
+pub async fn timeline_page(
+    pool: &PgPool,
+    name: &str,
+    viewer: Option<i64>,
+    order: TimelineOrder,
+    page: &crate::status::FeedPage,
+    filters: &TagFilters,
+    limit: i64,
+) -> Result<Vec<Status>, DbError> {
     let Some(tag) = find_by_name(pool, name).await? else {
         return Ok(Vec::new());
     };
     match order {
         TimelineOrder::Published => {
-            let anchor = crate::status::sort_anchor(pool, max_id).await?;
-            timeline_published(pool, tag.id, viewer, anchor, limit).await
+            timeline_published(pool, tag.id, viewer, page, filters, limit).await
         }
-        TimelineOrder::Received => timeline_received(pool, tag.id, viewer, max_id, limit).await,
+        TimelineOrder::Received => {
+            timeline_received(pool, tag.id, viewer, page, filters, limit).await
+        }
     }
 }
 
@@ -443,61 +472,103 @@ async fn timeline_received(
     pool: &PgPool,
     tag_id: i64,
     viewer: Option<i64>,
-    max_id: Option<i64>,
+    page: &crate::status::FeedPage,
+    filters: &TagFilters,
     limit: i64,
 ) -> Result<Vec<Status>, DbError> {
-    let statuses = sqlx::query_as!(
+    macro_rules! fetch_page {
+        ($dir:tt) => {
+            sqlx::query_as!(
         Status,
         r#"
-        SELECT s.id, s.uri, s.account_id, s.content, s.created_at, s.updated_at,
-               s.visibility, s.in_reply_to_id, s.reblog_of_id, s.edited_at,
-               s.spoiler_text, s.sensitive, s.language, s.url, s.quote_approval_policy, s.application_id,
+        SELECT s.id AS "id!", s.uri, s.account_id AS "account_id!", s.content AS "content!", s.created_at AS "created_at!", s.updated_at AS "updated_at!",
+               s.visibility AS "visibility!", s.in_reply_to_id, s.reblog_of_id, s.edited_at,
+               s.spoiler_text AS "spoiler_text!", s.sensitive AS "sensitive!", s.language, s.url, s.quote_approval_policy AS "quote_approval_policy!", s.application_id,
                s.title, s.object_type, s.external_url
-        FROM statuses s
-        JOIN status_tags st ON st.status_id = s.id
-        JOIN accounts a ON a.id = s.account_id
-        WHERE st.tag_id = $1
-          AND s.visibility = 'public' AND s.reblog_of_id IS NULL
-          AND s.deleted_at IS NULL -- STUBFILTER
-          -- Boost targets are fetched as explicit resolutions, but a visible
-          -- live boost makes the original eligible for hashtag discovery.
-          AND (s.ingest_provenance = 'delivery' OR EXISTS (
-              SELECT 1 FROM statuses b
-              JOIN accounts ba ON ba.id = b.account_id
-              WHERE b.reblog_of_id = s.id
-                AND b.visibility = 'public'
-                AND b.deleted_at IS NULL -- STUBFILTER
-                AND b.ingest_provenance = 'delivery'
-                AND NOT account_hidden($2, b.account_id)
-                AND NOT account_silenced(b.account_id)
-                AND (ba.portable OR instance_domain_allowed(ba.domain))
-          ))
-          AND NOT account_hidden($2, s.account_id)
-          AND NOT account_silenced(s.account_id)
-          AND (a.portable OR instance_domain_allowed(a.domain))
-          AND ($3::bigint IS NULL OR s.id < $3)
-        ORDER BY s.id DESC
-        LIMIT $4
+        FROM (
+            -- Each requested tag can contribute at most one page. Keep
+            -- the membership index ordered and deduplicate only those IDs.
+            SELECT DISTINCT st.status_id
+            FROM (SELECT $1::bigint AS id UNION SELECT id FROM tags WHERE lower(name)=ANY($6::text[])) wanted_tags
+            CROSS JOIN LATERAL (
+                SELECT st.status_id
+                FROM statuses s
+                JOIN status_tags st ON st.status_id = s.id
+                JOIN accounts a ON a.id = s.account_id
+                WHERE st.tag_id = wanted_tags.id
+                  AND s.visibility = 'public' AND s.reblog_of_id IS NULL
+                  AND s.deleted_at IS NULL -- STUBFILTER
+                  AND NOT EXISTS (SELECT 1 FROM unnest($7::text[]) wanted(name)
+                      WHERE NOT EXISTS (SELECT 1 FROM status_tags x JOIN tags t ON t.id=x.tag_id
+                                        WHERE x.status_id=s.id AND lower(t.name)=wanted.name))
+                  AND NOT EXISTS (SELECT 1 FROM status_tags x JOIN tags t ON t.id=x.tag_id
+                                  WHERE x.status_id=s.id AND lower(t.name)=ANY($8::text[]))
+                  AND (NOT $9 OR s.uri IS NULL OR a.portable)
+                  AND (NOT $10 OR (s.uri IS NOT NULL AND a.domain IS NOT NULL AND NOT a.portable))
+                  AND (NOT $11 OR EXISTS (SELECT 1 FROM media_attachments m WHERE m.status_id=s.id))
+                  -- Boost targets are fetched as explicit resolutions, but a visible
+                  -- live boost makes the original eligible for hashtag discovery.
+                  AND (s.ingest_provenance = 'delivery' OR EXISTS (
+                      SELECT 1 FROM statuses b
+                      JOIN accounts ba ON ba.id = b.account_id
+                      WHERE b.reblog_of_id = s.id
+                        AND b.visibility = 'public'
+                        AND b.deleted_at IS NULL -- STUBFILTER
+                        AND b.ingest_provenance = 'delivery'
+                        AND NOT account_hidden($2, b.account_id)
+                        AND NOT account_silenced(b.account_id)
+                        AND (ba.portable OR instance_domain_allowed(ba.domain))
+                  ))
+                  AND NOT account_hidden($2, s.account_id)
+                  AND NOT account_silenced(s.account_id)
+                  AND (a.portable OR instance_domain_allowed(a.domain))
+                  AND ($3::bigint IS NULL OR st.status_id < $3)
+                  AND ($5::bigint IS NULL OR st.status_id > $5)
+                ORDER BY st.status_id "# + $dir + r#"
+                LIMIT $4
+            ) st
+            ORDER BY st.status_id "# + $dir + r#"
+            LIMIT $4
+        ) st
+        JOIN statuses s ON s.id=st.status_id
+        WHERE s.deleted_at IS NULL -- STUBFILTER
+        ORDER BY st.status_id "# + $dir + r#"
         "#,
         tag_id,
         viewer,
-        max_id,
+        page.max_id,
         limit,
+        page.min_id.or(page.since_id),
+        &filters.any, &filters.all, &filters.none,
+        page.local, page.remote, page.only_media,
     )
-    .fetch_all(pool)
-    .await?;
-    Ok(statuses)
+    .fetch_all(pool).await?
+        };
+    }
+    if page.min_id.is_some() {
+        let mut rows = fetch_page!("ASC");
+        rows.reverse();
+        Ok(rows)
+    } else {
+        Ok(fetch_page!("DESC"))
+    }
 }
 
 async fn timeline_published(
     pool: &PgPool,
     tag_id: i64,
     viewer: Option<i64>,
-    anchor: Option<(OffsetDateTime, i64)>,
+    page: &crate::status::FeedPage,
+    filters: &TagFilters,
     limit: i64,
 ) -> Result<Vec<Status>, DbError> {
-    let (anchor_sort_at, anchor_id) = anchor.unzip();
-    let statuses = sqlx::query_as!(
+    let (anchor_sort_at, anchor_id) = crate::status::sort_anchor(pool, page.max_id).await?.unzip();
+    let (newer_at, newer_id) = crate::status::sort_anchor(pool, page.min_id.or(page.since_id))
+        .await?
+        .unzip();
+    macro_rules! fetch_page {
+        ($dir:tt) => {
+            sqlx::query_as!(
         Status,
         r#"
         SELECT s.id AS "id!", s.uri, s.account_id AS "account_id!", s.content AS "content!",
@@ -507,52 +578,86 @@ async fn timeline_published(
                s.quote_approval_policy AS "quote_approval_policy!", s.application_id,
                s.title, s.object_type, s.external_url
         FROM (
-            -- Drive the tag's feed-ordered membership and stop at LIMIT.
-            -- `status_tags.sort_at` is the status' immutable sort_at
-            -- denormalized by migration 0131, so the keyset lands inside the
-            -- idx_status_tags_tag_sort_at scan. OFFSET 0 is an intentional
-            -- planner barrier: it keeps that ordered membership as the nested
-            -- loop's outer path instead of flattening into a gather-then-sort
-            -- join (the shape that cost ~66ms; see the home timeline's arm B).
-            SELECT status_id, sort_at
-            FROM status_tags
-            WHERE tag_id = $1
-              AND ($3::timestamptz IS NULL OR (sort_at, status_id) < ($3, $4::bigint))
-            ORDER BY sort_at DESC, status_id DESC
-            OFFSET 0
+            -- Each requested tag can contribute at most one page. Keep
+            -- the membership index ordered and deduplicate only those IDs.
+            SELECT DISTINCT st.status_id, st.sort_at
+            FROM (SELECT $1::bigint AS id UNION SELECT id FROM tags WHERE lower(name)=ANY($8::text[])) wanted_tags
+            CROSS JOIN LATERAL (
+                SELECT st.status_id, st.sort_at
+                FROM (
+                    -- Drive the tag's feed-ordered membership and stop at LIMIT.
+                    -- `status_tags.sort_at` is the status' immutable sort_at
+                    -- denormalized by migration 0131, so the keyset lands inside the
+                    -- idx_status_tags_tag_sort_at scan. OFFSET 0 is an intentional
+                    -- planner barrier: it keeps that ordered membership as the nested
+                    -- loop's outer path instead of flattening into a gather-then-sort
+                    -- join (the shape that cost ~66ms; see the home timeline's arm B).
+                    SELECT status_id, sort_at
+                    FROM status_tags
+                    WHERE tag_id = wanted_tags.id
+                      AND ($3::timestamptz IS NULL OR (sort_at, status_id) < ($3, $4::bigint))
+                      AND ($6::timestamptz IS NULL OR (sort_at, status_id) > ($6, $7::bigint))
+                    ORDER BY sort_at "# + $dir + r#", status_id "# + $dir + r#"
+                    OFFSET 0
+                ) st
+                JOIN statuses s ON s.id = st.status_id
+                JOIN accounts a ON a.id = s.account_id
+                WHERE s.visibility = 'public' AND s.reblog_of_id IS NULL
+                  AND s.deleted_at IS NULL -- STUBFILTER
+                  AND NOT EXISTS (SELECT 1 FROM unnest($9::text[]) wanted(name)
+                      WHERE NOT EXISTS (SELECT 1 FROM status_tags x JOIN tags t ON t.id=x.tag_id
+                                        WHERE x.status_id=s.id AND lower(t.name)=wanted.name))
+                  AND NOT EXISTS (SELECT 1 FROM status_tags x JOIN tags t ON t.id=x.tag_id
+                                  WHERE x.status_id=s.id AND lower(t.name)=ANY($10::text[]))
+                  AND (NOT $11 OR s.uri IS NULL OR a.portable)
+                  AND (NOT $12 OR (s.uri IS NOT NULL AND a.domain IS NOT NULL AND NOT a.portable))
+                  AND (NOT $13 OR EXISTS (SELECT 1 FROM media_attachments m WHERE m.status_id=s.id))
+                  -- Boost targets are fetched as explicit resolutions, but a visible
+                  -- live boost makes the original eligible for hashtag discovery.
+                  AND (s.ingest_provenance = 'delivery' OR EXISTS (
+                      SELECT 1 FROM statuses b
+                      JOIN accounts ba ON ba.id = b.account_id
+                      WHERE b.reblog_of_id = s.id
+                        AND b.visibility = 'public'
+                        AND b.deleted_at IS NULL -- STUBFILTER
+                        AND b.ingest_provenance = 'delivery'
+                        AND NOT account_hidden($2, b.account_id)
+                        AND NOT account_silenced(b.account_id)
+                        AND (ba.portable OR instance_domain_allowed(ba.domain))
+                  ))
+                  AND NOT account_hidden($2, s.account_id)
+                  AND NOT account_silenced(s.account_id)
+                  AND (a.portable OR instance_domain_allowed(a.domain))
+                ORDER BY st.sort_at "# + $dir + r#", st.status_id "# + $dir + r#"
+                LIMIT $5
+            ) st
+            ORDER BY st.sort_at "# + $dir + r#", st.status_id "# + $dir + r#"
+            LIMIT $5
         ) st
-        JOIN statuses s ON s.id = st.status_id
-        JOIN accounts a ON a.id = s.account_id
-        WHERE s.visibility = 'public' AND s.reblog_of_id IS NULL
-          AND s.deleted_at IS NULL -- STUBFILTER
-          -- Boost targets are fetched as explicit resolutions, but a visible
-          -- live boost makes the original eligible for hashtag discovery.
-          AND (s.ingest_provenance = 'delivery' OR EXISTS (
-              SELECT 1 FROM statuses b
-              JOIN accounts ba ON ba.id = b.account_id
-              WHERE b.reblog_of_id = s.id
-                AND b.visibility = 'public'
-                AND b.deleted_at IS NULL -- STUBFILTER
-                AND b.ingest_provenance = 'delivery'
-                AND NOT account_hidden($2, b.account_id)
-                AND NOT account_silenced(b.account_id)
-                AND (ba.portable OR instance_domain_allowed(ba.domain))
-          ))
-          AND NOT account_hidden($2, s.account_id)
-          AND NOT account_silenced(s.account_id)
-          AND (a.portable OR instance_domain_allowed(a.domain))
-        ORDER BY st.sort_at DESC, st.status_id DESC
-        LIMIT $5
+        JOIN statuses s ON s.id=st.status_id
+        WHERE s.deleted_at IS NULL -- STUBFILTER
+        ORDER BY st.sort_at "# + $dir + r#", st.status_id "# + $dir + r#"
         "#,
         tag_id,
         viewer,
         anchor_sort_at,
         anchor_id,
         limit,
+        newer_at,
+        newer_id,
+        &filters.any, &filters.all, &filters.none,
+        page.local, page.remote, page.only_media,
     )
-    .fetch_all(pool)
-    .await?;
-    Ok(statuses)
+    .fetch_all(pool).await?
+        };
+    }
+    if page.min_id.is_some() {
+        let mut rows = fetch_page!("ASC");
+        rows.reverse();
+        Ok(rows)
+    } else {
+        Ok(fetch_page!("DESC"))
+    }
 }
 
 /// A tag by name (case-insensitive), or `None` if it has never been seen.

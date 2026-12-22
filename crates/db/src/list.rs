@@ -5,7 +5,6 @@
 //! stays inactive until accepted.
 
 use sqlx::PgPool;
-use time::OffsetDateTime;
 
 use crate::status::Status;
 use crate::user::TimelineOrder;
@@ -296,24 +295,55 @@ pub async fn members_page(
     since_id: Option<i64>,
     limit: Option<i64>,
 ) -> Result<Vec<i64>, DbError> {
-    let ids = sqlx::query_scalar!(
-        r#"
+    members_page_window(
+        pool,
+        list_id,
+        crate::IdPage {
+            max_id,
+            since_id,
+            min_id: None,
+        },
+        limit,
+    )
+    .await
+}
+
+pub async fn members_page_window(
+    pool: &PgPool,
+    list_id: i64,
+    page: crate::IdPage,
+    limit: Option<i64>,
+) -> Result<Vec<i64>, DbError> {
+    macro_rules! fetch_page {
+        ($dir:tt) => {
+            sqlx::query_scalar!(
+                r#"
         SELECT account_id AS "account_id!"
         FROM list_accounts
         WHERE list_id = $1
           AND ($2::bigint IS NULL OR account_id < $2)
           AND ($3::bigint IS NULL OR account_id > $3)
-        ORDER BY account_id DESC
+        ORDER BY account_id "#
+                    + $dir
+                    + r#"
         LIMIT $4
         "#,
-        list_id,
-        max_id,
-        since_id,
-        limit,
-    )
-    .fetch_all(pool)
-    .await?;
-    Ok(ids)
+                list_id,
+                page.max_id,
+                page.min_id.or(page.since_id),
+                limit,
+            )
+            .fetch_all(pool)
+            .await?
+        };
+    }
+    if page.min_id.is_some() {
+        let mut entries = fetch_page!("ASC");
+        entries.reverse();
+        Ok(entries)
+    } else {
+        Ok(fetch_page!("DESC"))
+    }
 }
 
 /// The lists `owner_id` owns that contain `member_id` — the
@@ -355,12 +385,29 @@ pub async fn timeline(
     max_id: Option<i64>,
     limit: i64,
 ) -> Result<Vec<Status>, DbError> {
+    timeline_page(
+        pool,
+        list,
+        order,
+        &crate::status::FeedPage {
+            max_id,
+            ..Default::default()
+        },
+        limit,
+    )
+    .await
+}
+
+pub async fn timeline_page(
+    pool: &PgPool,
+    list: &List,
+    order: TimelineOrder,
+    page: &crate::status::FeedPage,
+    limit: i64,
+) -> Result<Vec<Status>, DbError> {
     match order {
-        TimelineOrder::Published => {
-            let anchor = crate::status::sort_anchor(pool, max_id).await?;
-            timeline_published(pool, list, anchor, limit).await
-        }
-        TimelineOrder::Received => timeline_received(pool, list, max_id, limit).await,
+        TimelineOrder::Published => timeline_published(pool, list, page, limit).await,
+        TimelineOrder::Received => timeline_received(pool, list, page, limit).await,
     }
 }
 
@@ -399,10 +446,12 @@ pub async fn timeline(
 async fn timeline_received(
     pool: &PgPool,
     list: &List,
-    max_id: Option<i64>,
+    page: &crate::status::FeedPage,
     limit: i64,
 ) -> Result<Vec<Status>, DbError> {
-    let statuses = sqlx::query_as!(
+    macro_rules! fetch_page {
+        ($dir:tt) => {
+            sqlx::query_as!(
         Status,
         r#"
         SELECT id AS "id!", uri, account_id AS "account_id!", content AS "content!",
@@ -504,22 +553,31 @@ async fn timeline_received(
                                   WHERE bt.id = s.reblog_of_id
                                     AND bt.in_reply_to_id IS NOT NULL))))
                   AND ($4::bigint IS NULL OR s.id < $4)
-                ORDER BY s.id DESC
+                  AND ($6::bigint IS NULL OR s.id > $6)
+                ORDER BY s.id "# + $dir + r#"
                 LIMIT $5
             ) sl
         ) merged
-        ORDER BY id DESC
+        ORDER BY id "# + $dir + r#"
         LIMIT $5
         "#,
         list.id,
         list.account_id,
         list.replies_policy,
-        max_id,
+        page.max_id,
         limit,
+        page.min_id.or(page.since_id),
     )
-    .fetch_all(pool)
-    .await?;
-    Ok(statuses)
+    .fetch_all(pool).await?
+        };
+    }
+    if page.min_id.is_some() {
+        let mut rows = fetch_page!("ASC");
+        rows.reverse();
+        Ok(rows)
+    } else {
+        Ok(fetch_page!("DESC"))
+    }
 }
 
 #[allow(
@@ -529,11 +587,16 @@ async fn timeline_received(
 async fn timeline_published(
     pool: &PgPool,
     list: &List,
-    anchor: Option<(OffsetDateTime, i64)>,
+    page: &crate::status::FeedPage,
     limit: i64,
 ) -> Result<Vec<Status>, DbError> {
-    let (anchor_sort_at, anchor_id) = anchor.unzip();
-    let statuses = sqlx::query_as!(
+    let (anchor_sort_at, anchor_id) = crate::status::sort_anchor(pool, page.max_id).await?.unzip();
+    let (newer_at, newer_id) = crate::status::sort_anchor(pool, page.min_id.or(page.since_id))
+        .await?
+        .unzip();
+    macro_rules! fetch_page {
+        ($dir:tt) => {
+            sqlx::query_as!(
         Status,
         r#"
         SELECT id AS "id!", uri, account_id AS "account_id!", content AS "content!",
@@ -635,11 +698,12 @@ async fn timeline_published(
                                   WHERE bt.id = s.reblog_of_id
                                     AND bt.in_reply_to_id IS NOT NULL))))
                   AND ($4::timestamptz IS NULL OR (s.sort_at, s.id) < ($4, $5::bigint))
-                ORDER BY s.sort_at DESC, s.id DESC
+                  AND ($7::timestamptz IS NULL OR (s.sort_at, s.id) > ($7, $8::bigint))
+                ORDER BY s.sort_at "# + $dir + r#", s.id "# + $dir + r#"
                 LIMIT $6
             ) sl
         ) merged
-        ORDER BY sort_at DESC, id DESC
+        ORDER BY sort_at "# + $dir + r#", id "# + $dir + r#"
         LIMIT $6
         "#,
         list.id,
@@ -648,10 +712,19 @@ async fn timeline_published(
         anchor_sort_at,
         anchor_id,
         limit,
+        newer_at,
+        newer_id,
     )
-    .fetch_all(pool)
-    .await?;
-    Ok(statuses)
+    .fetch_all(pool).await?
+        };
+    }
+    if page.min_id.is_some() {
+        let mut rows = fetch_page!("ASC");
+        rows.reverse();
+        Ok(rows)
+    } else {
+        Ok(fetch_page!("DESC"))
+    }
 }
 
 /// A list that should receive a status on its stream, with the owner the

@@ -2135,3 +2135,19 @@ async fn credential_state_is_owner_only_even_after_suspension(pool: PgPool) {
         StatusCode::UNAUTHORIZED
     );
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn legacy_force_login_starts_browser_bound_login(pool: PgPool) {
+    let app = test_app(pool.clone());
+    let (client, _) = app_with_token(&pool, "Legacy Login").await;
+    let uri = format!(
+        "/oauth/authorize?response_type=code&client_id={}&redirect_uri=urn:ietf:wg:oauth:2.0:oob&scope=read",
+        client.client_id
+    );
+    let login = get_page(&app, &format!("{uri}&force_login=true")).await;
+    assert_eq!(login.status, StatusCode::OK);
+    assert!(!prompt_id(&login).is_empty());
+    let ordinary = get_page(&app, &format!("{uri}&force_login=false")).await;
+    assert_eq!(ordinary.status, StatusCode::OK);
+    assert!(!ordinary.body.contains("name=\"prompt_id\""));
+}

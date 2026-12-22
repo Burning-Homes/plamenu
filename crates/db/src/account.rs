@@ -95,6 +95,8 @@ pub struct Account {
     /// `Application`, `Group`, `Organization`. `None` for local accounts and
     /// legacy rows, read as `Person`. Backs the Account entity's `group` flag.
     pub actor_type: Option<String>,
+    /// Remote address association only. Never an identity or key binding.
+    pub handle_state: String,
 }
 
 /// Which kind of actor an `acct` lookup wants. In `ActivityPub` the actor id
@@ -147,6 +149,25 @@ impl ActorClass {
 }
 
 impl Account {
+    #[must_use]
+    pub fn client_username(&self) -> std::borrow::Cow<'_, str> {
+        if self.invalid_handle() {
+            self.id.to_string().into()
+        } else {
+            self.username.as_str().into()
+        }
+    }
+
+    #[must_use]
+    pub fn invalid_handle(&self) -> bool {
+        self.handle_state == "invalidated"
+    }
+
+    #[must_use]
+    pub fn disputed_handle(&self) -> bool {
+        self.handle_state == "disputed"
+    }
+
     #[must_use]
     pub fn is_local(&self) -> bool {
         self.domain.is_none()
@@ -346,7 +367,7 @@ where
                   account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         "#,
         account_id,
         new.username,
@@ -573,7 +594,7 @@ pub async fn update_local_profile_conn(
                   account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         "#,
         account_id,
         update.display_name,
@@ -744,7 +765,7 @@ pub async fn clear_avatar<'e, E: sqlx::PgExecutor<'e>>(
                   account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         "#,
         account_id,
     )
@@ -774,7 +795,7 @@ pub async fn clear_header<'e, E: sqlx::PgExecutor<'e>>(
                   account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         "#,
         account_id,
     )
@@ -801,7 +822,7 @@ pub async fn set_aliases(
                   account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         "#,
         account_id,
         aliases,
@@ -830,7 +851,7 @@ pub async fn set_moved_to<'e, E: sqlx::PgExecutor<'e>>(
                   account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         "#,
         account_id,
         moved_to_uri,
@@ -843,6 +864,19 @@ pub async fn set_moved_to<'e, E: sqlx::PgExecutor<'e>>(
 /// Inserts or refreshes a remote account, keyed by actor URI. Used both when
 /// dereferencing actors and when re-fetching after a key rotation.
 pub async fn upsert_remote(pool: &PgPool, data: RemoteAccountData<'_>) -> Result<Account, DbError> {
+    upsert_remote_bound(pool, data, None).await
+}
+
+/// Only a completed `WebFinger` lookup may change a known address. Serialize
+/// competing URI claims by address, including concurrent first inserts.
+pub async fn upsert_remote_bound(
+    pool: &PgPool,
+    data: RemoteAccountData<'_>,
+    advertised: Option<&[String]>,
+) -> Result<Account, DbError> {
+    if advertised.is_some_and(|uris| !uris.iter().any(|uri| uri == data.uri)) {
+        return Err(DbError::Protocol("handle does not advertise actor".into()));
+    }
     // Snowflake id for the INSERT branch; on the ON CONFLICT update branch the
     // existing row's id is kept, so it is unused there. Generated once so a
     // race retry (see `upsert_racing`) does not burn ids.
@@ -850,11 +884,38 @@ pub async fn upsert_remote(pool: &PgPool, data: RemoteAccountData<'_>) -> Result
     let data = &data;
     // Boxed so the retry closure's (sizeable) query future doesn't bloat
     // every caller up the ingest chain (clippy::large_futures).
-    let account = crate::upsert_racing(move || Box::pin(async move {
-        // The upsert's row lock serializes concurrent ingests of the same
-        // actor before either replaces the `account_fields` rows.
-        let mut tx = pool.begin().await?;
-        let mut account = sqlx::query_as!(
+    let account = crate::upsert_racing(move || {
+        Box::pin(async move {
+            // The upsert's row lock serializes concurrent ingests of the same
+            // actor before either replaces the `account_fields` rows.
+            let mut tx = pool.begin().await?;
+            if advertised.is_some() {
+                sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended(lower($1), 232))")
+                    .bind(format!("{}@{}", data.username, data.domain))
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            let mut account = write_remote_row(&mut tx, new_id, data, advertised.is_some()).await?;
+            if let Some(uris) = advertised {
+                verify_claim(&mut tx, &mut account, uris).await?;
+            }
+            replace_fields(&mut tx, account.id, &data.fields).await?;
+            account.fields = fields_json_of(&mut tx, account.id).await?;
+            tx.commit().await?;
+            Ok(account)
+        })
+    })
+    .await?;
+    Ok(account)
+}
+
+async fn write_remote_row(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    new_id: i64,
+    data: &RemoteAccountData<'_>,
+    verified: bool,
+) -> Result<Account, sqlx::Error> {
+    let account = sqlx::query_as!(
             Account,
             r#"
         INSERT INTO accounts (id, username, domain, display_name, note, public_key,
@@ -870,8 +931,8 @@ pub async fn upsert_remote(pool: &PgPool, data: RemoteAccountData<'_>) -> Result
                 coalesce($23, TRUE), coalesce($24, TRUE), coalesce($25, TRUE), $26,
                 $27, $28, coalesce($29, now()))
         ON CONFLICT (uri) WHERE uri IS NOT NULL DO UPDATE SET
-            username = EXCLUDED.username,
-            domain = EXCLUDED.domain,
+            username = CASE WHEN $30 THEN EXCLUDED.username ELSE accounts.username END,
+            domain = CASE WHEN $30 THEN EXCLUDED.domain ELSE accounts.domain END,
             display_name = EXCLUDED.display_name,
             note = EXCLUDED.note,
             public_key = EXCLUDED.public_key,
@@ -907,7 +968,7 @@ pub async fn upsert_remote(pool: &PgPool, data: RemoteAccountData<'_>) -> Result
                   account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         "#,
             new_id,
             data.username,
@@ -938,16 +999,101 @@ pub async fn upsert_remote(pool: &PgPool, data: RemoteAccountData<'_>) -> Result
             data.avatar_description,
             data.header_description,
             data.created_at,
+            verified,
         )
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut **tx)
         .await?;
-        replace_fields(&mut tx, account.id, &data.fields).await?;
-        account.fields = fields_json_of(&mut tx, account.id).await?;
-        tx.commit().await?;
-        Ok(account)
-    }))
-    .await?;
     Ok(account)
+}
+
+/// One origin can explicitly advertise many people and groups. Only an
+/// omitted actor in the same class is challenged. A challenge is reversible
+/// and cannot itself authorize routing or transfer any relationships.
+async fn verify_claim(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    account: &mut Account,
+    uris: &[String],
+) -> Result<(), sqlx::Error> {
+    sqlx::query!("UPDATE accounts SET handle_state='verified',handle_challenge=NULL,last_webfingered_at=now()
+        WHERE id=$1 AND domain IS NOT NULL AND NOT portable", account.id).execute(&mut **tx).await?;
+    account.handle_state = "verified".into();
+    sqlx::query!(
+        "UPDATE accounts SET handle_state='disputed',handle_challenge=$1
+        WHERE lower(username)=lower($2) AND lower(domain)=lower($3) AND NOT portable
+          AND NOT is_internal AND deleted_at IS NULL AND suspended_at IS NULL
+          AND (coalesce(actor_type,'Person')='Group')=$4
+          AND handle_state <> 'invalidated' AND uri IS NOT NULL AND NOT (uri=ANY($5))",
+        account.id,
+        account.username,
+        account.domain,
+        account.is_group(),
+        uris
+    )
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// A positive discovery result with an unavailable competing actor cannot
+/// authorize replacement or delivery. A self-challenge has no verified
+/// successor and is cleared only by fresh proof.
+pub async fn defer_recipient(pool: &PgPool, prior: &Account) -> Result<bool, DbError> {
+    let result = sqlx::query!(
+        "UPDATE accounts SET handle_state='disputed',handle_challenge=id
+        WHERE id=$1 AND username=$2 AND domain=$3 AND NOT portable
+          AND handle_state IN ('unverified','verified') AND suspended_at IS NULL
+          AND updated_at=$4",
+        prior.id,
+        prior.username,
+        prior.domain,
+        prior.updated_at
+    )
+    .execute(pool)
+    .await?;
+    Ok(result.rows_affected() == 1)
+}
+
+/// Snapshot pending evidence without holding a transaction across the network.
+pub async fn disputed_actors(pool: &PgPool, claimant: i64) -> Result<Vec<(i64, String)>, DbError> {
+    Ok(sqlx::query_as("SELECT id,uri FROM accounts WHERE handle_challenge=$1 AND handle_state='disputed' AND uri IS NOT NULL AND suspended_at IS NULL ORDER BY id LIMIT 8")
+        .bind(claimant).fetch_all(pool).await?)
+}
+
+/// Repair the previous actor's address without applying profile or key
+/// material from a conflict probe. The former binding may have changed
+/// while the probe was in flight.
+pub async fn recover_address(
+    pool: &PgPool,
+    old: i64,
+    claimant: i64,
+    username: &str,
+    domain: &str,
+) -> Result<(), DbError> {
+    sqlx::query!(
+        "UPDATE accounts SET username=$3,domain=$4,url=NULL,handle_state='verified',
+        last_webfingered_at=now(),handle_challenge=NULL,updated_at=now()
+        WHERE id=$1 AND handle_challenge=$2 AND handle_state='disputed'
+          AND NOT portable AND suspended_at IS NULL",
+        old,
+        claimant,
+        username,
+        domain
+    )
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// A delayed response cannot invalidate an actor whose address has since
+/// recovered or changed. Keep its last known handle for profile revalidation.
+pub async fn invalidate_claim(pool: &PgPool, old: i64, claimant: i64) -> Result<bool, DbError> {
+    let result=sqlx::query!("UPDATE accounts a SET handle_state='invalidated',handle_challenge=NULL
+        FROM accounts b WHERE a.id=$1 AND b.id=$2 AND a.handle_challenge=b.id
+        AND a.handle_state='disputed' AND b.handle_state='verified'
+        AND lower(a.username)=lower(b.username) AND lower(a.domain)=lower(b.domain)
+        AND (coalesce(a.actor_type,'Person')='Group')=(coalesce(b.actor_type,'Person')='Group')
+        AND NOT a.portable AND NOT b.portable AND a.suspended_at IS NULL AND b.suspended_at IS NULL",old,claimant).execute(pool).await?;
+    Ok(result.rows_affected() == 1)
 }
 
 /// Whether a stored remote account's `acct ↔ actor` mapping should be
@@ -958,7 +1104,7 @@ pub async fn upsert_remote(pool: &PgPool, data: RemoteAccountData<'_>) -> Result
 pub async fn webfinger_is_stale(pool: &PgPool, account_id: i64) -> Result<bool, DbError> {
     let stale = sqlx::query_scalar!(
         r#"
-        SELECT (last_webfingered_at IS NULL
+        SELECT (handle_state IN ('disputed','invalidated') OR last_webfingered_at IS NULL
                 OR last_webfingered_at < now() - interval '1 day') AS "stale!"
         FROM accounts WHERE id = $1
         "#,
@@ -974,7 +1120,7 @@ pub async fn webfinger_is_stale(pool: &PgPool, account_id: i64) -> Result<bool, 
 /// resetting its staleness clock.
 pub async fn touch_webfingered(pool: &PgPool, account_id: i64) -> Result<(), DbError> {
     sqlx::query!(
-        "UPDATE accounts SET last_webfingered_at = now() WHERE id = $1",
+        "UPDATE accounts SET last_webfingered_at = now() WHERE id = $1 AND handle_state NOT IN ('invalidated','disputed')",
         account_id,
     )
     .execute(pool)
@@ -1082,7 +1228,7 @@ pub async fn find_local_by_username<'e, E: sqlx::PgExecutor<'e>>(
                account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         FROM accounts
         WHERE domain IS NULL AND NOT is_internal
           AND lower(username) = lower($1)
@@ -1110,7 +1256,7 @@ pub async fn find_public_local_by_username(
                account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         FROM accounts
         WHERE domain IS NULL AND NOT is_internal
           AND lower(username) = lower($1)
@@ -1145,7 +1291,7 @@ pub async fn find_local_account_by_username(
                account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         FROM accounts
         WHERE (domain IS NULL OR portable) AND NOT is_internal
           AND lower(username) = lower($1)
@@ -1173,7 +1319,7 @@ pub async fn find_public_local_account_by_username(
                account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         FROM accounts
         WHERE (domain IS NULL OR portable) AND NOT is_internal
           AND lower(username) = lower($1)
@@ -1205,7 +1351,7 @@ pub async fn find_by_uri<'e, E: sqlx::PgExecutor<'e>>(
                account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         FROM accounts
         WHERE uri = $1
         "#,
@@ -1229,7 +1375,7 @@ pub async fn find_by_url(pool: &PgPool, url: &str) -> Result<Option<Account>, Db
                account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         FROM accounts
         WHERE url = $1
         ORDER BY id
@@ -1242,9 +1388,20 @@ pub async fn find_by_url(pool: &PgPool, url: &str) -> Result<Option<Account>, Db
     Ok(account)
 }
 
+/// Multiple candidates are useful for discovery, but a singular lookup
+/// must never route to an arbitrary actor or a disputed address.
+#[must_use]
+pub fn unique_recipient(mut rows: Vec<Account>) -> Option<Account> {
+    if rows.len() == 1 && !rows[0].disputed_handle() {
+        rows.pop()
+    } else {
+        None
+    }
+}
+
 /// Looks up known remote accounts for `username@domain`, case-insensitively,
-/// filtered to the requested [`ActorClass`]. Ordered oldest-id first so a
-/// singular pick is deterministic. A handle usually maps to one actor, but a
+/// filtered to the requested [`ActorClass`]. Stable discovery order is independent
+/// of single-recipient selection. A handle usually maps to one actor, but a
 /// Lemmy-style host can answer with both a Person and a Group (distinct `uri`s),
 /// so this returns every match and the caller filters by intent.
 pub async fn find_remote_by_acct_class(
@@ -1253,6 +1410,20 @@ pub async fn find_remote_by_acct_class(
     domain: &str,
     class: ActorClass,
 ) -> Result<Vec<Account>, DbError> {
+    if domain.eq_ignore_ascii_case("handle.invalid") {
+        let Ok(id) = username.parse::<i64>() else {
+            return Ok(vec![]);
+        };
+        return Ok(find_by_id(pool, id)
+            .await?
+            .filter(|a| {
+                a.invalid_handle()
+                    && username == id.to_string()
+                    && class.matches(a.actor_type.as_deref())
+            })
+            .into_iter()
+            .collect());
+    }
     let accounts = sqlx::query_as!(
         Account,
         r#"
@@ -1262,9 +1433,9 @@ pub async fn find_remote_by_acct_class(
                account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         FROM accounts
-        WHERE NOT is_internal
+        WHERE NOT is_internal AND handle_state <> 'invalidated'
           AND lower(username) = lower($1) AND lower(domain) = lower($2)
           AND ($3 = 'any'
                OR ($3 = 'group'  AND actor_type = 'Group')
@@ -1290,20 +1461,15 @@ pub async fn find_remote_by_acct_all(
     find_remote_by_acct_class(pool, username, domain, ActorClass::Any).await
 }
 
-/// The known person-like remote actor for `username@domain` (the deterministic
-/// oldest one if a host somehow serves several), or `None`. This is the
-/// Mastodon-compatible reading of a bare `@name@host` handle.
+/// The unique, undisputed person-like actor for `@name@host`, or `None`.
 pub async fn find_remote_person_by_acct(
     pool: &PgPool,
     username: &str,
     domain: &str,
 ) -> Result<Option<Account>, DbError> {
-    Ok(
-        find_remote_by_acct_class(pool, username, domain, ActorClass::PersonLike)
-            .await?
-            .into_iter()
-            .next(),
-    )
+    Ok(unique_recipient(
+        find_remote_by_acct_class(pool, username, domain, ActorClass::PersonLike).await?,
+    ))
 }
 
 /// The known Group remote actor for `username@domain` (a Lemmy/Mbin community),
@@ -1313,12 +1479,9 @@ pub async fn find_remote_group_by_acct(
     username: &str,
     domain: &str,
 ) -> Result<Option<Account>, DbError> {
-    Ok(
-        find_remote_by_acct_class(pool, username, domain, ActorClass::Group)
-            .await?
-            .into_iter()
-            .next(),
-    )
+    Ok(unique_recipient(
+        find_remote_by_acct_class(pool, username, domain, ActorClass::Group).await?,
+    ))
 }
 
 /// Looks up an account by primary key (delivery jobs reference signers by id).
@@ -1336,7 +1499,7 @@ pub async fn find_by_id<'e, E: PgExecutor<'e>>(
                account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         FROM accounts
         WHERE id = $1
         "#,
@@ -1362,7 +1525,7 @@ pub async fn find_publicly_available_by_id<'e, E: PgExecutor<'e>>(
                account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         FROM accounts
         WHERE id = $1
           AND NOT EXISTS (
@@ -1397,7 +1560,7 @@ pub async fn find_by_ids<'e, E: sqlx::PgExecutor<'e>>(
                account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         FROM accounts
         WHERE id = ANY($1)
         "#,
@@ -1427,7 +1590,7 @@ pub async fn find_publicly_available_by_ids(
                account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         FROM accounts
         WHERE id = ANY($1)
           AND NOT EXISTS (
@@ -1462,7 +1625,7 @@ pub async fn find_local_by_usernames(
                account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         FROM accounts
         WHERE domain IS NULL AND NOT is_internal
           AND lower(username) = ANY($1)
@@ -1489,7 +1652,7 @@ pub async fn find_local_accounts_by_usernames(
                account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         FROM accounts
         WHERE (domain IS NULL OR portable) AND NOT is_internal
           AND lower(username) = ANY($1)
@@ -1518,7 +1681,7 @@ pub async fn find_by_uris(pool: &PgPool, uris: &[&str]) -> Result<Vec<Account>, 
                account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         FROM accounts
         WHERE uri = ANY($1)
         "#,
@@ -1617,7 +1780,7 @@ pub async fn find_by_key_id(pool: &PgPool, key_id: &str) -> Result<Option<Accoun
                account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type
+                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         FROM accounts
         WHERE public_key_id = $1
         "#,
@@ -1678,12 +1841,13 @@ pub async fn search(pool: &PgPool, params: &AccountSearch<'_>) -> Result<Vec<Acc
                a.discoverable, a.feature_approval_policy, a.is_bot, a.indexable, a.hide_collections,
                a.avatar_description, a.header_description,
                a.suspended_at, a.silenced_at, a.sensitized_at, a.suspension_origin,
-               a.show_media, a.show_media_replies, a.show_featured, a.memorial, a.actor_type
+               a.show_media, a.show_media_replies, a.show_featured, a.memorial, a.actor_type, a.handle_state
         FROM accounts a
         LEFT JOIN follows f ON NOT f.pending
              AND ((f.account_id = a.id AND f.target_account_id = $2)
                   OR (f.account_id = $2 AND f.target_account_id = a.id))
         WHERE NOT a.is_internal
+          AND a.handle_state NOT IN ('invalidated','disputed')
           AND a.suspended_at IS NULL
           AND NOT EXISTS (
                 SELECT 1
@@ -1980,7 +2144,7 @@ pub async fn self_destruct_pending(pool: &PgPool, limit: i64) -> Result<Vec<Acco
                account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                avatar_description, header_description,
                suspended_at, silenced_at, sensitized_at, suspension_origin,
-               show_media, show_media_replies, show_featured, memorial, actor_type
+               show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
         FROM accounts
         WHERE domain IS NULL AND suspended_at IS NULL
         ORDER BY id ASC
@@ -3199,7 +3363,7 @@ mod tests {
     }
 
     /// Even two remote actors of the *same* type sharing a handle coexist by
-    /// `uri`; the singular person lookup picks the deterministic oldest.
+    /// `uri`; a singular lookup cannot safely choose between them.
     #[sqlx::test]
     async fn same_type_remote_actors_coexist_by_uri(pool: PgPool) {
         let first = upsert_remote(
@@ -3231,11 +3395,13 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(all.len(), 2);
-        let picked = find_remote_person_by_acct(&pool, "twin", "remote.example")
-            .await
-            .unwrap()
-            .unwrap();
-        assert_eq!(picked.id, first.id, "oldest id wins, deterministically");
+        assert!(all.iter().any(|a| a.id == first.id));
+        assert!(
+            find_remote_person_by_acct(&pool, "twin", "remote.example")
+                .await
+                .unwrap()
+                .is_none()
+        );
     }
 
     /// A local user and a local group can never collide: the local namespace

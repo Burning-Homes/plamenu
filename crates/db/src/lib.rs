@@ -146,6 +146,14 @@ pub mod webhook;
 pub mod webxdc;
 
 pub use sqlx::PgPool;
+
+/// Exclusive row-ID bounds shared by social graph and interaction pages.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct IdPage {
+    pub max_id: Option<i64>,
+    pub since_id: Option<i64>,
+    pub min_id: Option<i64>,
+}
 pub use sqlx::postgres::PgListener;
 use sqlx::postgres::PgPoolOptions;
 // `PgConnection`/`PgExecutor` are re-exported so the server crate can thread a

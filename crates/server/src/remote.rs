@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use plamenu_ap::acct::Acct;
 use plamenu_ap::actor::{GroupModerators, RemoteActor, image_url, is_moderator_affiliation};
-use plamenu_db::account::{self, Account, RemoteAccountData, upsert_remote};
+use plamenu_db::account::{self, Account, RemoteAccountData, upsert_remote_bound};
 use plamenu_db::actor_key::{self, NewPublicKey};
 use plamenu_db::group::PostingPolicy;
 use plamenu_db::{
@@ -328,7 +328,7 @@ async fn resolved_remote_public_keys(
 async fn store_remote_actor_with_resolved_keys(
     state: &AppState,
     actor: &RemoteActor,
-    verified_acct: Option<&Acct>,
+    verified_acct: Option<&ResolvedAcct>,
 ) -> Result<Account, DbError> {
     if let Some(previous) = account::find_by_uri(&state.pool, &actor.id).await?
         && previous.suspended()
@@ -348,16 +348,18 @@ async fn store_remote_actor_with_resolved_keys(
 async fn store_remote_actor_using_keys(
     pool: &PgPool,
     actor: &RemoteActor,
-    verified_acct: Option<&Acct>,
+    verified_acct: Option<&ResolvedAcct>,
     keys: &[NewPublicKey],
 ) -> Result<Account, DbError> {
-    if let Some(acct) = verified_acct {
+    if let Some(resolution) = verified_acct {
+        let acct = &resolution.acct;
         return store_remote_actor_with_handle(
             pool,
             actor,
             acct.username(),
             acct.domain(),
             Some(keys),
+            Some(resolution),
         )
         .await;
     }
@@ -368,6 +370,7 @@ async fn store_remote_actor_using_keys(
             &previous.username,
             previous.domain.as_deref().unwrap_or_default(),
             Some(keys),
+            None,
         )
         .await;
     }
@@ -378,15 +381,25 @@ async fn store_remote_actor_using_keys(
             acct.username(),
             acct.domain(),
             Some(keys),
+            None,
         )
         .await;
     }
     let domain = host_of(&actor.id).unwrap_or_default();
     if actor.preferred_username.is_empty() {
         let fallback = no_acct_username(&actor.id);
-        return store_remote_actor_with_handle(pool, actor, &fallback, domain, Some(keys)).await;
+        return store_remote_actor_with_handle(pool, actor, &fallback, domain, Some(keys), None)
+            .await;
     }
-    store_remote_actor_with_handle(pool, actor, &actor.preferred_username, domain, Some(keys)).await
+    store_remote_actor_with_handle(
+        pool,
+        actor,
+        &actor.preferred_username,
+        domain,
+        Some(keys),
+        None,
+    )
+    .await
 }
 
 fn primary_rsa<'a>(keys: &'a [NewPublicKey], actor: &'a RemoteActor) -> (&'a str, &'a str) {
@@ -425,6 +438,7 @@ pub async fn store_remote_actor(pool: &PgPool, actor: &RemoteActor) -> Result<Ac
             &previous.username,
             previous.domain.as_deref().unwrap_or_default(),
             None,
+            None,
         )
         .await;
     }
@@ -439,9 +453,9 @@ pub async fn store_remote_actor(pool: &PgPool, actor: &RemoteActor) -> Result<Ac
     // `(username, domain)` uniqueness slot.
     if actor.preferred_username.is_empty() {
         let fallback = no_acct_username(&actor.id);
-        return store_remote_actor_with_handle(pool, actor, &fallback, domain, None).await;
+        return store_remote_actor_with_handle(pool, actor, &fallback, domain, None, None).await;
     }
-    store_remote_actor_with_handle(pool, actor, &actor.preferred_username, domain, None).await
+    store_remote_actor_with_handle(pool, actor, &actor.preferred_username, domain, None, None).await
 }
 
 fn claimed_acct(actor: &RemoteActor) -> Option<Acct> {
@@ -480,9 +494,103 @@ pub async fn store_remote_actor_from_resolution(
             resolved.acct, actor.id
         )));
     }
-    let stored = store_remote_actor_with_resolved_keys(state, actor, Some(&resolved.acct)).await?;
-    account::touch_webfingered(&state.pool, stored.id).await?;
+    if state.config.is_local_domain(resolved.acct.domain())
+        || resolved.acct.domain() == "handle.invalid"
+    {
+        return Err(DbError::Protocol(
+            "remote actor cannot claim a reserved address".into(),
+        ));
+    }
+    // An unrelated WebFinger endpoint cannot rename an already known
+    // actor by pointing at its public URL. The actor must itself claim the
+    // new address (or explicitly confirm it through a canonical redirect).
+    if let Some(previous) = account::find_by_uri(&state.pool, &actor.id).await?
+        && !same_account_handle(&previous, &resolved.acct)
+        && claimed_acct(actor).as_ref() != Some(&resolved.acct)
+    {
+        return Err(DbError::Protocol(
+            "actor did not claim the new address".into(),
+        ));
+    }
+    let stored = store_remote_actor_with_resolved_keys(state, actor, Some(resolved)).await?;
+    if !stored.suspended() && stored.handle_state == "verified" {
+        Box::pin(recheck_conflicts(state, &stored, resolved)).await?;
+    }
     Ok(stored)
+}
+
+/// Confirm a suspected reassignment independently. Fetch the displaced
+/// actor by stable URI first: it may already have a new verified address.
+/// An unavailable origin leaves the association disputed and retriable.
+/// Never recurse through conflicts or hold a database lock during HTTP.
+async fn recheck_conflicts(
+    state: &AppState,
+    claimant: &Account,
+    first: &ResolvedAcct,
+) -> Result<(), DbError> {
+    let pending = account::disputed_actors(&state.pool, claimant.id).await?;
+    if pending.is_empty() {
+        return Ok(());
+    }
+    let Some(new_uri) = claimant.uri.as_deref() else {
+        return Ok(());
+    };
+    let mut displaced = Vec::new();
+    for (id, uri) in pending {
+        if !crate::instance_policy::can_federate_url(&state.pool, &state.config.domain, &uri)
+            .await?
+        {
+            continue;
+        }
+        match state.federation.fetch_actor(&uri).await {
+            Ok(old) if old.id == uri => {
+                if let Some(address) = claimed_acct(&old)
+                    && address != first.acct
+                    && address.domain() != "handle.invalid"
+                    && !state.config.is_local_domain(address.domain())
+                    && crate::instance_policy::can_federate_domain(
+                        &state.pool,
+                        &state.config.domain,
+                        address.domain(),
+                    )
+                    .await?
+                    && let Ok(other) = state.federation.resolve_acct(&address).await
+                    && other.acct == address
+                    && resolution_names_actor(&other, &uri)
+                {
+                    // Use only the verified address change. An old profile
+                    // fetched for this check must not replace stored keys.
+                    account::recover_address(
+                        &state.pool,
+                        id,
+                        claimant.id,
+                        address.username(),
+                        address.domain(),
+                    )
+                    .await?;
+                    continue;
+                }
+                displaced.push((id, uri));
+            }
+            Err(plamenu_federation::FederationError::Status(410)) => displaced.push((id, uri)),
+            _ => {}
+        }
+    }
+    if displaced.is_empty() {
+        return Ok(());
+    }
+    let Ok(second) = state.federation.resolve_acct(&first.acct).await else {
+        return Ok(());
+    };
+    if second.acct != first.acct || !resolution_names_actor(&second, new_uri) {
+        return Ok(());
+    }
+    for (id, uri) in displaced {
+        if !resolution_names_actor(&second, &uri) {
+            account::invalidate_claim(&state.pool, id, claimant.id).await?;
+        }
+    }
+    Ok(())
 }
 
 /// Central remote actor refresh policy. Actor URI is immutable identity;
@@ -504,19 +612,22 @@ pub async fn refresh_remote_actor(
         return store_remote_actor_with_resolved_keys(state, actor, None).await;
     };
 
-    if previous
-        .as_ref()
-        .is_some_and(|account| same_account_handle(account, &claimed))
-    {
+    if previous.as_ref().is_some_and(|account| {
+        same_account_handle(account, &claimed)
+            && !account.invalid_handle()
+            && !account.disputed_handle()
+    }) {
         return store_remote_actor_with_resolved_keys(state, actor, None).await;
     }
 
-    let permitted = crate::instance_policy::can_federate_domain(
-        &state.pool,
-        &state.config.domain,
-        claimed.domain(),
-    )
-    .await?;
+    let permitted = !state.config.is_local_domain(claimed.domain())
+        && claimed.domain() != "handle.invalid"
+        && crate::instance_policy::can_federate_domain(
+            &state.pool,
+            &state.config.domain,
+            claimed.domain(),
+        )
+        .await?;
     if permitted {
         match state.federation.resolve_acct(&claimed).await {
             Ok(resolved) if resolution_names_actor(&resolved, &actor.id) => {
@@ -602,7 +713,7 @@ pub async fn store_remote_actor_as(
     actor: &RemoteActor,
     acct: &Acct,
 ) -> Result<Account, DbError> {
-    store_remote_actor_with_handle(pool, actor, acct.username(), acct.domain(), None).await
+    store_remote_actor_with_handle(pool, actor, acct.username(), acct.domain(), None, None).await
 }
 
 /// Re-checks a remote actor's rel="me" links when a refresh leaves a URL
@@ -637,6 +748,7 @@ async fn store_remote_actor_with_handle(
     username: &str,
     domain: &str,
     resolved_keys: Option<&[NewPublicKey]>,
+    resolution: Option<&ResolvedAcct>,
 ) -> Result<Account, DbError> {
     // FEP-844e capability learning (the primary RFC 9421 signal): an actor that
     // advertises rfc9421 in its `implements` declares its host can verify our
@@ -741,7 +853,13 @@ async fn store_remote_actor_with_handle(
             .await?
             .unwrap_or_else(|| prev_account.clone()));
     }
-    let stored = upsert_remote(
+    let advertised = resolution.map(|r| {
+        r.candidates
+            .iter()
+            .map(|c| c.actor_uri.clone())
+            .collect::<Vec<_>>()
+    });
+    let stored = upsert_remote_bound(
         pool,
         RemoteAccountData {
             username,
@@ -774,6 +892,7 @@ async fn store_remote_actor_with_handle(
             memorial: actor.memorial,
             actor_type: actor.actor_type(),
         },
+        advertised.as_deref(),
     )
     .await?;
     // A new account arriving already suspended is created (Mastodon does),
@@ -939,6 +1058,8 @@ fn moderators_collection_uri(actor: &RemoteActor) -> Option<&str> {
 /// [`REFRESH_MIN_INTERVAL`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum RefreshKind {
+    /// Revalidate a retired or disputed address by stable actor URI.
+    Handle,
     /// The actor's `featuredTags` collection ([`spawn_featured_tags_sync`]).
     FeaturedTags,
     /// The actor's `outbox` `totalItems` status count ([`spawn_outbox_stats_sync`]).
@@ -1108,6 +1229,36 @@ pub fn spawn_featured_tags_sync(state: &AppState, account: &Account, collection_
         let _guard = guard;
         if let Err(error) = sync_featured_tags(&state, account_id, &uri).await {
             tracing::debug!(uri, error = %error, "featured-tags sync failed");
+        }
+    });
+}
+
+/// Signed-in profile visits can repair an address after an origin cache
+/// expires. Use the stable URI, never the current owner of the old name.
+pub(crate) fn refresh_handle_on_view(state: &AppState, account: &Account) {
+    if account.suspended() || !(account.invalid_handle() || account.disputed_handle()) {
+        return;
+    }
+    let Some(uri) = account.uri.clone() else {
+        return;
+    };
+    let Some(guard) = state
+        .remote_refresh
+        .try_admit(account.id, RefreshKind::Handle)
+    else {
+        return;
+    };
+    let state = state.clone();
+    tokio::spawn(async move {
+        let _guard = guard;
+        if matches!(
+            crate::instance_policy::can_federate_url(&state.pool, &state.config.domain, &uri).await,
+            Ok(true)
+        ) && let Ok(actor) = state.federation.fetch_actor(&uri).await
+            && actor.id == uri
+            && let Err(error) = refresh_remote_actor(&state, &actor).await
+        {
+            tracing::debug!(%error,"profile handle refresh deferred");
         }
     });
 }
@@ -1381,6 +1532,27 @@ fn candidate_matches_class(
     }
 }
 
+/// Do not let a partially fetched candidate set reduce an ambiguous
+/// address to one deliverable actor. A network failure for the same URI
+/// alone is harmless and keeps the previous binding.
+async fn guard_incomplete_lookup(
+    state: &AppState,
+    rows: &mut [Account],
+    unavailable: &[&plamenu_federation::WebfingerCandidate],
+) -> Result<(), DbError> {
+    for row in rows {
+        let class = account::ActorClass::of(row.actor_type.as_deref());
+        if unavailable
+            .iter()
+            .any(|c| candidate_matches_class(class, c) && row.uri.as_deref() != Some(&c.actor_uri))
+            && account::defer_recipient(&state.pool, row).await?
+        {
+            row.handle_state = "disputed".into();
+        }
+    }
+    Ok(())
+}
+
 /// A cached handle lookup shared by the API and native profile routes. IDNA
 /// normalization must precede local-domain checks and database matching.
 pub(crate) async fn find_known_account(
@@ -1397,11 +1569,17 @@ pub(crate) async fn find_known_account(
     if state.config.is_local_domain(acct.domain()) {
         return account::find_public_local_account_by_username(&state.pool, acct.username()).await;
     }
-    if !group_wanted
-        && let Some(person) =
-            account::find_remote_person_by_acct(&state.pool, acct.username(), acct.domain()).await?
-    {
-        return Ok(Some(person));
+    if !group_wanted {
+        let people = account::find_remote_by_acct_class(
+            &state.pool,
+            acct.username(),
+            acct.domain(),
+            account::ActorClass::PersonLike,
+        )
+        .await?;
+        if !people.is_empty() {
+            return Ok(account::unique_recipient(people));
+        }
     }
     account::find_remote_group_by_acct(&state.pool, acct.username(), acct.domain()).await
 }
@@ -1445,6 +1623,9 @@ pub async fn resolve_remote_accounts(
     let cached =
         account::find_remote_by_acct_class(&state.pool, acct.username(), acct.domain(), class)
             .await?;
+    if acct.domain() == "handle.invalid" {
+        return Ok(cached);
+    }
     // All cached-and-fresh short-circuits: the 1-day TTL throttles re-discovery.
     let mut all_fresh = !cached.is_empty();
     for known in &cached {
@@ -1481,6 +1662,7 @@ pub async fn resolve_remote_accounts(
     // actor's real type, so a hostile hint cannot pass a wrong actor off as the
     // class. Failures are per-candidate: one bad fetch never drops the rest.
     let mut fresh: Vec<Account> = Vec::new();
+    let mut unavailable = Vec::new();
     for candidate in &resolved.candidates {
         if !candidate_matches_class(class, candidate) {
             continue;
@@ -1502,6 +1684,7 @@ pub async fn resolve_remote_accounts(
         let actor = match state.federation.fetch_actor(&candidate.actor_uri).await {
             Ok(actor) => actor,
             Err(error) => {
+                unavailable.push(candidate);
                 tracing::debug!(
                     acct = %resolved.acct,
                     actor_uri = %candidate.actor_uri,
@@ -1516,7 +1699,8 @@ pub async fn resolve_remote_accounts(
         if !class.matches(actor.actor_type()) {
             continue;
         }
-        if !resolution_names_actor(&resolved, &actor.id) {
+        if candidate.actor_uri != actor.id {
+            unavailable.push(candidate);
             tracing::warn!(
                 acct = %resolved.acct,
                 actor_uri = %actor.id,
@@ -1541,6 +1725,7 @@ pub async fn resolve_remote_accounts(
                 fresh.push(account);
             }
             Err(error) => {
+                unavailable.push(candidate);
                 tracing::warn!(
                     acct = %resolved.acct,
                     actor_uri = %candidate.actor_uri,
@@ -1550,19 +1735,27 @@ pub async fn resolve_remote_accounts(
             }
         }
     }
-    // Never drop a known actor because refreshing a *different* one failed, or
-    // because WebFinger transiently stopped advertising it: keep cached rows
-    // that weren't just refreshed.
-    for known in cached {
-        if !fresh.iter().any(|a| a.id == known.id) {
-            fresh.push(known);
-        }
-    }
-    Ok(fresh)
+    // Re-read after reconciliation: a pre-fetch snapshot may contain
+    // retired rows, a newly disputed address or an actor that moved.
+    let mut current = account::find_remote_by_acct_class(
+        &state.pool,
+        resolved.acct.username(),
+        resolved.acct.domain(),
+        class,
+    )
+    .await?;
+    guard_incomplete_lookup(state, &mut current, &unavailable).await?;
+    current.sort_by_key(|a| {
+        fresh
+            .iter()
+            .position(|f| f.id == a.id)
+            .unwrap_or(usize::MAX)
+    });
+    Ok(current)
 }
 
 /// Resolves `user@domain` to a single stored account of `class` — the
-/// deterministic oldest match — fetching it through `WebFinger` if unknown.
+/// unique active match — fetching it through `WebFinger` if unknown.
 /// `None` when nothing of that class resolves (best effort). This is the
 /// Mastodon-compatible reading of a `@name@host` (`PersonLike`) or `!name@host`
 /// (Group) handle.
@@ -1571,10 +1764,9 @@ pub async fn resolve_remote_account(
     acct: &Acct,
     class: account::ActorClass,
 ) -> Result<Option<Account>, DbError> {
-    Ok(resolve_remote_accounts(state, acct, class)
-        .await?
-        .into_iter()
-        .min_by_key(|account| account.id))
+    Ok(account::unique_recipient(
+        resolve_remote_accounts(state, acct, class).await?,
+    ))
 }
 
 /// `https://host[:port]/...` → `host[:port]` — plus the same for `http://`

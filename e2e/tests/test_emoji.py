@@ -42,7 +42,11 @@ def test_emoji_federates_from_mastodon(alice, plamenu_user, cli, db, marker):
             lambda: db.status_id_containing(marker),
             desc="the Mastodon post to arrive in plamenu's statuses table",
         )
-        image_url = db.emoji_image_url(shortcode, config.MASTODON_DOMAIN)
+        # The status and its Emoji tags are persisted in separate transactions.
+        image_url = wait_for(
+            lambda: db.emoji_image_url(shortcode, config.MASTODON_DOMAIN),
+            desc="the inbound Emoji tag to be stored with its image URL",
+        )
         assert image_url and image_url.startswith("https://"), (
             f"emoji row missing or imageless: {image_url!r}"
         )

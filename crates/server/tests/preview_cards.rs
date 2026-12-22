@@ -705,6 +705,16 @@ async fn fediverse_creator_attribution_respects_attribution_domains(pool: PgPool
     assert_eq!(card.author_account_id, None);
     let entity = status_json(&state, &stub, unverified.id).await;
     assert_eq!(entity["card"]["authors"], json!([]));
+    assert_eq!(card.unverified_author_account_id, Some(author.id));
+    assert!(entity["card"].get("missing_attribution").is_none());
+    for (viewer, expected) in [(author.id, true), (unverified.account_id, false)] {
+        let shown =
+            plamenu::entities::render_status(&pool, "plamenu.test", &unverified, Some(viewer))
+                .await
+                .unwrap();
+        assert_eq!(shown["card"]["missing_attribution"], expected);
+        assert_eq!(shown["card"]["authors"], json!([]));
+    }
 
     // The apex domain authorizes the blog subdomain (parent-suffix match).
     plamenu_db::account::set_attribution_domains(&pool, author.id, &["news.example".to_owned()])
@@ -729,6 +739,7 @@ async fn fediverse_creator_attribution_respects_attribution_domains(pool: PgPool
         .unwrap()
         .unwrap();
     assert_eq!(card.author_account_id, Some(author.id));
+    assert_eq!(card.unverified_author_account_id, None);
     let entity = status_json(&state, &stub, verified.id).await;
     assert_eq!(entity["card"]["authors"][0]["account"]["acct"], "author");
     assert_eq!(

@@ -751,12 +751,12 @@ async fn fetch_card(
     // `fediverse:creator` author attribution (Mastodon's `attempt_opengraph`):
     // the named account becomes the card's verified author when its
     // attribution domains authorize the page's domain.
-    let author_account_id = match scan.meta("fediverse:creator") {
+    let (author_account_id, unverified) = match scan.meta("fediverse:creator") {
         Some(handle) => resolve_card_author(state, handle, &draft.url).await?,
-        None => None,
+        None => (None, None),
     };
     let audio_content_type = draft.audio_content_type.clone();
-    let card = preview_card::upsert(
+    let card = preview_card::upsert_with_claim(
         &state.pool,
         NewPreviewCard {
             url: &draft.url,
@@ -777,6 +777,7 @@ async fn fetch_card(
             published_at: draft.published_at,
             author_account_id,
         },
+        unverified,
     )
     .await?;
     Ok(Some((card, audio_content_type)))
@@ -827,12 +828,12 @@ async fn resolve_card_author(
     state: &AppState,
     handle: &str,
     card_url: &str,
-) -> Result<Option<i64>, ApiError> {
+) -> Result<(Option<i64>, Option<i64>), ApiError> {
     let Some(card_domain) = Url::parse(card_url)
         .ok()
         .and_then(|u| u.host_str().map(str::to_lowercase))
     else {
-        return Ok(None);
+        return Ok((None, None));
     };
     let handle = handle.trim().trim_start_matches('@');
     let account = if let Ok(acct) = handle.parse::<plamenu_ap::acct::Acct>() {
@@ -856,19 +857,23 @@ async fn resolve_card_author(
         None
     };
     let Some(account) = account else {
-        return Ok(None);
+        return Ok((None, None));
     };
     if !crate::instance_policy::public_account_visible(&state.pool, &state.config.domain, &account)
         .await?
     {
-        return Ok(None);
+        return Ok((None, None));
     }
     let domains = plamenu_db::account::attribution_domains(&state.pool, account.id).await?;
     if can_be_attributed_from(&domains, &card_domain) {
-        return Ok(Some(account.id));
+        return Ok((Some(account.id), None));
     }
     let trendable = plamenu_db::preview_card_provider::trendable_domains(&state.pool).await?;
-    Ok(trendable.contains(&card_domain).then_some(account.id))
+    Ok(if trendable.contains(&card_domain) {
+        (Some(account.id), None)
+    } else {
+        (None, Some(account.id))
+    })
 }
 
 /// Mastodon's `can_be_attributed_from?`: the stored domains match the card

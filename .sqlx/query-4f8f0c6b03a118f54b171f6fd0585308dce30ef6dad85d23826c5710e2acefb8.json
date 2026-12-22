@@ -1,0 +1,17 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "UPDATE accounts SET username=$3,domain=$4,url=NULL,handle_state='verified',\n        last_webfingered_at=now(),handle_challenge=NULL,updated_at=now()\n        WHERE id=$1 AND handle_challenge=$2 AND handle_state='disputed'\n          AND NOT portable AND suspended_at IS NULL",
+  "describe": {
+    "columns": [],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Text",
+        "Text"
+      ]
+    },
+    "nullable": []
+  },
+  "hash": "4f8f0c6b03a118f54b171f6fd0585308dce30ef6dad85d23826c5710e2acefb8"
+}

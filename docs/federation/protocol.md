@@ -8,7 +8,7 @@ endpoints, signed inbox delivery, and signed or authorized fetch.
 Local actor and object URLs use the configured `domain`, which must stay fixed
 after federation begins. An optional `account_domain` provides shorter handles;
 its WebFinger, host-meta, and NodeInfo discovery paths must forward to Plamenu.
-Remote handle changes are accepted when WebFinger resolves to the same actor URI.
+Remote handle changes require confirmation through WebFinger.
 
 Transport supports draft-cavage and RFC 9421 HTTP signatures, FEP-8b32 integrity
 proofs, delivery retries, and URL/IP checks on remote fetches. Remote RSA,
@@ -18,6 +18,34 @@ Ed25519 private keys are encrypted at rest.
 See [signing-key operations](../FEDERATION_KEY_OPERATIONS.md) for rotation and
 recovery, [queues](../QUEUES.md) for retry behavior, and
 [Tor/I2P transport](../TOR_TRANSPORT.md) for optional proxy routing.
+
+### Remote handle ownership
+
+The actor URI identifies a remote account. A handle can change owners.
+A replacement actor gets its own account ID, inbox and verification keys.
+Posts, mentions, follows, blocks and mutes remain attached to the original
+actor. An independently authorized account migration is a separate operation.
+
+| Address state | What Plamenu knows |
+| --- | --- |
+| Unverified | A profile supplied an address without a confirmed WebFinger association. |
+| Verified | WebFinger names the fetched actor URI. |
+| Disputed | Discovery found a conflicting claim or an incomplete set of possible recipients. Single-recipient lookups must wait for verification. |
+| Invalidated | A second WebFinger lookup confirmed the replacement after checking the displaced actor by URI. The former address no longer routes to that actor. |
+
+The normal WebFinger cache lasts one day. An outage alone does not invalidate
+a handle. When discovery finds a replacement, Plamenu looks for a verified
+new address on the displaced profile. A temporary fetch failure leaves the
+conflict open. A confirmed new address repairs the original account, even
+after invalidation. Signed-in profile visits can retry disputed or invalidated
+addresses in the background, at most once per actor every five minutes per process.
+
+A person and community can share a handle. Use `@name@host` for the person
+and `!name@host` for the community. Discovery can also return multiple actors
+of one type. A post with an ambiguous recipient is rejected. If the recipient
+changes during composition or an edit would redirect an existing mention,
+review the recipient before submitting again.
+
 
 ## Remote profile presentation
 

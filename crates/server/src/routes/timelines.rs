@@ -34,7 +34,10 @@ async fn render_live_rows(
 pub struct TimelineParams {
     pub max_id: Option<i64>,
     pub limit: Option<i64>,
-    /// Public timeline only: restrict to local statuses.
+    min_id: Option<i64>,
+    since_id: Option<i64>,
+    only_media: Option<String>,
+    remote: Option<String>,
     #[serde(default)]
     pub local: Option<String>,
 }
@@ -57,22 +60,61 @@ pub(super) async fn order_for(
         .map_or_default(|settings| settings.timeline_order))
 }
 
-/// Keyset pagination via the Link header, the way clients expect.
-pub(super) fn link_header(domain: &str, path: &str, limit: i64, page: &[Status]) -> HeaderMap {
-    let mut headers = HeaderMap::new();
-    if page.len() == usize::try_from(limit).unwrap_or(usize::MAX)
-        && let Some(last) = page.last()
-    {
-        let sep = if path.contains('?') { '&' } else { '?' };
-        let link = format!(
-            "<https://{domain}{path}{sep}limit={limit}&max_id={}>; rel=\"next\"",
-            last.id
-        );
-        if let Ok(value) = link.parse() {
-            headers.insert(header::LINK, value);
+impl TimelineParams {
+    fn page(&self) -> status::FeedPage {
+        use super::params::truthy;
+        let local = truthy(self.local.as_deref());
+        let remote = truthy(self.remote.as_deref());
+        status::FeedPage {
+            max_id: self.max_id,
+            since_id: self.since_id,
+            min_id: self.min_id,
+            local: local && !remote,
+            remote: remote && !local,
+            only_media: truthy(self.only_media.as_deref()),
         }
     }
-    headers
+
+    fn filters(&self, tags: &plamenu_db::tag::TagFilters) -> String {
+        let mut query = url::form_urlencoded::Serializer::new(String::new());
+        for (key, value) in [
+            ("local", &self.local),
+            ("remote", &self.remote),
+            ("only_media", &self.only_media),
+        ] {
+            if let Some(v) = value {
+                query.append_pair(key, v);
+            }
+        }
+        for (key, terms) in [
+            ("any[]", &tags.any),
+            ("all[]", &tags.all),
+            ("none[]", &tags.none),
+        ] {
+            for term in terms {
+                query.append_pair(key, term);
+            }
+        }
+        query.finish()
+    }
+}
+
+fn tag_filters(raw: Option<&str>) -> plamenu_db::tag::TagFilters {
+    let mut filters = plamenu_db::tag::TagFilters::default();
+    for (k, v) in url::form_urlencoded::parse(raw.unwrap_or_default().as_bytes()) {
+        let (tags, cap) = match k.as_ref() {
+            // The path tag occupies the first of four alternatives.
+            "any[]" | "any" => (&mut filters.any, 3),
+            "all[]" | "all" => (&mut filters.all, 4),
+            "none[]" | "none" => (&mut filters.none, 4),
+            _ => continue,
+        };
+        let name = v.trim().trim_start_matches('#').to_lowercase();
+        if !name.is_empty() && tags.len() < cap && !tags.contains(&name) {
+            tags.push(name);
+        }
+    }
+    filters
 }
 
 #[derive(Deserialize, Default)]
@@ -190,6 +232,7 @@ pub async fn tag(
     State(state): State<AppState>,
     viewer: MaybeUser,
     axum::extract::Path(hashtag): axum::extract::Path<String>,
+    axum::extract::RawQuery(raw): axum::extract::RawQuery,
     Query(params): Query<TimelineParams>,
 ) -> Result<impl IntoResponse, ApiError> {
     let viewer = viewer.require_preview(state.timeline_preview_tag().await)?;
@@ -199,18 +242,27 @@ pub async fn tag(
     let limit = limit_of(&params);
     let viewer_id = viewer.as_ref().map(|v| v.account.id);
     let order = order_for(&state, viewer.as_ref().map(|v| v.user.id)).await?;
-    let statuses = plamenu_db::tag::timeline(
+    let tags = tag_filters(raw.as_deref());
+    let statuses = plamenu_db::tag::timeline_page(
         &state.pool,
         &hashtag,
         viewer_id,
         order,
-        params.max_id,
+        &params.page(),
+        &tags,
         limit,
     )
     .await?;
     let entities = render_live_rows(&state, &statuses, viewer_id).await?;
-    let path = format!("/api/v1/timelines/tag/{hashtag}");
-    let headers = link_header(&state.config.domain, &path, limit, &statuses);
+    let encoded: String = url::form_urlencoded::byte_serialize(hashtag.as_bytes()).collect();
+    let path = format!("/api/v1/timelines/tag/{encoded}");
+    let headers = page_links(
+        &state.config.domain,
+        &path,
+        limit,
+        &statuses,
+        &params.filters(&tags),
+    );
     Ok((headers, Json(entities)))
 }
 
@@ -222,10 +274,8 @@ pub async fn public(
     Query(params): Query<TimelineParams>,
 ) -> Result<impl IntoResponse, ApiError> {
     let limit = limit_of(&params);
-    let local_only = params
-        .local
-        .as_deref()
-        .is_some_and(|v| matches!(v, "true" | "1"));
+    let page = params.page();
+    let local_only = page.local;
     let preview = if local_only {
         state.timeline_preview_local().await
     } else {
@@ -237,22 +287,22 @@ pub async fn public(
     }
     let viewer_id = viewer.as_ref().map(|v| v.account.id);
     let order = order_for(&state, viewer.as_ref().map(|v| v.user.id)).await?;
-    let statuses = status::public_timeline(
+    let statuses = status::public_page(
         &state.pool,
-        local_only,
         viewer_id,
         state.public_timeline_replies().await,
         order,
-        params.max_id,
+        &page,
         limit,
     )
     .await?;
     let entities = render_live_rows(&state, &statuses, viewer_id).await?;
-    let path = if local_only {
-        "/api/v1/timelines/public?local=true"
-    } else {
-        "/api/v1/timelines/public"
-    };
-    let headers = link_header(&state.config.domain, path, limit, &statuses);
+    let headers = page_links(
+        &state.config.domain,
+        "/api/v1/timelines/public",
+        limit,
+        &statuses,
+        &params.filters(&plamenu_db::tag::TagFilters::default()),
+    );
     Ok((headers, Json(entities)))
 }

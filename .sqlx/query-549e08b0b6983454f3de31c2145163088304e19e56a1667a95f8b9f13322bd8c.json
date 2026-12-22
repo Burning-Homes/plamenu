@@ -1,0 +1,69 @@
+{
+  "db_name": "PostgreSQL",
+  "query": "\n        SELECT l.id AS list_cursor, la.id AS member_cursor, l.title, CASE WHEN a.handle_state IN ('invalidated','disputed') THEN a.id::text ELSE a.username END AS \"username!\",\n               CASE WHEN a.portable THEN NULL WHEN a.handle_state IN ('invalidated','disputed') THEN 'handle.invalid' ELSE a.domain END AS domain\n        FROM lists l\n        JOIN list_accounts la ON la.list_id = l.id\n        JOIN accounts a ON a.id = la.account_id\n        WHERE l.account_id = $1\n          AND ($2::bigint IS NULL OR (l.id, la.id) > ($2, $3))\n        ORDER BY l.id, la.id\n        LIMIT $4\n        ",
+  "describe": {
+    "columns": [
+      {
+        "ordinal": 0,
+        "name": "list_cursor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "lists",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 1,
+        "name": "member_cursor",
+        "type_info": "Int8",
+        "origin": {
+          "Table": {
+            "table": "list_accounts",
+            "name": "id"
+          }
+        }
+      },
+      {
+        "ordinal": 2,
+        "name": "title",
+        "type_info": "Text",
+        "origin": {
+          "Table": {
+            "table": "lists",
+            "name": "title"
+          }
+        }
+      },
+      {
+        "ordinal": 3,
+        "name": "username!",
+        "type_info": "Text",
+        "origin": "Expression"
+      },
+      {
+        "ordinal": 4,
+        "name": "domain",
+        "type_info": "Text",
+        "origin": "Expression"
+      }
+    ],
+    "parameters": {
+      "Left": [
+        "Int8",
+        "Int8",
+        "Int8",
+        "Int8"
+      ]
+    },
+    "nullable": [
+      false,
+      false,
+      false,
+      null,
+      null
+    ]
+  },
+  "hash": "549e08b0b6983454f3de31c2145163088304e19e56a1667a95f8b9f13322bd8c"
+}

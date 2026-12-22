@@ -394,18 +394,26 @@ pub async fn create_queued_sized(
     new: NewQueuedMedia<'_>,
     size: Option<i64>,
 ) -> Result<Media, DbError> {
-    let (focus_x, focus_y) = match new.focus {
-        Some((x, y)) => (Some(x), Some(y)),
-        None => (None, None),
-    };
+    create_queued_with_preview(pool, new, size, None).await
+}
+
+/// Spool and preview must be visible together when the worker claims its job.
+pub async fn create_queued_with_preview(
+    pool: &PgPool,
+    new: NewQueuedMedia<'_>,
+    size: Option<i64>,
+    preview: Option<(SmallStyle<'_>, i64)>,
+) -> Result<Media, DbError> {
+    let (focus_x, focus_y) = new.focus.unzip();
+    let small = preview.map(|(s, _)| s);
     let mut tx = pool.begin().await?;
     let media = sqlx::query_as!(
         Media,
         r#"
         INSERT INTO media_attachments (id, account_id, file_name, content_type,
                                        description, kind, focus_x, focus_y,
-                                       processing)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'queued')
+                                       processing,small_file_name,small_width,small_height)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'queued',$9,$10,$11)
         RETURNING id, account_id, status_id, file_name, remote_url, content_type,
                   description, width, height, created_at, kind, blurhash,
                   focus_x, focus_y, small_file_name, small_width, small_height,
@@ -422,11 +430,14 @@ pub async fn create_queued_sized(
         new.kind,
         focus_x,
         focus_y,
+        small.map(|s| s.file_name),
+        small.map(|s| s.width),
+        small.map(|s| s.height),
     )
     .fetch_one(&mut *tx)
     .await?;
     if let Some(size) = size {
-        set_file_sizes(&mut *tx, new.media_id, size, None).await?;
+        set_file_sizes(&mut *tx, new.media_id, size, preview.map(|(_, size)| size)).await?;
     }
     sqlx::query!(
         "INSERT INTO media_processing_jobs (id, media_id) VALUES ($1, $2)",
@@ -1992,6 +2003,30 @@ pub async fn update_attributes(
     description: Option<Option<&str>>,
     focus: Option<(f64, f64)>,
 ) -> Result<Option<Media>, DbError> {
+    Ok(
+        update_with_preview(pool, media_id, account_id, description, focus, None)
+            .await?
+            .map(|(m, _)| m),
+    )
+}
+
+/// Swap the preview and its inventory size under the same lock as the
+/// ownership check. Only delete the returned superseded key after commit.
+pub async fn update_with_preview(
+    pool: &PgPool,
+    media_id: i64,
+    account_id: i64,
+    description: Option<Option<&str>>,
+    focus: Option<(f64, f64)>,
+    preview: Option<(SmallStyle<'_>, i64)>,
+) -> Result<Option<(Media, Option<String>)>, DbError> {
+    let mut tx = pool.begin().await?;
+    let old = if preview.is_some() {
+        sqlx::query_scalar!("SELECT small_file_name FROM media_attachments WHERE id=$1 AND account_id=$2 AND status_id IS NULL FOR UPDATE",media_id,account_id).fetch_optional(&mut *tx).await?.flatten()
+    } else {
+        None
+    };
+    let small = preview.map(|(s, _)| s);
     let (focus_x, focus_y) = match focus {
         Some((x, y)) => (Some(x), Some(y)),
         None => (None, None),
@@ -2002,8 +2037,12 @@ pub async fn update_attributes(
         UPDATE media_attachments
         SET description = CASE WHEN $3 THEN $4 ELSE description END,
             focus_x = COALESCE($5, focus_x),
-            focus_y = COALESCE($6, focus_y)
-        WHERE id = $1 AND account_id = $2 AND status_id IS NULL
+            focus_y = COALESCE($6, focus_y),
+            small_file_name=COALESCE($7,small_file_name),
+            small_width=COALESCE($8,small_width),
+            small_height=COALESCE($9,small_height),
+            thumbnail_file_size=COALESCE($10,thumbnail_file_size)
+        WHERE id = $1 AND account_id = $2 AND status_id IS NULL AND processing <> 'failed'
         RETURNING id, account_id, status_id, file_name, remote_url, content_type,
                   description, width, height, created_at, kind, blurhash,
                   focus_x, focus_y, small_file_name, small_width, small_height,
@@ -2018,10 +2057,15 @@ pub async fn update_attributes(
         description.flatten(),
         focus_x,
         focus_y,
+        small.map(|s| s.file_name),
+        small.map(|s| s.width),
+        small.map(|s| s.height),
+        preview.map(|(_, size)| size)
     )
-    .fetch_optional(pool)
+    .fetch_optional(&mut *tx)
     .await?;
-    Ok(media)
+    tx.commit().await?;
+    Ok(media.map(|m| (m, old)))
 }
 
 /// [`update_attributes`] over the web composer's whole kept set in one

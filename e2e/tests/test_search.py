@@ -40,12 +40,15 @@ def test_resolve_discovers_fresh_mastodon_account(plamenu_api):
     direction="inbound",
     one_way_reason="inbound URL-search ingest: resolving a remote status URL dereferences and stores it; a receive-side discovery behavior with no outbound counterpart.",
 )
-def test_search_by_url_ingests_remote_status(plamenu_api, alice, marker):
-    """Covers: search-by-URL with resolve=true (fetch + ingestion of a remote
-    status Plamenu has never seen) and full-text search over the ingested
-    content."""
-    with step("post on Mastodon as alice"):
-        status_uri = alice.post_status(f"the {marker} move, freshly posted")["uri"]
+def test_search_by_url_ingests_remote_status(plamenu_api, marker):
+    """Verify URL resolution, indexing consent and reversible library search."""
+    with step("post as a fresh Mastodon author with public indexing disabled"):
+        username = unique("noindex")
+        mastodon.create_account(username)
+        author = mastodon.api_as(f"{username}@{config.MASTODON_DOMAIN}")
+        profile = author.patch("/api/v1/accounts/update_credentials", indexable="false")
+        assert profile["indexable"] is False
+        status_uri = author.post_status(f"the {marker} move, freshly posted")["uri"]
         log(f"posted {status_uri}")
 
     with step("search-by-URL fetches and returns the status"):
@@ -54,14 +57,27 @@ def test_search_by_url_ingests_remote_status(plamenu_api, alice, marker):
             f"URL search did not return the status (got {statuses!r})"
         )
 
-    with step("the ingested status is now full-text searchable"):
-        hits = wait_for(
-            lambda: plamenu_api.search(marker, type="statuses")["statuses"],
-            desc="text search to find the ingested status",
-        )
-        assert hits[0]["account"]["acct"] == config.ALICE, (
-            f"text search after ingestion returned {hits[0]['account']['acct']}"
-        )
+        post = statuses[0]
+        assert post["uri"] == status_uri
+        assert post["account"]["indexable"] is False
+
+    def hits(scope=""):
+        return plamenu_api.search(f"{marker} {scope}".strip(), type="statuses")[
+            "statuses"
+        ]
+
+    with step("URL ingestion does not grant public indexing consent"):
+        assert hits() == []
+        assert hits("in:public") == []
+
+    with step("a bookmark makes the status findable only in the reader's library"):
+        path = f"/api/v1/statuses/{post['id']}"
+        plamenu_api.post(f"{path}/bookmark")
+        assert [hit["uri"] for hit in hits("in:library")] == [status_uri]
+        assert [hit["uri"] for hit in hits()] == [status_uri]
+        assert hits("in:public") == []
+        plamenu_api.post(f"{path}/unbookmark")
+        assert hits() == []
 
 
 @pytest.mark.federation(

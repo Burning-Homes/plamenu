@@ -26,6 +26,8 @@ def test_iri_valued_create_dereferences_and_ingests(plamenu_api, db, marker):
     with step(f"create a fresh Mastodon author @{acct} and an uncached Note"):
         mastodon.create_account(username)
         author = mastodon.api_as(f"{username}@mastodon.local")
+        profile = author.patch("/api/v1/accounts/update_credentials", indexable="true")
+        assert profile["indexable"] is True
         remote = author.post_status(f"IRI-valued Create {marker}")
         note_uri = remote["uri"]
         assert db.status_id_containing(marker) is None

@@ -2760,20 +2760,53 @@ pub async fn public_timeline(
     max_id: Option<i64>,
     limit: i64,
 ) -> Result<Vec<Status>, DbError> {
-    match (order, local_only) {
+    public_page(
+        pool,
+        viewer,
+        include_replies,
+        order,
+        &FeedPage {
+            local: local_only,
+            max_id,
+            ..Default::default()
+        },
+        limit,
+    )
+    .await
+}
+
+/// The lower bound selects a nearest-newer page (min) or newest results
+/// (since). Both may be combined with an exclusive upper bound.
+#[derive(Default, Debug)]
+pub struct FeedPage {
+    pub max_id: Option<i64>,
+    pub since_id: Option<i64>,
+    pub min_id: Option<i64>,
+    pub local: bool,
+    pub remote: bool,
+    pub only_media: bool,
+}
+
+pub async fn public_page(
+    pool: &PgPool,
+    viewer: Option<i64>,
+    include_replies: bool,
+    order: TimelineOrder,
+    page: &FeedPage,
+    limit: i64,
+) -> Result<Vec<Status>, DbError> {
+    match (order, page.local) {
         (TimelineOrder::Published, false) => {
-            let anchor = sort_anchor(pool, max_id).await?;
-            public_timeline_published(pool, viewer, include_replies, anchor, limit).await
+            public_timeline_published(pool, viewer, include_replies, page, limit).await
         }
         (TimelineOrder::Published, true) => {
-            let anchor = sort_anchor(pool, max_id).await?;
-            local_timeline_published(pool, viewer, include_replies, anchor, limit).await
+            local_timeline_published(pool, viewer, include_replies, page, limit).await
         }
         (TimelineOrder::Received, false) => {
-            public_timeline_received(pool, viewer, include_replies, max_id, limit).await
+            public_timeline_received(pool, viewer, include_replies, page, limit).await
         }
         (TimelineOrder::Received, true) => {
-            local_timeline_received(pool, viewer, include_replies, max_id, limit).await
+            local_timeline_received(pool, viewer, include_replies, page, limit).await
         }
     }
 }
@@ -2814,10 +2847,12 @@ async fn public_timeline_received(
     pool: &PgPool,
     viewer: Option<i64>,
     include_replies: bool,
-    max_id: Option<i64>,
+    page: &crate::status::FeedPage,
     limit: i64,
 ) -> Result<Vec<Status>, DbError> {
-    let statuses = sqlx::query_as!(
+    macro_rules! fetch_page {
+        ($dir:tt) => {
+            sqlx::query_as!(
         Status,
         r#"
         SELECT s.id, s.uri, s.account_id, s.content, s.created_at, s.updated_at,
@@ -2837,34 +2872,52 @@ async fn public_timeline_received(
           -- still receive silenced authors through home and list timelines.
           AND a.suspended_at IS NULL
           AND NOT account_silenced(s.account_id)
+          AND (NOT $6 OR EXISTS (SELECT 1 FROM media_attachments m WHERE m.status_id=s.id))
+          AND (NOT $7 OR (s.uri IS NOT NULL AND NOT a.portable AND a.domain IS NOT NULL))
           -- Replies: kept only when the operator opted in, or the row
           -- is not a reply, or it continues its own author's thread.
           AND ($4::boolean
                OR (s.in_reply_to_id IS NULL AND s.in_reply_to_uri IS NULL)
                OR s.in_reply_to_account_id = s.account_id)
           AND ($2::bigint IS NULL OR s.id < $2)
-        ORDER BY s.id DESC
+          AND ($5::bigint IS NULL OR s.id > $5)
+        ORDER BY s.id "# + $dir + r#"
         LIMIT $3
         "#,
         viewer,
-        max_id,
+        page.max_id,
         limit,
         include_replies,
+        page.min_id.or(page.since_id),
+        page.only_media,
+        page.remote,
     )
-    .fetch_all(pool)
-    .await?;
-    Ok(statuses)
+    .fetch_all(pool).await?
+        };
+    }
+    if page.min_id.is_some() {
+        let mut rows = fetch_page!("ASC");
+        rows.reverse();
+        Ok(rows)
+    } else {
+        Ok(fetch_page!("DESC"))
+    }
 }
 
 async fn public_timeline_published(
     pool: &PgPool,
     viewer: Option<i64>,
     include_replies: bool,
-    anchor: Option<(OffsetDateTime, i64)>,
+    page: &crate::status::FeedPage,
     limit: i64,
 ) -> Result<Vec<Status>, DbError> {
-    let (anchor_sort_at, anchor_id) = anchor.unzip();
-    let statuses = sqlx::query_as!(
+    let (anchor_sort_at, anchor_id) = crate::status::sort_anchor(pool, page.max_id).await?.unzip();
+    let (newer_at, newer_id) = crate::status::sort_anchor(pool, page.min_id.or(page.since_id))
+        .await?
+        .unzip();
+    macro_rules! fetch_page {
+        ($dir:tt) => {
+            sqlx::query_as!(
         Status,
         r#"
         SELECT s.id, s.uri, s.account_id, s.content, s.created_at, s.updated_at,
@@ -2884,13 +2937,16 @@ async fn public_timeline_published(
           -- still receive silenced authors through home and list timelines.
           AND a.suspended_at IS NULL
           AND NOT account_silenced(s.account_id)
+          AND (NOT $8 OR EXISTS (SELECT 1 FROM media_attachments m WHERE m.status_id=s.id))
+          AND (NOT $9 OR (s.uri IS NOT NULL AND NOT a.portable AND a.domain IS NOT NULL))
           -- Replies: kept only when the operator opted in, or the row
           -- is not a reply, or it continues its own author's thread.
           AND ($5::boolean
                OR (s.in_reply_to_id IS NULL AND s.in_reply_to_uri IS NULL)
                OR s.in_reply_to_account_id = s.account_id)
           AND ($2::timestamptz IS NULL OR (s.sort_at, s.id) < ($2, $3::bigint))
-        ORDER BY s.sort_at DESC, s.id DESC
+          AND ($6::timestamptz IS NULL OR (s.sort_at, s.id) > ($6, $7::bigint))
+        ORDER BY s.sort_at "# + $dir + r#", s.id "# + $dir + r#"
         LIMIT $4
         "#,
         viewer,
@@ -2898,10 +2954,21 @@ async fn public_timeline_published(
         anchor_id,
         limit,
         include_replies,
+        newer_at,
+        newer_id,
+        page.only_media,
+        page.remote,
     )
-    .fetch_all(pool)
-    .await?;
-    Ok(statuses)
+    .fetch_all(pool).await?
+        };
+    }
+    if page.min_id.is_some() {
+        let mut rows = fetch_page!("ASC");
+        rows.reverse();
+        Ok(rows)
+    } else {
+        Ok(fetch_page!("DESC"))
+    }
 }
 
 // The local-only pair. Semantically it is the federated pair restricted to
@@ -2921,10 +2988,12 @@ async fn local_timeline_received(
     pool: &PgPool,
     viewer: Option<i64>,
     include_replies: bool,
-    max_id: Option<i64>,
+    page: &crate::status::FeedPage,
     limit: i64,
 ) -> Result<Vec<Status>, DbError> {
-    let statuses = sqlx::query_as!(
+    macro_rules! fetch_page {
+        ($dir:tt) => {
+            sqlx::query_as!(
         Status,
         r#"
         SELECT s.id, s.uri, s.account_id, s.content, s.created_at, s.updated_at,
@@ -2951,6 +3020,7 @@ async fn local_timeline_received(
                          SELECT 1 FROM mutes m
                          WHERE m.account_id = $1 AND m.target_account_id = a.id
                            AND (m.expires_at IS NULL OR m.expires_at > now())))))
+          AND (NOT $6 OR EXISTS (SELECT 1 FROM media_attachments m WHERE m.status_id=s.id))
           -- Replies: kept only when the operator opted in, or the row
           -- is not a reply, or it continues its own author's thread. Same
           -- predicate as the federated pair above; keep them in step.
@@ -2958,28 +3028,43 @@ async fn local_timeline_received(
                OR (s.in_reply_to_id IS NULL AND s.in_reply_to_uri IS NULL)
                OR s.in_reply_to_account_id = s.account_id)
           AND ($2::bigint IS NULL OR s.id < $2)
-        ORDER BY s.id DESC
+          AND ($5::bigint IS NULL OR s.id > $5)
+        ORDER BY s.id "# + $dir + r#"
         LIMIT $3
         "#,
         viewer,
-        max_id,
+        page.max_id,
         limit,
         include_replies,
+        page.min_id.or(page.since_id),
+        page.only_media,
     )
-    .fetch_all(pool)
-    .await?;
-    Ok(statuses)
+    .fetch_all(pool).await?
+        };
+    }
+    if page.min_id.is_some() {
+        let mut rows = fetch_page!("ASC");
+        rows.reverse();
+        Ok(rows)
+    } else {
+        Ok(fetch_page!("DESC"))
+    }
 }
 
 async fn local_timeline_published(
     pool: &PgPool,
     viewer: Option<i64>,
     include_replies: bool,
-    anchor: Option<(OffsetDateTime, i64)>,
+    page: &crate::status::FeedPage,
     limit: i64,
 ) -> Result<Vec<Status>, DbError> {
-    let (anchor_sort_at, anchor_id) = anchor.unzip();
-    let statuses = sqlx::query_as!(
+    let (anchor_sort_at, anchor_id) = crate::status::sort_anchor(pool, page.max_id).await?.unzip();
+    let (newer_at, newer_id) = crate::status::sort_anchor(pool, page.min_id.or(page.since_id))
+        .await?
+        .unzip();
+    macro_rules! fetch_page {
+        ($dir:tt) => {
+            sqlx::query_as!(
         Status,
         r#"
         SELECT s.id, s.uri, s.account_id, s.content, s.created_at, s.updated_at,
@@ -3006,6 +3091,7 @@ async fn local_timeline_published(
                          SELECT 1 FROM mutes m
                          WHERE m.account_id = $1 AND m.target_account_id = a.id
                            AND (m.expires_at IS NULL OR m.expires_at > now())))))
+          AND (NOT $8 OR EXISTS (SELECT 1 FROM media_attachments m WHERE m.status_id=s.id))
           -- Replies: kept only when the operator opted in, or the row
           -- is not a reply, or it continues its own author's thread. Same
           -- predicate as the federated pair above; keep them in step.
@@ -3013,7 +3099,8 @@ async fn local_timeline_published(
                OR (s.in_reply_to_id IS NULL AND s.in_reply_to_uri IS NULL)
                OR s.in_reply_to_account_id = s.account_id)
           AND ($2::timestamptz IS NULL OR (s.sort_at, s.id) < ($2, $3::bigint))
-        ORDER BY s.sort_at DESC, s.id DESC
+          AND ($6::timestamptz IS NULL OR (s.sort_at, s.id) > ($6, $7::bigint))
+        ORDER BY s.sort_at "# + $dir + r#", s.id "# + $dir + r#"
         LIMIT $4
         "#,
         viewer,
@@ -3021,10 +3108,20 @@ async fn local_timeline_published(
         anchor_id,
         limit,
         include_replies,
+        newer_at,
+        newer_id,
+        page.only_media,
     )
-    .fetch_all(pool)
-    .await?;
-    Ok(statuses)
+    .fetch_all(pool).await?
+        };
+    }
+    if page.min_id.is_some() {
+        let mut rows = fetch_page!("ASC");
+        rows.reverse();
+        Ok(rows)
+    } else {
+        Ok(fetch_page!("DESC"))
+    }
 }
 
 /// Filters for an account's statuses listing — the Mastodon
@@ -3707,67 +3804,25 @@ pub struct StatusSearch {
 /// silently stop at candidate 2,000.
 const SEARCH_CANDIDATES: i64 = 2_000;
 
-/// Full-text status search (`websearch_to_tsquery` semantics: quoted
-/// phrases, `-exclusion`, `or`). Scope: originals the viewer may see —
-/// public/unlisted posts, their own, `private` posts they follow the author
-/// of, and posts (including DMs) that mention them.
-///
-/// Bounded by [`SEARCH_CANDIDATES`]; see there for why.
+mod search;
+
+/// Search the opt-in public index and the viewer's own library.
 pub async fn search(
     pool: &PgPool,
     terms: &str,
     params: &StatusSearch,
 ) -> Result<Vec<Status>, DbError> {
-    let statuses = sqlx::query_as!(
-        Status,
-        r#"
-        WITH candidates AS MATERIALIZED (
-            SELECT c.id, c.account_id, c.visibility
-            FROM statuses c
-            WHERE websearch_to_tsquery('simple', $1) @@ to_tsvector('simple', c.content)
-              AND c.reblog_of_id IS NULL
-              AND c.deleted_at IS NULL -- STUBFILTER
-              AND c.ingest_provenance <> 'history'
-              AND ($3::bigint IS NULL OR c.account_id = $3)
-              AND ($4::bigint IS NULL OR c.id < $4)
-              AND ($5::bigint IS NULL OR c.id > $5)
-            ORDER BY c.id DESC
-            LIMIT $8
-        )
-        SELECT s.id, s.uri, s.account_id, s.content, s.created_at, s.updated_at,
-               s.visibility, s.in_reply_to_id, s.reblog_of_id, s.edited_at,
-               s.spoiler_text, s.sensitive, s.language, s.url, s.quote_approval_policy, s.application_id,
-                        s.title, s.object_type, s.external_url
-        FROM candidates c
-        JOIN statuses s ON s.id = c.id
-        WHERE NOT account_hidden($2, c.account_id)
-          AND (c.visibility IN ('public', 'unlisted')
-               OR c.account_id = $2
-               OR (c.visibility = 'local'
-                   AND EXISTS (SELECT 1 FROM accounts author
-                               WHERE author.id = c.account_id
-                                 AND (author.domain IS NULL OR author.portable)))
-               OR (c.visibility = 'private'
-                   AND EXISTS (SELECT 1 FROM follows f
-                               WHERE f.account_id = $2 AND f.target_account_id = c.account_id
-                                 AND NOT f.pending))
-               OR EXISTS (SELECT 1 FROM status_mentions m
-                          WHERE m.status_id = c.id AND m.account_id = $2))
-        ORDER BY s.id DESC
-        LIMIT $6 OFFSET $7
-        "#,
-        terms,
-        params.viewer,
-        params.account_id,
-        params.max_id,
-        params.min_id,
-        params.limit,
-        params.offset,
-        SEARCH_CANDIDATES,
-    )
-    .fetch_all(pool)
-    .await?;
-    Ok(statuses)
+    search_on(pool, terms, params, &[]).await
+}
+
+/// Also recognize local handles written with the host or account domain.
+pub async fn search_on(
+    pool: &PgPool,
+    terms: &str,
+    params: &StatusSearch,
+    domains: &[&str],
+) -> Result<Vec<Status>, DbError> {
+    search::run(pool, terms, params, domains).await
 }
 
 const THREAD_DEPTH_LIMIT: i32 = 40;
@@ -4241,9 +4296,32 @@ pub async fn rebloggers_of(
     since_id: Option<i64>,
     limit: i64,
 ) -> Result<Vec<RebloggerEntry>, DbError> {
-    let entries = sqlx::query_as!(
-        RebloggerEntry,
-        r#"
+    rebloggers_of_window(
+        pool,
+        status_id,
+        viewer,
+        crate::IdPage {
+            max_id,
+            since_id,
+            min_id: None,
+        },
+        limit,
+    )
+    .await
+}
+
+pub async fn rebloggers_of_window(
+    pool: &PgPool,
+    status_id: i64,
+    viewer: Option<i64>,
+    page: crate::IdPage,
+    limit: i64,
+) -> Result<Vec<RebloggerEntry>, DbError> {
+    macro_rules! fetch_page {
+        ($dir:tt) => {
+            sqlx::query_as!(
+                RebloggerEntry,
+                r#"
         SELECT id AS "row_id!", account_id AS "account_id!"
         FROM statuses -- STUBKEEP: a boost wrapper never stubs
         WHERE reblog_of_id = $1
@@ -4251,18 +4329,28 @@ pub async fn rebloggers_of(
           AND ($2::bigint IS NULL OR id < $2)
           AND ($3::bigint IS NULL OR id > $3)
           AND NOT account_hidden($4, account_id)
-        ORDER BY id DESC
+        ORDER BY id "#
+                    + $dir
+                    + r#"
         LIMIT $5
         "#,
-        status_id,
-        max_id,
-        since_id,
-        viewer,
-        limit,
-    )
-    .fetch_all(pool)
-    .await?;
-    Ok(entries)
+                status_id,
+                page.max_id,
+                page.min_id.or(page.since_id),
+                viewer,
+                limit,
+            )
+            .fetch_all(pool)
+            .await?
+        };
+    }
+    if page.min_id.is_some() {
+        let mut entries = fetch_page!("ASC");
+        entries.reverse();
+        Ok(entries)
+    } else {
+        Ok(fetch_page!("DESC"))
+    }
 }
 
 /// Local accounts that currently boost a status, ascending — the audience
@@ -4475,12 +4563,26 @@ mod tests {
         let ids: Vec<i64> = hits.iter().map(|s| s.id).collect();
         assert_eq!(ids, [own.id, public.id]);
 
-        // Following the author makes their private post visible.
+        // Following alone does not put private posts in the viewer's library.
         crate::follow::create(&pool, viewer, author, None)
             .await
             .unwrap();
         let hits = search(&pool, "winter", &params(None, None)).await.unwrap();
-        assert_eq!(hits.len(), 3);
+        assert_eq!(hits.len(), 2);
+        sqlx::query("INSERT INTO bookmarks (id,account_id,status_id) VALUES ($1,$2,$3)")
+            .bind(id::next())
+            .bind(viewer)
+            .bind(hidden.id)
+            .execute(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            search(&pool, "winter in:library", &params(None, None))
+                .await
+                .unwrap()
+                .len(),
+            2
+        );
 
         // `account_id` and keyset filters narrow the result.
         let hits = search(&pool, "winter", &params(Some(author), None))

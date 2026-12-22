@@ -42,6 +42,7 @@ pub struct PreviewCard {
     /// `author_account_id`): set only when that account's attribution
     /// domains authorize the card's domain.
     pub author_account_id: Option<i64>,
+    pub unverified_author_account_id: Option<i64>,
     /// Last successful fetch.
     pub updated_at: OffsetDateTime,
 }
@@ -72,7 +73,7 @@ const COLS: &str = "id, url, title, description, kind, author_name, author_url, 
                     provider_name, provider_url, html, width, height, image_url, \
                     image_file_name, image_content_type, image_file_size, \
                     image_cached_at, image_description, embed_url, language, \
-                    published_at, author_account_id, updated_at";
+                    published_at, author_account_id, unverified_author_account_id, updated_at";
 const _: &str = COLS; // documentation: every query selects exactly these
 
 /// Inserts or refreshes the card for `new.url` (cards are keyed by URL and
@@ -81,6 +82,14 @@ pub async fn upsert<'e, E: PgExecutor<'e>>(
     executor: E,
     new: NewPreviewCard<'_>,
 ) -> Result<PreviewCard, DbError> {
+    upsert_with_claim(executor, new, None).await
+}
+
+pub async fn upsert_with_claim<'e, E: PgExecutor<'e>>(
+    executor: E,
+    new: NewPreviewCard<'_>,
+    unverified: Option<i64>,
+) -> Result<PreviewCard, DbError> {
     let card = sqlx::query_as!(
         PreviewCard,
         r#"
@@ -88,8 +97,8 @@ pub async fn upsert<'e, E: PgExecutor<'e>>(
                                    author_url, provider_name, provider_url, html,
                                    width, height, image_url, image_description,
                                    embed_url, language, published_at,
-                                   author_account_id)
-        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+                                   author_account_id, unverified_author_account_id)
+        VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19)
         ON CONFLICT (url) DO UPDATE SET
             title = EXCLUDED.title,
             description = EXCLUDED.description,
@@ -121,12 +130,13 @@ pub async fn upsert<'e, E: PgExecutor<'e>>(
             language = EXCLUDED.language,
             published_at = EXCLUDED.published_at,
             author_account_id = EXCLUDED.author_account_id,
+            unverified_author_account_id=EXCLUDED.unverified_author_account_id,
             updated_at = now()
         RETURNING id, url, title, description, kind, author_name, author_url,
                   provider_name, provider_url, html, width, height, image_url,
                   image_file_name, image_content_type, image_file_size,
                   image_cached_at, image_description, embed_url, language,
-                  published_at, author_account_id, updated_at
+                  published_at, author_account_id, unverified_author_account_id, updated_at
         "#,
         id::next(),
         new.url,
@@ -146,6 +156,7 @@ pub async fn upsert<'e, E: PgExecutor<'e>>(
         new.language,
         new.published_at,
         new.author_account_id,
+        unverified,
     )
     .fetch_one(executor)
     .await?;
@@ -161,7 +172,7 @@ pub async fn find_by_url(pool: &PgPool, url: &str) -> Result<Option<PreviewCard>
                provider_name, provider_url, html, width, height, image_url,
                image_file_name, image_content_type, image_file_size,
                image_cached_at, image_description, embed_url, language,
-               published_at, author_account_id, updated_at
+               published_at, author_account_id, unverified_author_account_id, updated_at
         FROM preview_cards WHERE url = $1
         "#,
         url,
@@ -180,7 +191,7 @@ pub async fn find_by_id(pool: &PgPool, id: i64) -> Result<Option<PreviewCard>, D
                provider_name, provider_url, html, width, height, image_url,
                image_file_name, image_content_type, image_file_size,
                image_cached_at, image_description, embed_url, language,
-               published_at, author_account_id, updated_at
+               published_at, author_account_id, unverified_author_account_id, updated_at
         FROM preview_cards WHERE id = $1
         "#,
         id,
@@ -313,7 +324,7 @@ pub async fn for_statuses(
                c.author_url, c.provider_name, c.provider_url, c.html, c.width,
                c.height, c.image_url, c.image_file_name, c.image_content_type,
                c.image_file_size, c.image_cached_at, c.image_description,
-               c.embed_url, c.language, c.published_at, c.author_account_id,
+               c.embed_url, c.language, c.published_at, c.author_account_id, c.unverified_author_account_id,
                c.updated_at
         FROM preview_cards_statuses s
         JOIN preview_cards c ON c.id = s.preview_card_id
@@ -352,6 +363,7 @@ pub async fn for_statuses(
                         language: row.language,
                         published_at: row.published_at,
                         author_account_id: row.author_account_id,
+                        unverified_author_account_id: row.unverified_author_account_id,
                         updated_at: row.updated_at,
                     },
                     row.original_url,
