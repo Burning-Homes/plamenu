@@ -1,6 +1,6 @@
 //! Server announcements, user side — the web half of
 //! `/api/v1/announcements` (see [`crate::routes::announcements`]). Unread
-//! announcements surface as a banner on the home timeline; `/announcements`
+//! announcements surface at the top of Notifications; `/announcements`
 //! lists every published one, read or not. Both render the same entity the
 //! API serves, with emoji-reaction chips (shared classes with status
 //! reactions), a progressively enhanced reaction picker and a dismiss verb.
@@ -93,34 +93,59 @@ fn card(ann: &Value, user: &WebUser, return_to: &str, clock: &ViewerClock) -> Ht
     }
 }
 
-/// The home-timeline banner: every *unread* announcement as a card, plus a
-/// link to the full listing when any announcement exists at all. Renders
-/// nothing when the instance has never published one — the common case, kept
-/// to one cheap query.
-pub(super) async fn home_banner(state: &AppState, user: &WebUser) -> Result<Html, ApiError> {
+/// The same toggle works as a normal POST in the inbox menu and on the
+/// banner. No announcement is marked read by changing its visibility.
+pub(super) struct InboxAnnouncements {
+    pub toggle: Html,
+    pub banner: Html,
+}
+
+pub(super) async fn inbox(
+    state: &AppState,
+    user: &WebUser,
+    latest: Option<i64>,
+    back: &str,
+) -> Result<Option<InboxAnnouncements>, ApiError> {
+    let Some(latest) = latest else {
+        return Ok(None);
+    };
     let all = api::announcements_json(state, user.current.account.id).await?;
     if all.is_empty() {
-        return Ok(html! {});
+        return Ok(None);
     }
-    let unread: Vec<&Value> = all
-        .iter()
-        .filter(|a| !a.get("read").and_then(Value::as_bool).unwrap_or(false))
-        .collect();
-    let clock = &user.clock;
-    Ok(html! {
-        @if !unread.is_empty() {
-            section.announcements-banner data-announcements-banner
-                data-empty-label=(user.locale.text("announcements-title")) {
-                @for ann in &unread { (card(ann, user, "/", clock)) }
-            }
-        } @else {
-            p.announcements-link {
-                a href="/announcements" {
-                    (view::icon("bell")) " " (user.locale.text("announcements-title"))
-                }
+    let hidden = user.hidden_announcement_id == Some(latest);
+    let locale = user.locale;
+    let show = locale.text("announcements-show");
+    let hide = locale.text("announcements-hide");
+    let fields = html! {
+        input type="hidden" name="csrf" value=(user.csrf);
+        input type="hidden" name="return_to" value=(back);
+        input type="hidden" name="latest" value=(latest);
+    };
+    let toggle = html! {
+        form method="post" action="/web/notifications/inbox" data-announcement-toggle data-failed=(locale.text("announcements-toggle-failed")) {
+            (fields)
+            button.button--quiet type="submit" name="operation"
+                value=(if hidden { "show_announcements" } else { "hide_announcements" })
+                aria-expanded=(if hidden {"false"} else {"true"}) aria-controls="server-announcements"
+                data-show=(show) data-hide=(hide) {
+                (if hidden {&show} else {&hide})
             }
         }
-    })
+        a href="/announcements" { (locale.text("announcements-all")) }
+    };
+    let banner = html! {
+        section.announcements-banner id="server-announcements" data-announcements-banner=(latest)
+            hidden[hidden] aria-label=(locale.text("announcements-title")) {
+            form.announcements-close method="post" action="/web/notifications/inbox" data-announcement-toggle data-failed=(locale.text("announcements-toggle-failed")) {
+                (fields)
+                button.button--quiet type="submit" name="operation" value="hide_announcements"
+                    title=(hide) aria-label=(hide) { "×" }
+            }
+            @for ann in all.iter().rev() { (card(ann, user, back, &user.clock)) }
+        }
+    };
+    Ok(Some(InboxAnnouncements { toggle, banner }))
 }
 
 /// `GET /announcements` — every published announcement, newest last

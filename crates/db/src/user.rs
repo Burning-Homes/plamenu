@@ -1472,6 +1472,16 @@ pub struct WebPreferences {
 }
 
 impl WebPreferences {
+    #[must_use]
+    pub fn hidden_announcement_id(&self) -> Option<i64> {
+        self.client_data
+            .as_ref()?
+            .pointer("/plamenu/hidden_announcement_id")?
+            .as_str()?
+            .parse()
+            .ok()
+    }
+
     /// Resolve client settings from the same snapshot as locale and media permissions.
     #[must_use]
     pub fn client_preferences(&self) -> crate::web_setting::ClientPreferences {

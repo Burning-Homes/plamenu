@@ -79,6 +79,18 @@ pub async fn mark_all_read(pool: &PgPool, user_id: i64, account_id: i64) -> Resu
     Ok(())
 }
 
+/// Capture the read boundary and latest publication in a single round trip.
+/// Use publication time so a scheduled announcement can re-open a hidden banner.
+pub async fn inbox_heads(
+    pool: &PgPool,
+    account_id: i64,
+) -> Result<(Option<i64>, Option<i64>), DbError> {
+    Ok(sqlx::query_as(
+        "SELECT (SELECT max(id) FROM notifications WHERE account_id=$1),
+                (SELECT id FROM announcements WHERE published ORDER BY published_at DESC, id DESC LIMIT 1)"
+    ).bind(account_id).fetch_one(pool).await?)
+}
+
 /// The activity inbox reads only through the head observed when it was opened.
 pub async fn activity_head(pool: &PgPool, account_id: i64) -> Result<Option<i64>, DbError> {
     Ok(

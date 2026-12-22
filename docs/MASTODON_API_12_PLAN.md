@@ -16,9 +16,9 @@ and individual capabilities when adding client functionality.
 | Browser-bound OAuth registration, fresh login, invitation handling, credential state and scoped polling | [Authentication guide](api/authentication.md) and [registration tests](https://codefloe.com/plamenu/plamenu/src/branch/main/crates/server/tests/registration.rs) |
 | Four Home exclusions, both sort modes and pagination directions, saved own-post and boost settings, default warning field | [Paired checks](https://codefloe.com/plamenu/plamenu/src/branch/main/e2e/tests/test_mastodon_api12.py) and [timeline tests](https://codefloe.com/plamenu/plamenu/src/branch/main/crates/server/tests/client_api.rs) |
 | Staff dashboard and role-filtered server checks, ignored checks, independent NodeInfo opt-ins | [Monitoring guide](operators/monitoring.md) |
-| Audience labels, reply warning, in-page minimize and resume, filter controls, hidden interaction totals, post-menu subscriptions and Public feeds | [Member guide](members/index.md) and [composer](members/posting.md) |
+| Audience labels, reply warning, filter controls, hidden interaction totals, post-menu subscriptions, Public feeds and Custom Feeds | [Member guide](members/index.md) and [composer](members/posting.md) |
 
-The Home columns chooser links saved lists and groups and offers the
+Home settings links to saved custom feeds and groups and offers the
 creation links available to that account. This uses the existing local
 column order. It creates no new server-side favorites collection.
 
@@ -94,10 +94,9 @@ credentials, callback codes and cookies out of screenshots and reports.
 2. Publish a tagged public post and a reply. Favorite the post. Check
    Home with and without replies excluded. In the web client, follow the
    hashtag from the post menu and check that the reverse action appears.
-3. Enable the warning field in Preferences. Enter a draft and warning.
-   Minimize with Enter and resume with Space. Check focus, both field
-   values and the same workflow inside a Home column. Refresh a filtered
-   column and verify the request keeps the filter.
+3. Enable the warning field in Preferences. Enter a draft and warning in
+   the New post column. Open Home settings and change a filter. Verify that
+   both fields keep their values and the refreshed timeline uses the filter.
 4. Reply to a followers-only post. Check the audience label and choose a
    broader audience to see the warning. Cancel without publishing. Test
    the mobile filter and composer in Russian with scripts disabled.
@@ -351,11 +350,11 @@ The first two changes have the greatest immediate benefit.
 | --- | --- | --- |
 | First | **Know who can read a post.** Correct “Only your followers” in English and Russian to include mentioned accounts. Show an audience label beside the author on restricted cards, quotes and thread views. Show the sender the resolved recipients of a direct reply and warn before widening the audience. Retain Local only. | Test follower, mentioned non-follower, stranger and blocked viewer. Compare each label with actual permissions. Avoid revealing private recipients in previews, quoted cards, accessible names or streams. Explain that messages lack end-to-end encryption. |
 | With step 4 | **Control Home without losing context.** Put temporary filters near the feed and persistent own-post and boost settings in reading preferences. Let readers hide interaction counts while retaining the selected state and access to actions. | Verify the same account in one column, multiple columns and after refresh. Distinguish an empty filtered feed from a failed load. Show how to clear filters. Keep numeric API counts intact. |
-| Next | **Write while reading.** Let the ordinary composer minimize and resume on the same page. Show audience, language and quote policy together, with immutable visibility indicated during editing. Retain inline replies, preview, scheduling, transcripts, captions and media descriptions. | Restore text, reply target, uploads, poll and warning after minimizing. Return keyboard focus to the triggering control. Cover account switches and cancellation. Keep a working full-page form. |
-| Next | **Find a feed or act on a post.** Rename Live feeds to Public feeds to distinguish broadcasting. Offer favorite list and group shortcuts with a direct create action. Add follow/unfollow on a post's tags, quick copy and per-author boost controls. Use existing mute, copy and list handlers. | Test mobile and desktop, keyboard, back navigation and no-script fallbacks. Preserve folder selection, list exclusivity, reading position and column order. Plamenu already labels its inbox Messages. |
+| Next | **Write while reading.** Keep the full-page form visible. Offer a New post column beside Home. Show audience, language and quote policy together, with immutable visibility indicated during editing. Retain inline replies, preview, scheduling, transcripts, captions and media descriptions. | Preserve the draft when changing Home filters or returning from an inline reply. Cover account switches and cancellation. Keep a working full-page form. |
+| Next | **Find a feed or act on a post.** Rename Live feeds to Public feeds to distinguish broadcasting. Label lists Custom Feeds. Offer custom feed and group shortcuts with a direct create action. Add follow/unfollow on a post's tags, quick copy and per-author boost controls. Use existing mute, copy and list handlers. | Test mobile and desktop, keyboard, back navigation and no-script fallbacks. Preserve folder selection, list exclusivity, reading position and column order. Plamenu already labels its inbox Messages. |
 | Later | **Recognize the server and adjust readability.** Surface server identity and the active account in collapsed navigation. Add selectable accent and contrast controls using existing palette tokens. | Check light, dark, forced colors, reduced motion, text zoom, both locales and mobile widths. Preserve recognizable controls without a wholesale icon or typeface replacement. |
 
-Keep **durable drafts** separate from minimizing. Start with in-page recovery.
+Keep **durable drafts** separate from in-page recovery.
 Before persisting text or attachments, define per-account ownership, private
 draft handling, expiry, logout behavior, conflict resolution and cleanup.
 Do not place sensitive drafts into a shared browser store by default.

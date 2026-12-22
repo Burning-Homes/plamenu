@@ -115,6 +115,26 @@ pub async fn update_client_preferences(
         "notification_sound": preferences.sound,
         "notification_volume": preferences.volume,
     });
+    patch_client_preferences(pool, user_id, patch).await
+}
+
+/// Hiding the current batch is independent of acknowledging individual cards.
+/// Store the publication identity as a string so JS clients preserve large IDs.
+pub async fn set_hidden_announcements(
+    pool: &PgPool,
+    user_id: i64,
+    latest: Option<i64>,
+) -> Result<(), DbError> {
+    let patch = serde_json::json!({"hidden_announcement_id": latest.map(|id| id.to_string())});
+    patch_client_preferences(pool, user_id, patch).await?;
+    Ok(())
+}
+
+async fn patch_client_preferences(
+    pool: &PgPool,
+    user_id: i64,
+    patch: Value,
+) -> Result<WebSetting, DbError> {
     let setting = sqlx::query_as::<_, WebSetting>(
         r"
         INSERT INTO web_settings (id, user_id, data)

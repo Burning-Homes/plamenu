@@ -10,7 +10,7 @@ search for their full `@name@server.example` handle or public profile URL.
 
 | Task | Where to go |
 | --- | --- |
-| Read accounts you follow | Home; Lists for selected followed accounts |
+| Read accounts you follow | Home or **Custom Feeds** for selected accounts |
 | Browse local and federated public posts | Public feeds |
 | Find people, communities, posts and videos | [Search and Discover](discovery.md) |
 | Write, reply, quote, schedule or edit | [Posting](posting.md) |
@@ -26,8 +26,10 @@ mute, block and report actions where permitted. Bookmarks keep posts for you;
 favourites also send a social interaction to the author. Private mentions are
 messages addressed to accounts; they are **not end-to-end encrypted**.
 
-Use **Filter Home** to leave replies, boosts or quotes out of the current
-view. Open the filter again to clear it. In **Settings → Preferences** you
+Open the cog beside **Home** and choose which replies, boosts or quotes
+to hide in **Filters**, then select **Save**. A dot on the cog indicates
+active filters. To remove them, choose **Clear filters** and save. These
+filters apply to the current Home URL. In **Settings → Preferences** you
 can choose whether Home includes your own posts and boosts. New accounts
 start with own boosts hidden. Existing accounts keep both. You can also
 hide the numbers beside post actions while keeping the buttons available.
@@ -56,12 +58,20 @@ You can also use a [Mastodon-compatible client](../api/index.md). A client may
 expose fewer features than the website. Use the hosting domain for sign-in even
 if your handle uses a different domain.
 
+## Custom Feeds
+
+Choose **Custom Feeds → Create feed**, give the feed a title, then open
+**Members** to add accounts you follow. Only you can see your custom feeds.
+To read those accounts separately, enable **Hide these accounts from Home**
+in the feed’s **Settings**.
+
 ## Live updates and Home columns (beta)
 
 On the Home page, select the gear beside **Home** in the navigation menu.
-On the narrow sidebar, use the columns icon below **Home**.
-On a phone, open the menu first. Both options are off by default and require
-JavaScript. The browser saves your choices separately for each account.
+On the narrow sidebar, use the cog below **Home**. On a phone, open the
+menu first. Live updates and columns appear below **Filters**. Both are off
+by default and require JavaScript. The browser saves your layout separately
+for each account.
 
 **Update feeds automatically** checks for new items every 30 seconds, including
 on the ordinary Home timeline. Each feed waits while you’re scrolled down,
@@ -72,7 +82,7 @@ columns refresh submitted text searches and skip URLs and account addresses.
 To show several views side by side, check **Use multiple columns** and choose
 **Save**. Home always comes first. You can add, remove and reorder up to 11
 more columns. Choose Local, Federated, Notifications, Search, Messages, New
-post, Bookmarks, Favourites, individual lists or groups. Showing Notifications
+post, Bookmarks, Favourites, individual custom feeds or groups. Showing Notifications
 marks activity as read.
 
 Each column scrolls independently and has room for at least 23rem (368 pixels

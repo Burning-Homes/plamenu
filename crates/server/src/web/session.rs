@@ -405,6 +405,7 @@ pub struct WebUser {
     /// Whether notifications newer than the `notifications` marker exist —
     /// drives the unread dot on the navigation bell.
     pub unread_notifications: bool,
+    pub hidden_announcement_id: Option<i64>,
     /// Whether any (unmuted) conversation is unread — drives the unread dot
     /// on the Private-mentions nav entry and the mobile drawer toggle.
     pub unread_conversations: bool,
@@ -560,6 +561,7 @@ async fn resolve(parts: &mut Parts, state: &AppState) -> Result<Option<WebUser>,
         is_staff,
         can_invite,
         unread_notifications,
+        hidden_announcement_id: preferences.hidden_announcement_id(),
         unread_conversations,
         link_mode: client_preferences.link_mode,
         live_notifications: client_preferences.live_updates,

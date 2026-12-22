@@ -20,10 +20,10 @@ pub async fn page(
     let unread = page.unread.unwrap_or(false);
     // Snapshot the head before loading the page. An arrival while it renders
     // stays unread, and paging back through history does not read new activity.
-    let head = if page.before.is_none() {
-        notification_read::activity_head(&state.pool, user.current.account.id).await?
+    let (head, latest) = if page.before.is_none() {
+        notification_read::inbox_heads(&state.pool, user.current.account.id).await?
     } else {
-        None
+        (None, None)
     };
     let mut rows = notification_read::list(
         &state.pool,
@@ -78,6 +78,11 @@ pub async fn page(
         clock: user.clock.clone(),
         admin: user.admin_capabilities(),
     };
+    let announcements = if page.mail.unwrap_or(false) {
+        None
+    } else {
+        super::announcements::inbox(&state, &user, latest, &back).await?
+    };
     let l = user.locale;
     let body = html! {section.column.activity-inbox {
         header.inbox-heading {
@@ -85,6 +90,7 @@ pub async fn page(
             details.inbox-options {
                 summary {(l.text("inbox-options"))}
                 div.inbox-options__body {
+                    @if let Some(announcements) = &announcements { (&announcements.toggle) }
                     a href="/settings/notification-delivery" {(l.text("notification-delivery-title"))}
                     a href="/notifications/inbox?mail=true" {(l.text("notification-delivery-email"))}
                     a href="/notifications/requests" {(l.text("notification-requests-title"))}
@@ -112,6 +118,7 @@ pub async fn page(
             }
             button.button--quiet type="submit" {(l.text("inbox-filter"))}
         }
+        @if let Some(announcements) = &announcements { (&announcements.banner) }
         @if page.mail.unwrap_or(false) {p {(l.text("notification-delivery-email"))}}
         @if items.is_empty() {p.empty {(l.text("page-notifications-empty"))}}
         div.notifications data-paged data-activity-head=[rows.first().map(|row| row.id)] {
@@ -141,6 +148,26 @@ pub async fn action(
     }
     user.current.require_scope("write:notifications")?;
     match settings::field(&pairs, "operation").unwrap_or_default() {
+        op @ ("show_announcements" | "hide_announcements") => {
+            let latest = if op == "hide_announcements" {
+                Some(
+                    settings::field(&pairs, "latest")
+                        .and_then(|v| v.parse::<i64>().ok())
+                        .ok_or(ApiError::NotFound)?,
+                )
+            } else {
+                None
+            };
+            plamenu_db::web_setting::set_hidden_announcements(
+                &state.pool,
+                user.current.user.id,
+                latest,
+            )
+            .await?;
+            if settings::field(&pairs, "inline") == Some("true") {
+                return Ok(axum::http::StatusCode::NO_CONTENT.into_response());
+            }
+        }
         "all" => {
             if let Some(head) =
                 notification_read::activity_head(&state.pool, user.current.account.id).await?

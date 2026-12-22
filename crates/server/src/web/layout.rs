@@ -449,9 +449,9 @@ fn primary_nav(user: &WebUser) -> Html {
     html! {
         div.nav-home {
             (nav_link("/", "home", &locale.text("nav-home")))
-            button.home-settings type="button" hidden aria-haspopup="dialog"
+            button.home-settings type="button" popovertarget="home-settings" aria-haspopup="dialog"
                 title=(locale.text("columns-title")) aria-label=(locale.text("columns-title")) {
-                (icon("settings")) (icon("columns"))
+                (icon("settings"))
             }
         }
         (nav_link("/public", "feeds", &locale.text("nav-live-feeds")))
@@ -466,7 +466,7 @@ fn primary_nav(user: &WebUser) -> Html {
             }
         }
         a.nav-link href="/conversations" data-message-nav data-inbox-label=(locale.text("nav-private-mentions")) data-inbox-unread=(format!("{} ({})",locale.text("nav-private-mentions"),locale.text("nav-new"))) aria-label=(if user.unread_conversations {format!("{} ({})",locale.text("nav-private-mentions"),locale.text("nav-new"))} else {locale.text("nav-private-mentions")}) {
-            (dotted_icon("mention", user.unread_conversations))
+            (dotted_icon("messages", user.unread_conversations))
             span.nav-link__label {
                 (locale.text("nav-private-mentions"))
                 @if user.unread_conversations {

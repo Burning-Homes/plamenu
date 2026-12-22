@@ -166,7 +166,7 @@ fn session_card(
                         (user.locale.text("ui-webxdc-created")) " " (user.clock.element_date(session.published_at))
                     }
                     span {
-                        (super::view::icon("feeds"))
+                        (super::view::icon("activity"))
                         (user.locale.text("ui-webxdc-activity")) " " (user.clock.element(meta.last_activity_at))
                     }
                     span {

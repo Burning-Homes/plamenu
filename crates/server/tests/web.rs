@@ -2384,13 +2384,29 @@ async fn session_cookie_unlocks_home(pool: PgPool) {
 
     let resp = get(&app, "/", Some(&cookie)).await;
     assert_eq!(resp.status, StatusCode::OK);
-    assert!(resp.body.contains(r#"class="home-layout" hidden"#));
+    assert!(resp.body.contains(r#"popovertarget="home-settings""#));
+    assert!(resp.body.contains(r#"id="home-settings" popover="auto""#));
+    assert!(
+        resp.body.find("class=\"home-filters\"").unwrap()
+            < resp.body.find("home-layout__columns").unwrap()
+    );
+    let filtered = get(&app, "/?exclude_replies=true", Some(&cookie)).await;
+    assert!(
+        filtered
+            .body
+            .contains(r#"name="exclude_replies" value="true" checked"#)
+    );
+    assert!(
+        !filtered
+            .body
+            .contains(r#"name="exclude_quotes" value="true" checked"#)
+    );
     assert!(resp.body.contains(r#"value="/public?local=true""#));
     assert!(
         !get(&app, "/?max_id=1", Some(&cookie))
             .await
             .body
-            .contains("home-layout")
+            .contains("home-layout__columns")
     );
     // The home feed no longer carries an inline composer — posting lives on
     // the dedicated /compose page, linked from the chrome.
@@ -4262,7 +4278,7 @@ async fn profile_menu_offers_account_actions_and_join_date(pool: PgPool) {
             .contains(&format!("/web/accounts/{}/report?return_to=", bob.id))
     );
     // The list-management and endorsement verbs are wired to real endpoints.
-    assert!(profile.body.contains("Add or remove from lists"));
+    assert!(profile.body.contains("Add or remove from custom feeds"));
     assert!(
         profile
             .body
@@ -13858,7 +13874,13 @@ async fn lists_crud_and_membership_flow(pool: PgPool) {
     // Empty state, then create a list — landing on its timeline.
     let index = get(&app, "/lists", Some(&cookie)).await;
     assert_eq!(index.status, StatusCode::OK);
-    assert!(index.body.contains("You haven't created any lists yet."));
+    assert!(index.body.contains("<title>Custom Feeds — Plamenu</title>"));
+    assert!(index.body.contains("Create feed"));
+    assert!(
+        index
+            .body
+            .contains("You haven't created any custom feeds yet.")
+    );
     let csrf = csrf_of(&index.body);
     let invalid = post_form(
         &app,
@@ -13981,7 +14003,7 @@ async fn lists_crud_and_membership_flow(pool: PgPool) {
         get(&app, &members_url, Some(&cookie))
             .await
             .body
-            .contains("This list has no members yet.")
+            .contains("This feed has no members yet.")
     );
 
     // Editing changes the title, replies policy and exclusivity.
@@ -14095,19 +14117,19 @@ async fn lists_pages_use_stored_russian_locale(pool: PgPool) {
     let index = get(&app, "/lists", Some(&cookie)).await;
     assert_eq!(index.status, StatusCode::OK);
     assert!(index.body.contains(r#"<html lang="ru" dir="ltr""#));
-    assert!(index.body.contains("<title>Списки — Plamenu</title>"));
-    assert!(index.body.contains("Вы ещё не создали ни одного списка."));
-    assert!(index.body.contains("Создать список"));
-    assert!(!index.body.contains("Create list"));
+    assert!(index.body.contains("<title>Мои ленты — Plamenu</title>"));
+    assert!(index.body.contains("Вы ещё не создали ни одной ленты."));
+    assert!(index.body.contains("Создать ленту"));
+    assert!(!index.body.contains("Create feed"));
 
     let new_page = get(&app, "/lists/new", Some(&cookie)).await;
     assert!(
         new_page
             .body
-            .contains("<title>Новый список — Plamenu</title>")
+            .contains("<title>Новая лента — Plamenu</title>")
     );
     assert!(new_page.body.contains("Показывать ответы"));
-    assert!(new_page.body.contains("Участникам списка"));
+    assert!(new_page.body.contains("Участникам этой ленты"));
     assert!(
         new_page
             .body
@@ -14131,14 +14153,14 @@ async fn lists_pages_use_stored_russian_locale(pool: PgPool) {
 
     // The three tabs of a single list.
     let timeline = get(&app, &list_path, Some(&cookie)).await;
-    assert!(timeline.body.contains("Разделы списка"));
+    assert!(timeline.body.contains("Разделы ленты"));
     assert!(timeline.body.contains("Здесь пока нет записей."));
     assert!(!timeline.body.contains(">Timeline<"));
 
     let members_url = format!("/lists/{list_id}/members");
     let members = get(&app, &members_url, Some(&cookie)).await;
     assert!(members.body.contains("Добавить участника"));
-    assert!(members.body.contains("В этом списке пока нет участников."));
+    assert!(members.body.contains("В этой ленте пока нет участников."));
     // The example handles are markup inside one translated sentence.
     assert!(members.body.contains("<code>@alice</code>"));
     assert!(members.body.contains("Укажите адрес, например"));
@@ -14149,11 +14171,11 @@ async fn lists_pages_use_stored_russian_locale(pool: PgPool) {
         Some(&cookie),
     )
     .await;
-    assert!(edit.body.contains("Список обновлён."));
-    assert!(edit.body.contains("Настройки списка"));
+    assert!(edit.body.contains("Лента обновлена."));
+    assert!(edit.body.contains("Настройки ленты"));
     assert!(
         edit.body
-            .contains("Удалить этот список? Это действие необратимо.")
+            .contains("Удалить эту ленту? Это действие необратимо.")
     );
 
     // A refusal renders the retained form in the account's interface language.
@@ -14202,8 +14224,8 @@ async fn lists_pages_use_stored_russian_locale(pool: PgPool) {
     )
     .await;
     assert_eq!(panel.status, StatusCode::OK);
-    assert!(panel.body.contains("Добавить @bob в списки"));
-    assert!(panel.body.contains("Отметьте списки"));
+    assert!(panel.body.contains("Добавить @bob в мои ленты"));
+    assert!(panel.body.contains("Отметьте ленты"));
     assert!(panel.body.contains("Близкие друзья"));
 }
 
@@ -16761,12 +16783,10 @@ async fn scheduled_page_lists_reschedules_and_cancels(pool: PgPool) {
 
 // ---- Announcements, user side -------------------------------------------
 
-/// An unread announcement banners the home timeline with its cited posts
-/// embedded and the shared progressively enhanced reaction picker; reacting
-/// toggles a chip and dismissing collapses the banner to the "Announcements"
-/// link, with the full page still listing it as read.
+/// Server notices live in Notifications. The archive, citation, reactions
+/// and explicit read state all use the same announcement record.
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
-async fn announcements_banner_react_and_dismiss(pool: PgPool) {
+async fn notifications_announcement_react_and_dismiss(pool: PgPool) {
     let alice = seed_alice(&pool).await;
     let cited = status::create_local(
         &pool,
@@ -16789,39 +16809,45 @@ async fn announcements_banner_react_and_dismiss(pool: PgPool) {
     let cookie = login(&app).await;
 
     let home = get(&app, "/", Some(&cookie)).await;
+    assert!(!home.body.contains("Scheduled maintenance on Friday"));
+    assert!(!home.body.contains("announcements-banner"));
+    assert!(!home.body.contains(r#"href="/announcements""#));
+    let inbox = get(&app, "/notifications", Some(&cookie)).await;
     assert!(
-        home.body.contains("Scheduled maintenance on Friday"),
+        inbox.body.contains("Scheduled maintenance on Friday"),
         "banner content"
     );
-    assert!(home.body.contains("Mark as read"), "dismiss verb");
+    assert!(inbox.body.contains("Mark as read"), "dismiss verb");
     assert!(
-        home.body.contains("data-announcement-dismiss"),
+        inbox.body.contains("data-announcement-dismiss"),
         "dismiss verb is eligible for in-place enhancement"
     );
-    // The home timeline shows the post too, so pin the embed to the card
-    // markup: no quotes exist in this test, only the announcement's citation.
+    // No quotes exist in this test, only the announcement citation.
     assert!(
-        home.body.contains("quote-card") && home.body.contains("cited-in-announcement"),
+        inbox.body.contains("quote-card") && inbox.body.contains("cited-in-announcement"),
         "cited post embeds under the content"
     );
     assert!(
-        home.body.contains(&format!(
+        inbox.body.contains(&format!(
             r#"data-react-base="/web/announcements/{}""#,
             ann.id
         )),
         "the shared reaction picker, keyed to the announcement"
     );
-    assert!(home.body.contains(&format!(
-        r#"href="/web/announcements/{}/reaction?return_to=%2F""#,
+    assert!(inbox.body.contains(&format!(
+        r#"href="/web/announcements/{}/reaction?return_to=%2Fnotifications""#,
         ann.id
     )));
-    let csrf = csrf_of(&home.body);
+    let csrf = csrf_of(&inbox.body);
 
     // The plain link opens the same complete picker as status cards, and its
     // path-less POST applies the clicked submit button.
     let picker = get(
         &app,
-        &format!("/web/announcements/{}/reaction?return_to=%2F", ann.id),
+        &format!(
+            "/web/announcements/{}/reaction?return_to=%2Fnotifications",
+            ann.id
+        ),
         Some(&cookie),
     )
     .await;
@@ -16838,20 +16864,26 @@ async fn announcements_banner_react_and_dismiss(pool: PgPool) {
         &cookie,
         &[
             ("csrf", &csrf_of(&picker.body)),
-            ("return_to", "/"),
+            ("return_to", "/notifications"),
             ("emoji", "👍"),
         ],
     )
     .await;
     assert_eq!(resp.status, StatusCode::SEE_OTHER);
-    let home = get(&app, "/", Some(&cookie)).await;
-    assert!(home.body.contains("👍"), "reaction chip");
-    assert!(home.body.contains(r#"aria-pressed="true""#), "own reaction");
+    let inbox = get(&app, "/notifications", Some(&cookie)).await;
+    assert!(inbox.body.contains("👍"), "reaction chip");
+    assert!(
+        inbox.body.contains(r#"aria-pressed="true""#),
+        "own reaction"
+    );
 
     // The fragment the script swaps in serves the same chip row.
     let frag = get(
         &app,
-        &format!("/web/announcements/{}/reactions?return_to=/", ann.id),
+        &format!(
+            "/web/announcements/{}/reactions?return_to=/notifications",
+            ann.id
+        ),
         Some(&cookie),
     )
     .await;
@@ -16870,35 +16902,100 @@ async fn announcements_banner_react_and_dismiss(pool: PgPool) {
         &app,
         &format!("/web/announcements/{}/unreact/%F0%9F%91%8D", ann.id),
         &cookie,
-        &[("csrf", &csrf), ("return_to", "/")],
+        &[("csrf", &csrf), ("return_to", "/notifications")],
     )
     .await;
     assert_eq!(resp.status, StatusCode::SEE_OTHER);
-    let home = get(&app, "/", Some(&cookie)).await;
-    assert!(!home.body.contains(r#"aria-pressed="true""#), "chip gone");
+    let inbox = get(&app, "/notifications", Some(&cookie)).await;
+    assert!(!inbox.body.contains(r#"aria-pressed="true""#), "chip gone");
 
-    // Dismiss: the banner collapses to the link, the page shows it read.
+    // Reading changes the badge independently of visibility.
     let resp = post_form(
         &app,
         &format!("/web/announcements/{}/dismiss", ann.id),
         &cookie,
-        &[("csrf", &csrf), ("return_to", "/")],
+        &[("csrf", &csrf), ("return_to", "/notifications")],
     )
     .await;
     assert_eq!(resp.status, StatusCode::SEE_OTHER);
-    let home = get(&app, "/", Some(&cookie)).await;
-    assert!(
-        !home.body.contains("Scheduled maintenance on Friday"),
-        "banner gone once read"
-    );
-    assert!(
-        home.body.contains(r#"href="/announcements""#),
-        "collapsed to the listing link"
-    );
+    let inbox = get(&app, "/notifications", Some(&cookie)).await;
+    assert!(inbox.body.contains("Scheduled maintenance on Friday"));
+    assert!(!inbox.body.contains("data-announcement-dismiss"));
+    assert!(inbox.body.contains(r#"href="/announcements""#));
     let page = get(&app, "/announcements", Some(&cookie)).await;
     assert_eq!(page.status, StatusCode::OK);
     assert!(page.body.contains("Scheduled maintenance on Friday"));
     assert!(!page.body.contains("Mark as read"), "already read");
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn inbox_announcement_visibility_is_independent_of_read_state(pool: PgPool) {
+    seed_alice(&pool).await;
+    let ann = announcement::create(
+        &pool,
+        announcement::NewAnnouncement {
+            text: "Quiet hours",
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let app = common::test_app(pool.clone());
+    let cookie = login(&app).await;
+    let back = "/notifications?kind=mention";
+    let inbox = get(&app, back, Some(&cookie)).await;
+    let csrf = csrf_of(&inbox.body);
+    let latest = ann.id.to_string();
+    let endpoint = "/web/notifications/inbox";
+    let hide = [
+        ("csrf", csrf.as_str()),
+        ("operation", "hide_announcements"),
+        ("latest", latest.as_str()),
+        ("return_to", back),
+    ];
+    assert!(inbox.body.contains("Hide server announcements"));
+    for url in ["/notifications?before=1", "/notifications/inbox?mail=true"] {
+        let page = get(&app, url, Some(&cookie)).await;
+        assert_eq!(page.status, StatusCode::OK);
+        assert!(!page.body.contains("data-announcements-banner"));
+    }
+    assert_eq!(
+        post_form(&app, endpoint, &cookie, &hide[1..]).await.status,
+        StatusCode::FORBIDDEN
+    );
+    let result = post_form(&app, endpoint, &cookie, &hide).await;
+    assert_eq!(result.status, StatusCode::SEE_OTHER);
+    assert_eq!(result.location.as_deref(), Some(back));
+    let hidden = get(&app, "/notifications", Some(&cookie)).await;
+    assert!(hidden.body.contains("Show server announcements"));
+    assert!(
+        hidden
+            .body
+            .contains(&format!(r#"data-announcements-banner="{}" hidden"#, ann.id))
+    );
+    let archive = get(&app, "/announcements", Some(&cookie)).await;
+    assert!(archive.body.contains("Mark as read"));
+    let show = [("csrf", csrf.as_str()), ("operation", "show_announcements")];
+    assert_eq!(
+        post_form(&app, endpoint, &cookie, &show).await.status,
+        StatusCode::SEE_OTHER
+    );
+    let shown = get(&app, back, Some(&cookie)).await;
+    assert!(shown.body.contains("Hide server announcements"));
+    assert!(shown.body.contains("Mark as read"));
+    post_form(&app, endpoint, &cookie, &hide).await;
+    announcement::create(
+        &pool,
+        announcement::NewAnnouncement {
+            text: "A newer announcement",
+            ..Default::default()
+        },
+    )
+    .await
+    .unwrap();
+    let fresh = get(&app, back, Some(&cookie)).await;
+    assert!(fresh.body.contains("Hide server announcements"));
+    assert!(fresh.body.contains("A newer announcement"));
 }
 
 /// A home timeline with no announcements at all renders neither banner nor
@@ -16910,6 +17007,9 @@ async fn home_without_announcements_shows_nothing(pool: PgPool) {
     let home = get(&app, "/", Some(&cookie)).await;
     assert!(!home.body.contains("announcements-banner"));
     assert!(!home.body.contains(r#"href="/announcements""#));
+    let inbox = get(&app, "/notifications", Some(&cookie)).await;
+    assert!(!inbox.body.contains("data-announcement-toggle"));
+    assert!(!inbox.body.contains("data-announcements-banner"));
 }
 
 // ---------------------------------------------------------------------------

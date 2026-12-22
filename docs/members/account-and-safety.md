@@ -18,7 +18,7 @@ media requests on your instance.
 
 Add profile metadata such as your website. A website linking back with `rel="me"`
 can earn a link-verification checkmark; that verifies the link, not a legal
-identity. Use **Relationships** for follows/followers and requests, **Lists**
+identity. Use **Relationships** for follows/followers and requests, **Custom Feeds**
 for selected followed accounts, and **Featured hashtags** for profile links.
 
 **Collections** curates shareable sets of accounts. Inclusion requires the
@@ -61,7 +61,8 @@ Contact your server's operators if you cannot recover access.
 ## Import, export, and migration
 
 **Import & export** accepts CSV following, blocking, muting, domain-blocking,
-bookmark and list data. Choose **Merge** to add to existing data or **Overwrite**
+bookmark and custom feed data. Custom feeds use the Mastodon-compatible
+`lists.csv` format. Choose **Merge** to add to existing data or **Overwrite**
 to replace the selected set. Review the import before confirming, then check
 **Recent imports** for successes and failed rows; completion can be partial.
 

@@ -14,7 +14,7 @@ test('Home fits ordered columns, preserves drafts and publishes replies in place
   const requests = [];
   page.on('request', request => requests.push(new URL(request.url()).pathname));
   await page.goto('/');
-  const launch = page.getByRole('button', { name: 'Home columns' });
+  const launch = page.getByRole('button', { name: 'Home settings' });
   const dialog = page.getByRole('dialog');
   const save = dialog.getByRole('button', { name: 'Save' });
   await launch.click();
@@ -27,13 +27,18 @@ test('Home fits ordered columns, preserves drafts and publishes replies in place
   const panes = page.locator('.home-pane:visible');
   const editor = panes.locator('textarea[name=status]');
   await expect(panes).toHaveCount(2);
+  await expect(editor).toBeVisible();
   await editor.fill('Unfinished draft');
-  const minimize = panes.locator('.compose-minimize');
-  await minimize.click();
-  await expect(editor).toBeHidden();
-  await expect(minimize).toHaveAttribute('aria-expanded', 'false');
-  await minimize.click();
-  await expect(editor).toBeFocused();
+  await launch.click();
+  await expect(dialog.locator('fieldset').first().locator('legend')).toHaveText('Filters');
+  await dialog.getByLabel('Hide replies').check();
+  await save.click();
+  await expect(page).toHaveURL(/exclude_replies=true/);
+  await expect(editor).toHaveValue('Unfinished draft');
+  await launch.click();
+  await dialog.getByRole('button', { name: 'Clear filters' }).click();
+  await save.click();
+  await expect(page).toHaveURL(/\/$/);
   await expect(editor).toHaveValue('Unfinished draft');
   expect(requests).not.toContain('/notifications');
   expect(requests).not.toContain('/search');
@@ -81,7 +86,7 @@ test('Live Home works independently of columns and skips a hidden feed', async (
   await page.setViewportSize({ width: 1200, height: 800 });
   await page.clock.install();
   await signIn(page);
-  const launch = page.getByRole('button', { name: 'Home columns' });
+  const launch = page.getByRole('button', { name: 'Home settings' });
   const home = page.locator('.sidebar a.nav-link[href="/"]');
   const dialog = page.getByRole('dialog');
   const save = dialog.getByRole('button', { name: 'Save' });
@@ -188,7 +193,7 @@ test('Home stays first and reverts to page scrolling at one column', async ({ pa
   expect(inbox).toHaveLength(0);
 
   await page.setViewportSize({ width: 800, height: 700 });
-  const launch = page.getByRole('button', { name: 'Home columns' });
+  const launch = page.getByRole('button', { name: 'Home settings' });
   const link = page.locator('.sidebar a.nav-link[href="/"]');
   await expect(launch).toBeVisible();
   const settings = await launch.boundingBox();

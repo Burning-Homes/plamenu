@@ -1132,10 +1132,46 @@
     });
   }
 
-  // Marking an announcement read is a local acknowledgement, so navigating
-  // the whole timeline/listing is needless. On the home banner the card goes
-  // away; on the archive page it stays visible and simply loses unread state.
-  function bindAnnouncementDismiss(root) {
+  // The visibility preference covers the current batch. It never dismisses
+  // cards or reloads another column (which might contain an unsaved draft).
+  function bindAnnouncements(root) {
+    root.querySelectorAll("form[data-announcement-toggle]").forEach(form => {
+      if (form.dataset.bound) return;
+      form.dataset.bound = "1";
+      form.addEventListener("submit", async event => {
+        event.preventDefault();
+        const inbox = form.closest(".activity-inbox");
+        const banner = inbox.querySelector("[data-announcements-banner]");
+        const options = inbox.querySelector(".inbox-options");
+        const toggle = options.querySelector("button[name=operation]");
+        if (!banner || banner.hasAttribute("aria-busy")) return;
+        const data = new FormData(form);
+        const operation = form.querySelector("button[name=operation]").value;
+        data.set("operation", operation);
+        data.set("inline", "true");
+        const hide = operation === "hide_announcements";
+        banner.setAttribute("aria-busy", "true");
+        form.querySelector("[role=alert]")?.remove();
+        try {
+          const res = await fetch(form.action, {
+            method: "POST", body: new URLSearchParams(data),
+            headers: viewerHeaders(), redirect: "error",
+          });
+          if (res.status !== 204) throw new Error(res.statusText);
+          banner.hidden = hide;
+          toggle.textContent = hide ? toggle.dataset.show : toggle.dataset.hide;
+          toggle.value = hide ? "show_announcements" : "hide_announcements";
+          toggle.setAttribute("aria-expanded", String(!hide));
+          options.open = false;
+          options.querySelector("summary").focus({ preventScroll: true });
+        } catch {
+          const feedback = document.createElement("span");
+          feedback.setAttribute("role", "alert");
+          feedback.textContent = form.dataset.failed;
+          form.append(feedback);
+        } finally { banner.removeAttribute("aria-busy"); }
+      });
+    });
     root.querySelectorAll("form[data-announcement-dismiss]").forEach((form) => {
       if (form.dataset.dismissBound) return;
       form.dataset.dismissBound = "1";
@@ -1173,20 +1209,6 @@
       return;
     }
 
-    const banner = article.closest("[data-announcements-banner]");
-    if (banner) {
-      article.remove();
-      if (!banner.querySelector("article[data-announcement]")) {
-        const note = document.createElement("p");
-        note.className = "announcements-link";
-        const link = document.createElement("a");
-        link.href = "/announcements";
-        link.textContent = banner.dataset.emptyLabel || window.plamenuText("browser-announcements");
-        note.append(link);
-        banner.replaceWith(note);
-      }
-      return;
-    }
     article.classList.remove("is-unread");
     article.querySelector(".announcement__unread")?.remove();
     form.remove();
@@ -3252,19 +3274,6 @@
       const textarea = form.querySelector("textarea[name=status]");
       const counter = form.querySelector("[data-compose-count]");
       const spoiler = form.querySelector("[data-compose-spoiler]");
-      const toggle = form.previousElementSibling;
-      if (toggle?.matches(".compose-minimize")) {
-        if (!form.id) form.id = "compose-" + crypto.randomUUID();
-        toggle.setAttribute("aria-controls", form.id);
-        toggle.hidden = false;
-        toggle.addEventListener("click", () => {
-          form.hidden = !form.hidden;
-          toggle.setAttribute("aria-expanded", String(!form.hidden));
-          toggle.textContent = form.hidden ? toggle.dataset.resume : toggle.dataset.minimize;
-          if (form.hidden) toggle.focus();
-          else textarea?.focus();
-        });
-      }
       bindComposeToggles(form);
       bindComposeMenus(form);
       const warning = form.querySelector("[data-audience-warning]");
@@ -8112,6 +8121,7 @@
     const rows = [...content.querySelectorAll("article.status[id], .conversation, .results .account-card")];
     return JSON.stringify([
       content.querySelector(".notifications")?.dataset.activityHead,
+      content.querySelector("[data-announcements-banner]")?.dataset.announcementsBanner,
       ...rows.map(row => {
         if (row.matches(".conversation")) {
           return [row.dataset.conversationId, row.querySelector(".conversation__open")?.getAttribute("href"),
@@ -8130,7 +8140,7 @@
     const pane = content.closest(".home-pane__body");
     if (pane ? !pane.getClientRects().length || pane.scrollTop > 0 : window.scrollY > 0) return false;
     if (content.contains(document.activeElement) ||
-        content.querySelector('details[open]:not(.status__cw), [aria-expanded="true"], [aria-busy="true"], .pager[data-loading]')) return false;
+        content.querySelector('details[open]:not(.status__cw), [aria-expanded="true"]:not([data-announcement-toggle] button), [aria-busy="true"], .pager[data-loading]')) return false;
     // Do not replay remote lookups or overwrite unsubmitted search/filter edits.
     const query = content.querySelector(".search input[name=q]");
     if (query && (!query.value || query.value !== query.defaultValue || /@|^https?:/i.test(query.value))) return false;
@@ -8195,7 +8205,21 @@
         enabled = saved.enabled === true;
       }
     } catch { /* The normal home timeline works without browser storage. */ }
-    settings.hidden = false;
+    // Native popover + GET remains the non-script and older-page fallback.
+    if (dialog.hidePopover && dialog.matches(":popover-open")) dialog.hidePopover();
+    dialog.removeAttribute("popover");
+    const layout = form.querySelector(".home-layout__columns");
+    layout.hidden = layout.disabled = false;
+    const filters = [...form.querySelectorAll(".home-filters input")];
+    const clearLink = form.querySelector("[data-clear-filters]");
+    const clear = columnButton(clearLink.textContent, clearLink.textContent, () => {
+      filters.forEach(input => { input.checked = false; });
+      updateClear();
+      filters[0].focus();
+    });
+    clearLink.replaceWith(clear);
+    function updateClear() { clear.disabled = !filters.some(input => input.checked); }
+    filters.forEach(input => input.addEventListener("change", updateClear));
     let draft;
     function renderChoices(focusIndex) {
       list.replaceChildren();
@@ -8282,6 +8306,9 @@
         drawer.open = false;
         drawer.querySelector("summary").focus();
       }
+      event.preventDefault();
+      filters.forEach(input => { input.checked = input.defaultChecked; });
+      updateClear();
       draft = paths.slice();
       form.elements.enabled.checked = enabled;
       form.elements.live.checked = live;
@@ -8291,32 +8318,75 @@
       select.querySelectorAll("optgroup").forEach(group => loadChoices(group, group.dataset.directory));
     }
     const launchers = document.querySelectorAll(".home-settings");
+    function markFilters() {
+      const active = filters.some(input => input.defaultChecked);
+      for (const button of launchers) {
+        button.toggleAttribute("data-filtered", active);
+        button.title = active ? labels.filtered : dialog.querySelector("h2").textContent;
+        button.setAttribute("aria-label", button.title);
+      }
+    }
     for (const button of launchers) {
-      button.hidden = false;
+      button.removeAttribute("popovertarget");
       button.addEventListener("click", openSettings);
     }
-    form.querySelector("[data-cancel]").addEventListener("click", () => dialog.close());
+    markFilters();
+    let saving;
+    const cancel = form.querySelector("[data-cancel]");
+    cancel.removeAttribute("popovertarget");
+    cancel.addEventListener("click", () => dialog.close());
+    dialog.addEventListener("close", () => saving?.abort());
     add.addEventListener("click", () => {
       draft.push(select.value);
       form.elements.enabled.checked = true;
       renderChoices(draft.length - 1);
     });
-    form.addEventListener("submit", event => {
+    form.addEventListener("submit", async event => {
       event.preventDefault();
+      if (saving) return;
       const next = form.elements.enabled.checked;
       if ((!next || !draft.includes("/compose")) && panes.get("/compose")?.keepDraft()) return;
       const columns = draft.map(path => ({ path, title: isDirectoryView(path) ? views.get(path) : undefined }));
       const autoUpdate = form.elements.live.checked;
-      try { localStorage.setItem(key, JSON.stringify({ enabled: next, live: autoUpdate, columns })); }
-      catch { alert.textContent = labels.storage; return; }
-      dialog.close();
-      live = autoUpdate;
-      const changed = enabled !== next || (next && paths.join(" ") !== draft.join(" "));
-      enabled = next;
-      paths = draft;
-      stopUpdates();
-      if (changed) arrange();
-      startUpdates();
+      const changed = enabled !== next || paths.join(" ") !== draft.join(" ");
+      const filtering = filters.some(input => input.checked !== input.defaultChecked);
+      const url = new URL("/", location.origin);
+      for (const input of filters) if (input.checked) url.searchParams.set(input.name, input.value);
+      const request = new AbortController();
+      saving = request;
+      const submit = form.querySelector("button[type=submit]");
+      const group = form.querySelector(".home-filters");
+      submit.disabled = group.disabled = layout.disabled = true;
+      alert.textContent = "";
+      try {
+        const content = filtering ? await columnPage(url, request.signal) : null;
+        if (request.signal.aborted || !dialog.open || !settings.isConnected) return;
+        if (changed || autoUpdate !== live) {
+          try { localStorage.setItem(key, JSON.stringify({ enabled: next, live: autoUpdate, columns })); }
+          catch { alert.textContent = labels.storage; return; }
+        }
+        stopUpdates();
+        if (content) {
+          history.replaceState(history.state, "", url);
+          filters.forEach(input => { input.defaultChecked = input.checked; });
+          markFilters();
+          panes.get("/")?.setHomeUrl(url.pathname + url.search);
+          replaceHome(content);
+          if (grid.hidden) window.scrollTo(0, 0);
+          else home.parentElement.scrollTop = 0;
+        }
+        live = autoUpdate;
+        enabled = next;
+        paths = draft;
+        dialog.close();
+        if (changed) arrange();
+        startUpdates();
+      } catch {
+        if (!request.signal.aborted) alert.textContent = labels.error;
+      } finally {
+        saving = null;
+        submit.disabled = group.disabled = layout.disabled = false;
+      }
     });
 
     const main = settings.parentElement;
@@ -8334,6 +8404,12 @@
       updating?.abort();
       updating = null;
     }
+    function replaceHome(fresh) {
+      home.replaceChildren(...fresh.childNodes);
+      homeRevisions.set(home, homeRevision(home));
+      enhance(home);
+      watchPager(home);
+    }
     function startUpdates() {
       if (!live) return;
       if (!homeRevisions.has(home)) homeRevisions.set(home, homeRevision(home));
@@ -8348,12 +8424,7 @@
             const visible = [...panes.values()].filter(pane => !pane.element.hidden);
             await Promise.all(visible.map(pane => pane.update(request.signal)));
           } else {
-            await updateHomeView(home, location.pathname + location.search, request.signal, fresh => {
-              home.replaceChildren(...fresh.childNodes);
-              homeRevisions.set(home, homeRevision(home));
-              enhance(home);
-              watchPager(home);
-            });
+            await updateHomeView(home, location.pathname + location.search, request.signal, replaceHome);
           }
         } finally {
           clearTimeout(deadline);
@@ -8439,8 +8510,12 @@
     unbindHome = () => {
       stopUpdates();
       observer.disconnect();
+      saving?.abort();
       for (const button of launchers) {
-        button.hidden = true;
+        button.setAttribute("popovertarget", "home-settings");
+        button.removeAttribute("data-filtered");
+        button.title = dialog.querySelector("h2").textContent;
+        button.setAttribute("aria-label", button.title);
         button.removeEventListener("click", openSettings);
       }
       unbindHome = null;
@@ -8648,7 +8723,13 @@
         show(fresh, current);
       });
     }
-    return { element, start, load, keepDraft, update };
+    function setHomeUrl(url) {
+      pending?.abort();
+      current = url;
+      link.href = url;
+      message.textContent = "";
+    }
+    return { element, start, load, keepDraft, update, setHomeUrl };
   }
 
   // ---- Wiring -----------------------------------------------------------
@@ -8673,6 +8754,7 @@
     bindRsvpForms(root);
     bindTranslateForms(root);
     bindDisclosures(root, "details[data-status-menu]");
+    bindDisclosures(root, ".activity-inbox details.inbox-options");
     bindDisclosures(root, "details[data-nav-select]", { pop: ".nav-select__pop" });
     bindDisclosures(root, "details[data-drawer]", { dismissed: scrimTapped });
     bindLinkLookups(root);
@@ -8681,7 +8763,7 @@
     bindApplicationBulkSelection(root);
     bindModerationForms(root);
     bindReportForms(root);
-    bindAnnouncementDismiss(root);
+    bindAnnouncements(root);
     bindReactionPickers(root);
     bindReactionForms(root);
     bindReactionTooltips(root);

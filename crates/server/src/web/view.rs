@@ -1519,7 +1519,7 @@ pub fn icon(name: &str) -> Html {
         // The group-post vote arrows.
         "upvote" => r#"<path d="M12 19V5"/><path d="M5 12l7-7 7 7"/>"#,
         "downvote" => r#"<path d="M12 5v14"/><path d="M19 12l-7 7-7-7"/>"#,
-        // The user-lists nav entry and list-page headers.
+        // Custom Feeds and other list views.
         "list" => {
             r#"<path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/>"#
         }
@@ -1550,7 +1550,11 @@ pub fn icon(name: &str) -> Html {
         "explore" => {
             r#"<circle cx="12" cy="12" r="10"/><path d="M16.2 7.8l-2.9 6.4-6.4 2.9 2.9-6.4z"/>"#
         }
-        "feeds" => r#"<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>"#,
+        "activity" => r#"<path d="M22 12h-4l-3 9L9 3l-3 9H2"/>"#,
+        // The Fediverse mark, drawn on the same grid as the navigation icons.
+        "feeds" => {
+            r#"<g stroke-width="1.55"><path d="M12 1.5v9M7.5 6h9M8.8 2.8l6.4 6.4m0-6.4-6.4 6.4M6 13v9m-4.5-4.5h9M2.8 14.3l6.4 6.4m0-6.4-6.4 6.4M18 13v9m-4.5-4.5h9M14.8 14.3l6.4 6.4m0-6.4-6.4 6.4"/></g>"#
+        }
         "bell" => {
             r#"<path d="M18 8a6 6 0 0 0-12 0c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.7 21a2 2 0 0 1-3.4 0"/>"#
         }
@@ -1655,9 +1659,9 @@ pub fn icon(name: &str) -> Html {
         "archive" => {
             r#"<rect x="2" y="4" width="20" height="5" rx="1"/><path d="M4 9v9a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9"/><path d="M10 13h4"/>"#
         }
-        // The Private-mentions at-sign (nav entry for /conversations).
-        "mention" => {
-            r#"<circle cx="12" cy="12" r="4"/><path d="M16 8v5a3 3 0 0 0 6 0v-1a10 10 0 1 0-3.92 7.94"/>"#
+        // Keep the message inbox distinct from the direct audience envelope.
+        "messages" => {
+            r#"<path d="M3.8 17A9.5 9.5 0 1 1 7 20.2L2.5 21.5Z"/><path d="M8 12h.01M12 12h.01M16 12h.01" stroke-width="2.5"/>"#
         }
         // Composer text-format glyphs (P4): plain text is a serif "T",
         // markdown the classic "M↓" mark, HTML angle brackets with a slash.
@@ -3934,15 +3938,6 @@ pub(super) fn video_management_link(status: &Status, ctx: &Ctx) -> Option<Html> 
         ManagementTarget::Live { status_id } => format!("/videos/live/{status_id}"),
     };
     Some(html! { a.status__menu-item href=(href) { (ctx.locale.text("studio-manage")) } })
-}
-
-pub(super) fn compose_minimize(locale: Locale) -> Html {
-    html! {
-        button.compose-minimize.button--quiet type="button" hidden aria-expanded="true"
-            data-minimize=(locale.text("compose-minimize")) data-resume=(locale.text("compose-resume")) {
-            (locale.text("compose-minimize"))
-        }
-    }
 }
 
 /// One ordinary POST form per card, sharing the CSRF and return path across

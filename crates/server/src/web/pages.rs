@@ -329,9 +329,9 @@ fn annotate_tag_sources(
     }
 }
 
-/// Only the first page offers the browser-local layout. The normal timeline
-/// remains the complete fallback, including for older-page links.
-fn home_columns(locale: Locale) -> Html {
+/// The native popover and GET form work without scripts and on older pages.
+/// On the first page JavaScript adds the existing browser-local column controls.
+fn home_settings(locale: Locale, options: status::HomeOptions, first_page: bool) -> Html {
     let views = [
         ("/public?local=true", "public-tab-local"),
         ("/public", "public-tab-federated"),
@@ -343,8 +343,8 @@ fn home_columns(locale: Locale) -> Html {
         ("/favourites", "nav-favourites"),
     ];
     html! {
-        div.home-layout hidden {
-            dialog aria-labelledby="columns-title" data-home=(locale.text("nav-home")) data-fixed=(locale.text("columns-fixed"))
+        div.home-panel.home-layout[first_page] {
+            dialog id="home-settings" popover="auto" aria-labelledby="columns-title" data-home=(locale.text("nav-home")) data-filtered=(locale.text("home-filters-active")) data-fixed=(locale.text("columns-fixed"))
                 data-up=(locale.text("columns-up")) data-down=(locale.text("columns-down"))
                 data-remove=(locale.text("columns-remove")) data-refresh=(locale.text("columns-refresh"))
                 data-exit=(locale.text("columns-exit")) data-discard=(locale.text("columns-discard"))
@@ -352,28 +352,44 @@ fn home_columns(locale: Locale) -> Html {
                 data-posted=(locale.text("columns-posted")) data-scheduled=(locale.text("scheduled-posted"))
                 data-unconfirmed=(locale.text("columns-unconfirmed"))
                 data-directory=(locale.text("columns-directory")) {
-                form method="dialog" {
-                    h2 id="columns-title" { (locale.text("columns-beta")) }
-                    label { input type="checkbox" name="live"; " " (locale.text("columns-live")) }
-                    p.muted { (locale.text("columns-live-help")) }
-                    label { input type="checkbox" name="enabled"; " " (locale.text("columns-enable")) }
-                    p.muted { (locale.text("columns-help")) }
-                    ol {}
-                    div.home-layout__actions {
-                        select aria-label=(locale.text("columns-select")) {
-                            @for (url, label) in views {
-                                option value=(url) { (locale.text(label)) }
-                            }
-                            optgroup label=(locale.text("nav-lists")) data-directory="/lists" {}
-                            optgroup label=(locale.text("nav-groups")) data-directory="/groups" {}
+                form method="get" action="/" {
+                    h2 id="columns-title" { (locale.text("columns-title")) }
+                    fieldset.home-filters {
+                        legend { (locale.text("home-filters")) }
+                        @for (key, message, checked) in [
+                            ("exclude_replies","home-hide-replies", options.exclude_replies),
+                            ("exclude_reblogs","home-hide-boosts", options.exclude_reblogs),
+                            ("exclude_quotes","home-hide-quotes", options.exclude_quotes),
+                        ] {
+                            label { input type="checkbox" name=(key) value="true" checked[checked]; " " (locale.text(message)) }
                         }
-                        button type="button" data-add { (locale.text("columns-add")) }
+                        a href="/" data-clear-filters { (locale.text("home-clear")) }
                     }
-                    div.home-layout__actions data-create-views {}
-                    p.muted data-read hidden { (locale.text("columns-read")) }
+                    @if first_page {
+                        fieldset.home-layout__columns hidden disabled {
+                            legend { (locale.text("columns-beta")) }
+                            label { input type="checkbox" name="live"; " " (locale.text("columns-live")) }
+                            p.muted { (locale.text("columns-live-help")) }
+                            label { input type="checkbox" name="enabled"; " " (locale.text("columns-enable")) }
+                            p.muted { (locale.text("columns-help")) }
+                            ol {}
+                            div.home-layout__actions {
+                                select aria-label=(locale.text("columns-select")) {
+                                    @for (url, label) in views {
+                                        option value=(url) { (locale.text(label)) }
+                                    }
+                                    optgroup label=(locale.text("nav-lists")) data-directory="/lists" {}
+                                    optgroup label=(locale.text("nav-groups")) data-directory="/groups" {}
+                                }
+                                button type="button" data-add { (locale.text("columns-add")) }
+                            }
+                            div.home-layout__actions data-create-views {}
+                            p.muted data-read hidden { (locale.text("columns-read")) }
+                        }
+                    }
                     div role="alert" {}
-                    div.home-layout__actions {
-                        button.button--quiet type="button" data-cancel { (locale.text("filters-cancel")) }
+                    div.home-layout__actions.home-layout__footer {
+                        button.button--quiet type="button" data-cancel popovertarget="home-settings" popovertargetaction="hide" { (locale.text("filters-cancel")) }
                         button type="submit" { (locale.text("common-save")) }
                     }
                 }
@@ -461,27 +477,9 @@ pub async fn home(
         admin: user.admin_capabilities(),
     };
     let cards = super::thread::group(entities);
-    // Unread server announcements lead the timeline; once every one is
-    // read this collapses to a one-line link (or nothing at all).
-    let announcements = super::announcements::home_banner(&state, &user).await?;
     let body = html! {
-        @if page.max_id.is_none() { (home_columns(user.locale)) }
+        (home_settings(user.locale, options, page.max_id.is_none()))
         section.column {
-            (announcements)
-            details.home-filters {
-                summary { (user.locale.text(if filtered { "home-filters-active" } else { "home-filters" })) }
-                form method="get" action="/" {
-                    @for (key, message, checked) in [
-                        ("exclude_replies","home-hide-replies", options.exclude_replies),
-                        ("exclude_reblogs","home-hide-boosts", options.exclude_reblogs),
-                        ("exclude_quotes","home-hide-quotes", options.exclude_quotes),
-                    ] {
-                        label { input type="checkbox" name=(key) value="true" checked[checked]; " " (user.locale.text(message)) }
-                    }
-                    button type="submit" { (user.locale.text("home-apply")) }
-                    @if filtered { a href="/" { (user.locale.text("home-clear")) } }
-                }
-            }
             @if filtered && statuses.is_empty() {
                 p.muted { (user.locale.text("home-filter-empty")) }
             } @else {
@@ -5322,7 +5320,6 @@ pub async fn compose_page(
             @if let Some(target) = &context {
                 div.compose__context { (view::status_card(&view::Status(target), &ctx)) }
             }
-            (view::compose_minimize(user.locale))
             (view::full_compose_form(&compose.csrf, reply.as_deref(), quote.as_deref(),
                 group_compose.as_ref(), direct.as_ref(), &defaults, compose.limits,
                 &prefill, user.locale))
@@ -5562,7 +5559,6 @@ pub(crate) async fn render_composer(
             @if let Some(target) = &context {
                 div.compose__context { (view::status_card(&view::Status(target), &ctx)) }
             }
-            (view::compose_minimize(user.locale))
             (view::full_compose_form(&user.csrf, echo.reply, echo.quote,
                 group_compose.as_ref(), direct.as_ref(), &defaults, limits, &prefill,
                 user.locale))
