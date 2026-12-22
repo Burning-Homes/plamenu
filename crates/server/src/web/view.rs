@@ -217,7 +217,7 @@ fn rewrite_anchor(
         .map(|(_, value)| unescape_attr(value));
     let in_app = raw_href
         .as_deref()
-        .and_then(|href| in_app_href(href, mentions, tags));
+        .and_then(|href| in_app_href(href, mentions, tags, &attrs));
     let mut lookup = if mode != LinkMode::Direct && in_app.is_none() {
         raw_href.as_deref().and_then(go_href)
     } else {
@@ -311,11 +311,14 @@ fn users_url_alias(url: &str) -> Option<String> {
 
 /// The in-app path for a content anchor, when it targets someone the status
 /// `mentions` (the anchor carries the account's profile URL, or its AP id in
-/// the shared `/users/` layout) or one of its `tags` — matched by a trailing
-/// `/tags/{name}` (Mastodon) or `/tag/{name}` (Pleroma) path, since remote
-/// tag anchors point at the origin server while the entity's tag URLs are
-/// local.
-fn in_app_href(href: &str, mentions: &[Value], tags: &[Value]) -> Option<String> {
+/// the shared `/users/` layout) or one of its `tags`. Compare tag names since
+/// the anchor points at the origin server while the entity's tag URL is local.
+fn in_app_href(
+    href: &str,
+    mentions: &[Value],
+    tags: &[Value],
+    attrs: &[(&str, &str)],
+) -> Option<String> {
     fn field<'v>(v: &'v Value, key: &str) -> Option<&'v str> {
         v.get(key).and_then(Value::as_str)
     }
@@ -325,14 +328,45 @@ fn in_app_href(href: &str, mentions: &[Value], tags: &[Value]) -> Option<String>
     }) {
         return Some(format!("/@{}", field(mention, "acct")?));
     }
-    let mut segments = href.split("://").nth(1)?.trim_end_matches('/').rsplit('/');
-    let name = segments.next()?.to_lowercase();
-    if !matches!(segments.next()?, "tags" | "tag") {
+    if tags.is_empty() {
         return None;
     }
+    let name = linked_hashtag(href, attrs)?.to_lowercase();
     tags.iter()
         .any(|t| field(t, "name") == Some(name.as_str()))
         .then(|| format!("/tags/{name}"))
+}
+
+/// Match the trailing path independently of query and fragment (e.g.
+/// Pixelfed's `/discover/tags/Bird?src=hash`). Query keys alone are ambiguous,
+/// so only interpret them on anchors explicitly marked as hashtags.
+fn linked_hashtag(href: &str, attrs: &[(&str, &str)]) -> Option<String> {
+    let url = url::Url::parse(href).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let mut segments = url.path().trim_end_matches('/').rsplit('/');
+    let last = segments.next()?;
+    let name = if matches!(segments.next(), Some("tags" | "tag")) {
+        percent_encoding::percent_decode_str(last)
+            .decode_utf8()
+            .ok()?
+    } else if attrs.iter().any(|(key, value)| {
+        *key == "class"
+            && value
+                .split_ascii_whitespace()
+                .any(|class| class == "hashtag")
+    }) {
+        url.query_pairs()
+            .find_map(|(key, value)| match key.as_ref() {
+                "tag" | "t" => Some(value),                   // Friendica and snac
+                "q" if value.starts_with('#') => Some(value), // bridged hashtag searches
+                _ => None,
+            })?
+    } else {
+        return None;
+    };
+    crate::routes::tags::normalize_hashtag(&name)
 }
 
 /// [`emojify`] for a plain-text field (display name, CW text, poll option):
@@ -7300,6 +7334,50 @@ mod tests {
         );
         assert!(unknown.contains(r#"href="https://remote.example/tags/other""#));
         assert!(unknown.contains(r#"target="_blank""#));
+    }
+
+    #[test]
+    fn pixelfed_hashtags_stay_in_app_in_every_link_mode() {
+        let tags = [crate::entities::shallow_tag_json("plamenu.test", "Bird")];
+        let html = r##"<a href="https://pixelfed.social/discover/tags/Bird?src=hash" title="#Bird" class="u-url hashtag" rel="nofollow noopener noreferrer">#Bird</a>"##;
+        let expected = r##"<a href="/tags/bird" title="#Bird" class="u-url hashtag" rel="nofollow noopener noreferrer">#Bird</a>"##;
+        for mode in [LinkMode::Direct, LinkMode::Both, LinkMode::Resolve] {
+            assert_eq!(rewrite_content_links(html, &[], &tags, mode), expected);
+        }
+    }
+
+    #[test]
+    fn remote_hashtag_links_match_decoded_names() {
+        let tags = [crate::entities::shallow_tag_json("plamenu.test", "Krähen")];
+        for href in [
+            "https://remote.example/tag/Kr%C3%A4hen/?source=post#top",
+            "https://remote.example/collections/tags/Kr%C3%A4hen",
+            "https://friendica.example/search?tag=Kr%C3%A4hen",
+            "https://snac.example?t=Kr%C3%A4hen",
+            "https://bsky.app/search?q=%23Kr%C3%A4hen",
+        ] {
+            let html =
+                format!(r#"<a class="mention hashtag" href="{href}">#<span>Krähen</span></a>"#);
+            assert_eq!(
+                rewrite_content_links(&html, &[], &tags, LinkMode::Both),
+                r#"<a class="mention hashtag" href="/tags/krähen">#<span>Krähen</span></a>"#,
+                "{href}"
+            );
+        }
+    }
+
+    #[test]
+    fn ordinary_queries_and_unlisted_hashtags_stay_external() {
+        for html in [
+            r#"<a href="https://remote.example/search?tag=rust">search</a>"#,
+            r#"<a href="https://remote.example/?next=/tags/rust">read</a>"#,
+            r#"<a href="https://remote.example/#/tags/rust">read</a>"#,
+            r#"<a class="hashtag" href="https://remote.example/discover/tags/Other?src=hash">#Other</a>"#,
+        ] {
+            let out = rewrite_content_links(html, &[], &rust_tag(), LinkMode::Both);
+            assert!(out.contains(r#"href="https://remote.example/"#), "{out}");
+            assert!(out.contains(r#"class="link-lookup""#), "{out}");
+        }
     }
 
     #[test]

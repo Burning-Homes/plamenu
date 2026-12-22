@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Open hashtags from Pixelfed and other servers on Plamenu's tag timeline,
+  including links with query parameters or URL-encoded tag names.
+
 - Arrange up to 12 independently scrolling columns on Home, including feeds,
   lists, groups and an optional composer for writing replies in place.
   The gear beside Home also offers automatic feed updates with or without

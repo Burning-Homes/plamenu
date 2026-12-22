@@ -50,6 +50,7 @@ lettre = { workspace = true }
 maud = { workspace = true }
 mimalloc = { workspace = true }
 p256 = { workspace = true }
+percent-encoding = { workspace = true }
 plamenu-ap = { workspace = true }
 plamenu-db = { workspace = true }
 plamenu-federation = { workspace = true }

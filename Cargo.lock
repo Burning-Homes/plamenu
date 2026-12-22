@@ -2923,6 +2923,7 @@ dependencies = [
  "mimalloc",
  "ml-dsa",
  "p256",
+ "percent-encoding",
  "plamenu-ap",
  "plamenu-db",
  "plamenu-federation",
