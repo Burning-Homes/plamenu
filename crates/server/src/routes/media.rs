@@ -1090,7 +1090,7 @@ pub(super) fn redirect_origin(url: &str) -> Response {
 /// re-serves on demand (recaching a retention-evicted or never-downloaded
 /// file), then 302s. Only when the fetch fails AND the URL carries `?d=1`
 /// (the viewer opted in) does it fall back to the origin URL — otherwise it
-/// fails closed with a 404 and the client shows its own placeholder.
+/// returns a generated image for avatars and a 404 for other media.
 pub async fn proxy(
     State(state): State<AppState>,
     Path((kind, id)): Path<(String, i64)>,
@@ -1204,6 +1204,11 @@ async fn proxy_inner(
                 if allow_direct && let Some(origin) = origin {
                     return Ok(redirect_origin(&origin));
                 }
+            }
+            // The account exists and passed the suspension check. Cover fetch
+            // failures, cooldowns and timeouts without persisting a fake upload.
+            if which == account_media::AVATAR {
+                return crate::avatar::temporary(id);
             }
         }
         "emoji" => {

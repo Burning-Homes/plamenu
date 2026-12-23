@@ -601,11 +601,12 @@ async fn a_known_remote_channel_cannot_claim_another_uploaders_video(pool: PgPoo
         channel_entity["video_channel"], true,
         "the first publication verifies this actor"
     );
-    assert!(
-        channel_entity["avatar"]
-            .as_str()
-            .unwrap()
-            .ends_with("/missing.png")
+    assert_eq!(
+        channel_entity["avatar"],
+        format!(
+            "https://{}/static/avatars/{}/v1.png",
+            state.config.domain, channel.id
+        )
     );
     assert_eq!(
         context(&state, &stored[0], None).await["video_channels"][0]["id"],

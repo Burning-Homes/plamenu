@@ -27,7 +27,7 @@ use time::OffsetDateTime;
 use tokio::task::JoinHandle;
 
 use crate::AppState;
-use crate::entities::avatar_url;
+use crate::entities::display_avatar_url;
 use crate::federation::WebPush;
 
 const BATCH_SIZE: i64 = 20;
@@ -641,8 +641,7 @@ async fn attempt(
         notification_body(state, &notification, target_status.as_ref(), &from_account).await?;
     // Push icons route through the proxy; the last-resort direct fallback does
     // not apply to a service-worker-fetched notification icon.
-    let icon = avatar_url(domain, &from_account, false)
-        .unwrap_or_else(|| format!("https://{domain}/static/missing.png"));
+    let icon = display_avatar_url(domain, &from_account, false);
 
     // Mastodon's `Web::NotificationSerializer` payload.
     let payload = serde_json::to_vec(&json!({

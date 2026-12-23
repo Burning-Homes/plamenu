@@ -17,6 +17,21 @@
     }
   }
 
+  // Cached files can disappear and an opted-in origin redirect can itself
+  // fail. Keep snowflake IDs as strings. Never retry a failed placeholder.
+  function fallbackAvatar(img) {
+    const id = img.dataset.avatarId;
+    if (!id || !/^\d+$/.test(id)) return;
+    delete img.dataset.avatarId;
+    const path = "/static/avatars/" + id + "/v1.png";
+    if (img.src.endsWith(path)) return;
+    img.alt = "";
+    img.src = path;
+  }
+  document.addEventListener("error", event => {
+    if (event.target instanceof HTMLImageElement) fallbackAvatar(event.target);
+  }, true);
+
   // The sidebar and drawer share preferences. Revealing the current route
   // is temporary. Only a user's own toggle changes the saved preference.
   function bindNavigation() {
@@ -3009,6 +3024,7 @@
         img.className = "compose__suggest-avatar";
         img.alt = "";
         img.loading = "lazy";
+        img.dataset.avatarId = item.account_id;
         if (item.avatar) img.src = item.avatar;
         const name = document.createElement("span");
         name.className = "compose__suggest-name";
@@ -8925,6 +8941,10 @@
 
   // ---- Wiring -----------------------------------------------------------
   function enhance(root) {
+    // A profile photo may have failed before the deferred script ran.
+    root.querySelectorAll("img[data-avatar-id]").forEach(img => {
+      if (img.complete && !img.naturalWidth) fallbackAvatar(img);
+    });
     bindDiscovery(root);
     bindVideoPosterPicker(root);
     bindVideoPosterReplacement(root);

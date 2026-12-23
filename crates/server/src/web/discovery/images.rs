@@ -90,10 +90,9 @@ pub(super) async fn avatars(
                         allow_direct,
                     )
                 })
-            });
-        if let Some(image) = image {
-            images.insert(uri, image);
-        }
+            })
+            .unwrap_or_else(|| crate::avatar::url(&state.config.domain, id));
+        images.insert(uri, image);
     }
     Ok(images)
 }

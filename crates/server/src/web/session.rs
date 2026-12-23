@@ -806,7 +806,7 @@ async fn chooser_page(
                     li.account-chooser__item {
                         @if entry.is_current {
                             a.account-card.account-card--current href="/" {
-                                img.account-card__avatar src=(account.avatar()) alt=""
+                                img.account-card__avatar src=(account.avatar()) alt="" data-avatar-id=(account.id())
                                     width="40" height="40" loading="lazy";
                                 span.account-card__body {
                                     span.account-card__name { (account.name_markup()) }
@@ -821,7 +821,7 @@ async fn chooser_page(
                                 }
                                 input type="hidden" name="account_id" value=(entry.account_id);
                                 button.account-card.account-card--button type="submit" {
-                                    img.account-card__avatar src=(account.avatar()) alt=""
+                                    img.account-card__avatar src=(account.avatar()) alt="" data-avatar-id=(account.id())
                                         width="40" height="40" loading="lazy";
                                     span.account-card__body {
                                         span.account-card__name { (account.name_markup()) }
@@ -1054,7 +1054,7 @@ fn oauth_current_account(entry: &ChooserAccount, locale: Locale) -> Html {
     let account = super::view::Account(&entry.value);
     html! {
         div.account-card.account-card--current {
-            img.account-card__avatar src=(account.avatar()) alt=""
+            img.account-card__avatar src=(account.avatar()) alt="" data-avatar-id=(account.id())
                 width="40" height="40" loading="lazy";
             span.account-card__body {
                 span.account-card__name { (account.name_markup()) }
@@ -1113,7 +1113,7 @@ fn oauth_switch_accounts(
                             input type="hidden" name="roster_csrf" value=(token);
                         }
                         button.account-card.account-card--button type="submit" {
-                            img.account-card__avatar src=(account.avatar()) alt=""
+                            img.account-card__avatar src=(account.avatar()) alt="" data-avatar-id=(account.id())
                                 width="40" height="40" loading="lazy";
                             span.account-card__body {
                                 span.account-card__name { (account.name_markup()) }

@@ -162,7 +162,7 @@ pub async fn index(
                             }
                             td {
                                 div.admin-table__account {
-                                    img.admin-table__avatar src=(avatar_src(&state.config.domain, &view.account)) alt="" loading="lazy" width="32" height="32";
+                                    img.admin-table__avatar src=(avatar_src(&state.config.domain, &view.account)) alt="" data-avatar-id=(view.account.id) loading="lazy" width="32" height="32";
                                     div {
                                         a href=(format!("/admin/accounts/{}", view.account.id)) {
                                             (account_handle(&view.account, view.portable))
@@ -563,7 +563,7 @@ pub async fn show(
         p.admin-back { a href="/admin/accounts" { (admin.user.locale.text("staff-back-to-accounts")) } }
         div.admin-detail {
             div.admin-detail__identity {
-                img.admin-detail__avatar src=(avatar_src(&state.config.domain, acct)) alt="" width="48" height="48";
+                img.admin-detail__avatar src=(avatar_src(&state.config.domain, acct)) alt="" data-avatar-id=(acct.id) width="48" height="48";
                 div {
                     h3 { (&display_handle) }
                     @if !acct.display_name.is_empty() { p.admin-detail__name { (acct.display_name) } }
@@ -1576,8 +1576,7 @@ fn account_handle(account: &Account, portable: bool) -> String {
 /// The account's avatar for the moderation views: the same cached-or-proxied
 /// URL the client entities emit, or the placeholder when the account has none.
 pub(super) fn avatar_src(domain: &str, account: &Account) -> String {
-    crate::entities::avatar_url(domain, account, false)
-        .unwrap_or_else(|| format!("https://{domain}/static/missing.png"))
+    crate::entities::display_avatar_url(domain, account, false)
 }
 
 /// The in-app profile path, including the portable account's local handle.

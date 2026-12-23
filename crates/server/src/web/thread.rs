@@ -32,7 +32,7 @@ use std::collections::{HashMap, HashSet};
 use plamenu_db::{account, custom_emoji, mute, status};
 use serde_json::{Value, json};
 
-use crate::entities::{allow_direct_media, avatar_url, filter_viewable};
+use crate::entities::{allow_direct_media, display_avatar_url, filter_viewable};
 use crate::error::ApiError;
 use crate::state::AppState;
 
@@ -240,7 +240,7 @@ pub fn group(entities: Vec<Value>) -> Vec<Card> {
 
 /// The web-only render hint carrying a one-line look at a reply's parent, for
 /// a parent that is not itself on the page:
-/// `{name, handle, avatar, excerpt, emojis}`, the same convention as
+/// `{name, acct, account_id, avatar, excerpt, emojis}`, the same convention as
 /// `_tag_source` and `_boosters`. The card already knows where to link — it
 /// links to the parent either way.
 pub const REPLY_PEEK: &str = "_reply_peek";
@@ -412,7 +412,8 @@ async fn build_peeks(
             json!({
                 "name": name,
                 "acct": acct,
-                "avatar": avatar_url(&state.config.domain, author, allow_direct),
+                "account_id": author.id.to_string(),
+                "avatar": display_avatar_url(&state.config.domain, author, allow_direct),
                 "excerpt": excerpt,
                 "emojis": emojis,
             }),

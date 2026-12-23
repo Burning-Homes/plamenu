@@ -1666,7 +1666,10 @@ async fn nav_account_row_wears_the_viewers_avatar(pool: PgPool) {
     // hands out, so it can't render a broken image.
     let body = get(&app, "/", Some(&cookie)).await.body;
     assert!(
-        body.contains(r#"<img class="account__avatar" src="/static/missing.png""#),
+        body.contains(&format!(
+            r#"<img class="account__avatar" src="/static/avatars/{}/v1.png""#,
+            alice_id(&pool).await
+        )),
         "the avatar-less account row falls back to the placeholder"
     );
 
@@ -13796,9 +13799,7 @@ async fn admin_dashboard_hides_banner_without_updates(pool: PgPool) {
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn missing_png_placeholder_is_served(pool: PgPool) {
-    // The account serializer hands out `/static/missing.png` for image-less
-    // accounts; clients that don't special-case the name (unlike Phanpy) must
-    // get a real image back rather than a 404.
+    // Unset headers and old clients still use the legacy placeholder.
     let app = common::test_app(pool);
     let response = app
         .oneshot(
@@ -14617,7 +14618,8 @@ async fn anonymous_collection_page_negotiates_russian(pool: PgPool) {
 /// URL, plus the `rel=alternate` hop to the `ActivityPub` actor.
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn profile_page_carries_open_graph_metadata(pool: PgPool) {
-    let app = app_with_alice(pool).await;
+    let app = app_with_alice(pool.clone()).await;
+    let id = alice_id(&pool).await;
     let cookie = login(&app).await;
     compose(&app, &cookie, "hello metadata world").await;
 
@@ -14640,9 +14642,9 @@ async fn profile_page_carries_open_graph_metadata(pool: PgPool) {
         body.contains(r#"content="1 post, 0 following, 0 followers · test account""#),
         "the description is Mastodon's stat summary plus the bio: {body}"
     );
-    assert!(
-        body.contains(r#"property="og:image" content="https://plamenu.test/static/missing.png""#)
-    );
+    assert!(body.contains(&format!(
+        r#"property="og:image" content="https://plamenu.test/static/avatars/{id}/v1.png""#
+    )));
     assert!(body.contains(r#"property="profile:username" content="alice@plamenu.test""#));
     assert!(body.contains(r#"property="twitter:card" content="summary""#));
     assert!(

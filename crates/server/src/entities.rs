@@ -1665,6 +1665,13 @@ pub fn avatar_url(domain: &str, account: &Account, allow_direct: bool) -> Option
     )
 }
 
+/// For display surfaces that always need an image. Keep `avatar_url` optional
+/// for endpoints that distinguish a real upload from an unset avatar.
+pub(crate) fn display_avatar_url(domain: &str, account: &Account, allow_direct: bool) -> String {
+    avatar_url(domain, account, allow_direct)
+        .unwrap_or_else(|| crate::avatar::url(domain, account.id))
+}
+
 /// The public URL of an account's header. `None` when unset.
 #[must_use]
 pub fn header_url(domain: &str, account: &Account, allow_direct: bool) -> Option<String> {
@@ -1982,18 +1989,17 @@ async fn account_json_with_counts(
     let uri = account_uri(domain, account);
     let url = account_web_url(domain, account);
     let unavailable = account.suspended();
-    // Clients fall back to their own placeholder when avatar/header 404.
-    let missing_image = format!("https://{domain}/static/missing.png");
     let avatar = if unavailable {
-        missing_image.clone()
+        crate::avatar::url(domain, account.id)
     } else {
-        avatar_url(domain, account, allow_direct).unwrap_or_else(|| missing_image.clone())
+        display_avatar_url(domain, account, allow_direct)
     };
     let header = if unavailable {
-        missing_image.clone()
+        None
     } else {
-        header_url(domain, account, allow_direct).unwrap_or_else(|| missing_image.clone())
-    };
+        header_url(domain, account, allow_direct)
+    }
+    .unwrap_or_else(|| format!("https://{domain}/static/missing.png"));
     let emojis = if unavailable {
         Vec::new()
     } else {
@@ -2874,11 +2880,11 @@ pub async fn profile_json(
     domain: &str,
     account: &Account,
 ) -> Result<Value, ApiError> {
-    let missing_image = format!("https://{domain}/static/missing.png");
     // The profile view is the local owner's own account: avatar/header are
     // always local uploads, so the direct-fallback marker is irrelevant.
-    let avatar = avatar_url(domain, account, false).unwrap_or_else(|| missing_image.clone());
-    let header = header_url(domain, account, false).unwrap_or_else(|| missing_image.clone());
+    let avatar = display_avatar_url(domain, account, false);
+    let header = header_url(domain, account, false)
+        .unwrap_or_else(|| format!("https://{domain}/static/missing.png"));
     // The raw source fields the owner typed (name/value), carrying the same
     // `verified_at` as their formatted forms.
     let raw_fields: Vec<Value> = account.fields.as_array().map_or_default(|stored| {

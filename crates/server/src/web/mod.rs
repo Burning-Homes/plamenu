@@ -1277,6 +1277,10 @@ pub fn router() -> Router<AppState> {
         .route("/favicon.ico", get(assets::favicon))
         .route(crate::video::LIVE_STANDBY_PATH, get(assets::live_standby))
         .route("/static/missing.png", get(assets::missing_image))
+        .route(
+            "/static/avatars/{id}/v1.png",
+            get(crate::avatar::placeholder),
+        )
         .merge(admin::router())
         .merge(import_upload_route())
         .merge(compose_route())

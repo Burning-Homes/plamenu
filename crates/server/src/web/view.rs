@@ -2002,7 +2002,7 @@ fn status_main(
     html! {
         header.status__head {
             a.status__avatar href=(account.profile_path()) aria-label=(profile_label) {
-                img src=(account.avatar()) alt="" width="48" height="48" loading="lazy";
+                img src=(account.avatar()) alt="" data-avatar-id=(account.id()) width="48" height="48" loading="lazy";
             }
             div.status__author {
                 a.status__name href=(account.profile_path()) { (account.name_markup()) }
@@ -2619,7 +2619,7 @@ fn reply_peek(parent: &str, peek: &Value, locale: Locale) -> Html {
             title=(locale.text_with("status-replying-to", &args)) {
             (icon("reply"))
             @if !field("avatar").is_empty() {
-                img.status__reply-peek-avatar src=(field("avatar")) alt="" loading="lazy";
+                img.status__reply-peek-avatar src=(field("avatar")) alt="" data-avatar-id=(field("account_id")) loading="lazy";
             }
             span.status__reply-peek-author { (emojify_text(field("name"), emojis)) }
             span.status__reply-peek-handle { "@" (acct) }
@@ -2776,7 +2776,7 @@ fn cited_status_card_with(status: &Status, mode: LinkMode, tail: &Html, ctx: Opt
     html! {
         div.quote-card {
             a.quote-card__head href=(status.permalink_anchored()) {
-                img.quote-card__avatar src=(account.avatar()) alt="" width="20" height="20" loading="lazy";
+                img.quote-card__avatar src=(account.avatar()) alt="" data-avatar-id=(account.id()) width="20" height="20" loading="lazy";
                 span.quote-card__name { (account.name_markup()) }
                 span.quote-card__acct { (account.handle_prefix()) (account.display_acct()) }
                 @if let Some(ctx) = ctx && matches!(status.visibility(), "private" | "direct" | "local") {
@@ -6223,7 +6223,7 @@ fn media_wall_tile(
 pub fn account_card(account: &Account) -> Html {
     html! {
         a.account-card href=(account.profile_path()) {
-            img.account-card__avatar src=(account.avatar()) alt="" width="40" height="40" loading="lazy";
+            img.account-card__avatar src=(account.avatar()) alt="" data-avatar-id=(account.id()) width="40" height="40" loading="lazy";
             span.account-card__body {
                 span.account-card__name { (account.name_markup()) }
                 span.account-card__acct { (account.handle_prefix()) (account.display_acct()) }
@@ -6688,7 +6688,7 @@ pub fn conversation_row(conversation: &Value, ctx: &Ctx) -> Html {
             header.conversation__header {
                 div.conversation__avatars aria-hidden="true" {
                     @for account in accounts.iter().take(4) {
-                        img.conversation__avatar src=(account.avatar()) alt="" loading="lazy";
+                        img.conversation__avatar src=(account.avatar()) alt="" data-avatar-id=(account.id()) loading="lazy";
                     }
                 }
                 p.conversation__with {

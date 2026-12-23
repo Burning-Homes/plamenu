@@ -58,7 +58,7 @@ pub async fn index(
             ul.video-workspace__library.video-channel-list {
                 @for channel in &accounts {
                     li.video-workspace__row {
-                        img.video-channel__avatar src=(crate::entities::avatar_url(&state.config.domain,channel,false).unwrap_or_else(||"/static/missing.png".into())) alt="" width="48" height="48" loading="lazy";
+                        img.video-channel__avatar src=(crate::entities::display_avatar_url(&state.config.domain, channel, false)) alt="" data-avatar-id=(channel.id) width="48" height="48" loading="lazy";
                         div.video-workspace__item {
                             a.video-workspace__title href=(format!("/videos/channels/{}",channel.id)) {(channel.display_name)}
                             p.video-workspace__meta {"@" (channel.username) " · "

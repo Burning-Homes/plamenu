@@ -2928,6 +2928,7 @@ dependencies = [
  "plamenu-db",
  "plamenu-federation",
  "plamenu-test-support",
+ "png",
  "pulldown-cmark",
  "qrcode",
  "regex",

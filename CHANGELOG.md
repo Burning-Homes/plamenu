@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Show a consistent mirrored pixel pattern for each account when its avatar
+  is missing or fails to load.
+
 - Open hashtags from Pixelfed and other servers on Plamenu's tag timeline,
   including links with query parameters or URL-encoded tag names.
 

@@ -9,6 +9,7 @@ pub mod archive;
 pub mod archive_worker;
 pub mod audio;
 pub mod auth;
+mod avatar;
 pub mod build_info;
 pub mod bulk_import;
 pub mod cache;

@@ -159,8 +159,7 @@ const HLS_JS: &[u8] = include_bytes!("assets/hls.min.js");
 /// Same-origin, lazy and optional. No tracker is contacted by loading this file.
 const P2P_HLS_JS: &[u8] = include_bytes!("assets/p2p-media-loader-hlsjs.min.js");
 const LIVE_BROADCAST_JS: &str = include_str!("assets/live-broadcast.js");
-/// The default avatar/header placeholder, served at `/static/missing.png` —
-/// the URL `entities.rs` hands out for accounts with no image.
+/// Default header and compatibility image for old clients.
 const MISSING_IMAGE: &[u8] = include_bytes!("assets/missing.png");
 /// The default favicon — the sidebar's "P" brand mark as a 48×48 PNG — served
 /// until the operator uploads one. Every page links `/favicon.ico`, so the
@@ -433,12 +432,7 @@ pub async fn live_standby() -> impl IntoResponse {
     )
 }
 
-/// `GET /static/missing.png` — the default avatar/header for image-less
-/// accounts, mirroring Mastodon's `/avatars/original/missing.png`. The account
-/// serializer hands this URL out when an account has no avatar or header. Phanpy
-/// special-cases the `missing.png` suffix and shows initials instead, but other
-/// clients (Elk, Ivory, the official apps) render this placeholder — without it
-/// they show a broken image. A day's cache: it only changes across a release.
+/// `GET /static/missing.png` — still used for unset headers and legacy URLs.
 pub async fn missing_image() -> impl IntoResponse {
     (
         [

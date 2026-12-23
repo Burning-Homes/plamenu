@@ -1783,11 +1783,76 @@ async fn video_poster_recovers_from_a_rotated_icon(pool: PgPool) {
     );
 }
 
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn missing_remote_avatar_serves_the_same_pattern_until_recovery(pool: PgPool) {
+    // A remote actor can advertise an icon whose backing object is gone.
+    let mut user = RemoteUser::new("remote.example", "beep");
+    let origin = "https://remote.example/users/gone.svg";
+    user.actor.icon = Some(json!({"type": "Image", "url": origin}));
+    let stub = StubFederation::with_actors([user.actor.clone()]);
+    let state = test_state_with(pool.clone(), stub.clone());
+    let account = plamenu::remote::store_remote_actor(&pool, &user.actor)
+        .await
+        .unwrap();
+    let id = account.id;
+    let proxy = format!("/media/proxy/avatar/{id}");
+    let fallback = format!("/static/avatars/{id}/v1.png");
+    let app = router(&state);
+    let mut expected = None;
+    for path in [&fallback, &proxy, &proxy] {
+        let request = Request::builder().uri(path).body(Body::empty()).unwrap();
+        let response = app.clone().oneshot(request).await.unwrap();
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(response.headers()[header::CONTENT_TYPE], "image/png");
+        assert!(!response.headers().contains_key(header::LOCATION));
+        let cache = response.headers()[header::CACHE_CONTROL].to_str().unwrap();
+        if path == &fallback {
+            assert!(cache.contains("immutable"));
+        } else {
+            assert_eq!(cache, "no-store");
+        }
+        let bytes = response.into_body().collect().await.unwrap().to_bytes();
+        if let Some(pattern) = &expected {
+            assert_eq!(&bytes, pattern);
+        } else {
+            image::load_from_memory(&bytes).unwrap();
+            expected = Some(bytes);
+        }
+    }
+    assert_eq!(stub.media_fetches(), [origin], "respect fetch cooldown");
+    let direct = proxy_get(&state, &format!("{proxy}?d=1")).await;
+    assert_eq!(
+        direct,
+        (StatusCode::TEMPORARY_REDIRECT, Some(origin.to_owned()))
+    );
+    assert_eq!(
+        proxy_get(&state, &format!("/media/proxy/header/{id}"))
+            .await
+            .0,
+        StatusCode::NOT_FOUND
+    );
+
+    // A successful fetch on retry must supersede the temporary pattern.
+    stub.serve_media(origin, "image/png", sample_png(96, 96));
+    plamenu_db::media_fetch_failure::clear(&pool, "avatar", id)
+        .await
+        .unwrap();
+    let (status, location) = proxy_get(&state, &proxy).await;
+    assert_eq!(status, StatusCode::TEMPORARY_REDIRECT);
+    assert!(location.unwrap().contains(&format!("/media/{id}.avatar.")));
+    plamenu_db::account::suspend(&pool, id, "local")
+        .await
+        .unwrap();
+    assert_eq!(proxy_get(&state, &proxy).await.0, StatusCode::NOT_FOUND);
+}
+
 /// An unknown proxy kind or id is a 404, never a redirect.
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn media_proxy_unknown_is_not_found(pool: PgPool) {
     let state = test_state_with(pool.clone(), Arc::default());
     let (status, _) = proxy_get(&state, "/media/proxy/attachment/999999").await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = proxy_get(&state, "/media/proxy/avatar/999999").await;
     assert_eq!(status, StatusCode::NOT_FOUND);
     let (status, _) = proxy_get(&state, "/media/proxy/bogus/1").await;
     assert_eq!(status, StatusCode::NOT_FOUND);

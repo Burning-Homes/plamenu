@@ -430,7 +430,7 @@ async fn update_credentials_multipart_uploads_avatar(pool: PgPool) {
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn profile_api_show_update_and_clear_image(pool: PgPool) {
-    let (_alice, token) = user_with_token(&pool, "alice").await;
+    let (alice, token) = user_with_token(&pool, "alice").await;
     let shared_app = test_app(pool.clone());
     let app = || shared_app.clone();
 
@@ -470,6 +470,11 @@ async fn profile_api_show_update_and_clear_image(pool: PgPool) {
     let (status, body) = api(app(), "GET", "/api/v1/profile", Some(&token), None).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     assert_eq!(body["avatar_description"], "a smiling avatar");
+
+    let placeholder = format!("https://plamenu.test/static/avatars/{}/v1.png", alice.id);
+    assert_eq!(body["avatar"], placeholder);
+    assert_eq!(body["avatar_static"], placeholder);
+    assert_eq!(body["header"], "https://plamenu.test/static/missing.png");
 
     // Upload an avatar so there is something to clear.
     let boundary = "PlamenuProfileBoundary";
@@ -512,14 +517,8 @@ async fn profile_api_show_update_and_clear_image(pool: PgPool) {
     )
     .await;
     assert_eq!(status, StatusCode::OK, "{body}");
-    assert!(
-        body["avatar"]
-            .as_str()
-            .unwrap()
-            .ends_with("/static/missing.png"),
-        "{}",
-        body["avatar"]
-    );
+    assert_eq!(body["avatar"], placeholder);
+    assert_eq!(body["avatar_static"], placeholder);
     assert_eq!(body["avatar_description"], "");
     assert!(body["source"].is_object(), "credential account shape");
 

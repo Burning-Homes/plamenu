@@ -2404,7 +2404,7 @@ fn profile_header(
             // Avatar beside the identity block instead of above it, and the
             // handle and join date on one line: the header stays shallow.
             div.profile__top {
-                img.profile__avatar src=(account.avatar()) alt=(account.avatar_description())
+                img.profile__avatar src=(account.avatar()) alt=(account.avatar_description()) data-avatar-id=(account.id())
                     width="80" height="80";
                 div.profile__id {
                     div.profile__name-row {
@@ -5093,7 +5093,8 @@ pub async fn compose_suggestions(
                     "acct": acct,
                     "display_acct": plamenu_ap::acct::display_acct(&acct),
                     "display_name": account.display_name,
-                    "avatar": crate::entities::avatar_url(&state.config.domain, account, false),
+                    "account_id": account.id.to_string(),
+                    "avatar": crate::entities::display_avatar_url(&state.config.domain, account, false),
                 }));
             }
         }

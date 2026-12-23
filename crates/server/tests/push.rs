@@ -603,7 +603,7 @@ async fn favourite_dispatches_decryptable_legacy_push(pool: PgPool) {
     let federation = Arc::new(StubFederation::default());
     let state = test_state_with(pool.clone(), federation.clone());
     let (_, _, alice_token) = user_with_token(&pool, "alice", "read write push").await;
-    let (_, _, bob_token) = user_with_token(&pool, "bob", "read write").await;
+    let (bob, _, bob_token) = user_with_token(&pool, "bob", "read write").await;
 
     let (p256dh, auth_b64, ua_secret, auth) = client_keys();
     subscribe(
@@ -673,7 +673,10 @@ async fn favourite_dispatches_decryptable_legacy_push(pool: PgPool) {
     // Status content, tags stripped, entities decoded (the composer escaped
     // the raw `<world>`), truncated to 140.
     assert_eq!(payload["body"], "Hello <world> & friends");
-    assert_eq!(payload["icon"], "https://plamenu.test/static/missing.png");
+    assert_eq!(
+        payload["icon"],
+        format!("https://plamenu.test/static/avatars/{}/v1.png", bob.id)
+    );
 
     // notification_id refers to the real notification (integer-valued, where
     // the listing's ids are strings).

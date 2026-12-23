@@ -26,10 +26,15 @@ impl MetaImage {
     /// An avatar rendition: the processing pipeline caps avatars at 400×400
     /// (`AVATAR_MAX_EDGE`), the same fixed size Mastodon advertises.
     pub fn avatar(url: &str) -> Self {
+        let edge = if url.ends_with("/v1.png") && url.contains("/static/avatars/") {
+            i64::from(crate::avatar::EDGE)
+        } else {
+            400
+        };
         Self {
             url: url.to_owned(),
-            width: Some(400),
-            height: Some(400),
+            width: Some(edge),
+            height: Some(edge),
             alt: None,
         }
     }
@@ -566,12 +571,11 @@ fn anon_primary_nav(anon: AnonNav, locale: Locale) -> Html {
 /// The signed-in account's avatar as a root-relative URL. A session always
 /// belongs to a local account, so its upload is served straight from
 /// `/media/{file}`; an account that never set one falls back to the same
-/// `/static/missing.png` placeholder the API entity hands out, so the row can
-/// never render a broken image.
+/// generated image as the API entity.
 fn avatar_src(user: &WebUser) -> String {
     match user.current.account.avatar_file_name.as_deref() {
         Some(file) => format!("/media/{file}"),
-        None => "/static/missing.png".to_owned(),
+        None => crate::avatar::path(user.current.account.id),
     }
 }
 
@@ -584,7 +588,7 @@ fn account_block(user: &WebUser) -> Html {
             a.account__link href={ "/@" (user.current.account.username) } {
                 // Decorative: the name and handle sit right beside it, so a
                 // screen reader announcing the image too would only stutter.
-                img.account__avatar src=(avatar_src(user)) alt=""
+                img.account__avatar src=(avatar_src(user)) alt="" data-avatar-id=(user.current.account.id)
                     width="32" height="32" loading="lazy";
                 span.account__name { (display_name(user)) }
                 span.account__handle { "@" (user.current.account.username) }

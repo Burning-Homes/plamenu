@@ -1119,7 +1119,6 @@ pub async fn userinfo(
         "name": account.display_name,
         "preferred_username": account.username,
         "profile": crate::entities::account_web_url(domain, account),
-        "picture": crate::entities::avatar_url(domain, account, false)
-            .unwrap_or_else(||format!("https://{domain}/static/missing.png")),
+        "picture": crate::entities::display_avatar_url(domain, account, false),
     })))
 }

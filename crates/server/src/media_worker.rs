@@ -1025,7 +1025,7 @@ pub async fn ensure_account_image_cached(
     if !has_remote {
         return Ok(Some(account));
     }
-    // A `reject_media` domain block: serve the row uncached (the proxy 404s),
+    // A `reject_media` domain block: serve the row uncached,
     // without a network attempt — and without a negative-cache entry that a
     // later unblock would have to wait out.
     if let Some(domain) = account.domain.as_deref()

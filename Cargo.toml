@@ -63,6 +63,8 @@ htmd = "0.8.1"
 http = "1"
 httpdate = "1"
 percent-encoding = "2.3"
+# Indexed, low-bit-depth avatar placeholders (also used by image).
+png = "0.18"
 image = { version = "0.25", default-features = false, features = [
     "ico",
     "gif",
