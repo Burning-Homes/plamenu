@@ -16,10 +16,12 @@ same branch or pull request.
 | `clippy` | `cargo clippy --locked --workspace --all-targets -- -D warnings` with `SQLX_OFFLINE=true` | 10 minutes |
 
 Clippy waits for `quick` to pass, avoiding compilation when a static check
-already fails. Both use AMD64 workers and two Cargo jobs. Clippy checks test
-and benchmark targets without executing them; committed SQLx metadata removes
-the need for a database. Contribution jobs receive no release or deployment
-secrets, and checkout does not persist credentials.
+already fails. Both use AMD64 workers. The quick job allows two Cargo jobs.
+Clippy uses one because checking the server and database crates together can
+exceed the worker's 7 GiB memory limit. It checks test and benchmark targets
+without executing them. Committed SQLx metadata removes the need for a database.
+Contribution jobs receive no release or deployment secrets, and checkout does
+not persist credentials.
 
 Tool versions and Actions revisions are pinned. Rust tools and Clippy output
 are cached by toolchain, with the compilation cache also keyed by `Cargo.lock`.

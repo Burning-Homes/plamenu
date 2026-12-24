@@ -59,7 +59,8 @@ jobs:
     timeout-minutes: 10
     env:
       SQLX_OFFLINE: "true"
-      CARGO_BUILD_JOBS: "2"
+      # Checking the server and database together can exceed the worker's 7 GiB.
+      CARGO_BUILD_JOBS: "1"
       CARGO_INCREMENTAL: "0"
       CARGO_PROFILE_DEV_DEBUG: "0"
       CARGO_TARGET_DIR: .ci/target-clippy
