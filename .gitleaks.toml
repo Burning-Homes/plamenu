@@ -66,13 +66,24 @@ regexes = [
 ]
 
 [[rules.allowlists]]
-description = "Published disposable Lemmy login fixture"
+description = "Published disposable Lemmy login in both peer setups and the private forum test"
 condition = "AND"
-paths = ['''(^|/)e2e/peers/lemmy\-test/lemmy\.hjson$''']
+paths = [
+  '''(^|/)e2e/peers/lemmy\-test/lemmy\.hjson$''',
+  '''(^|/)e2e/peers/lemmy1\-test/lemmy\.hjson$''',
+  '''(^|/)e2e/experiments/private_forums\.py$''',
+]
 regexTarget = "secret"
 regexes = [
   '''^lemmy\-frank\-pass\-123$''',
 ]
+
+[[rules.allowlists]]
+description = "Published disposable Pixelfed login fixture"
+condition = "AND"
+paths = ['''(^|/)e2e/peers/pixelfed\-test/seed\.php$''']
+regexTarget = "secret"
+regexes = ['''^pixelfed\-petra\-pass\-123$''']
 
 [[rules.allowlists]]
 description = "Published disposable Hubzilla login fixture"
