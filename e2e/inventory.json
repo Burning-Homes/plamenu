@@ -130,7 +130,7 @@
     "e2e/tests/test_rich_text.py": "f91c58113f710af56ad1873296d0ed635324afd652428d6738bce5c5fd026e31",
     "e2e/tests/test_search.py": "62471e61d3a31146f8e8be3e5d8e06cfbab62065e87b3a421ab133c6c0d85dda",
     "e2e/tests/test_self_destruct.py": "4bbca5e7f50f28cc31547279291afb14996a9e19f387136374f41c33d3fc777f",
-    "e2e/tests/test_shape_parity.py": "0e9dc6107d4c1c529122e77e30d38585de7a50b4ce23fbfe1cb3b521d1a1ca29",
+    "e2e/tests/test_shape_parity.py": "c805c4157c3688a2636d70c0a85371d79e1df03ba0eedf56a9161f9747d8a29e",
     "e2e/tests/test_sharkey_federation.py": "da55bd5f0c24162c1827a2093bccf3e6e2c2107eba7a2a5f5dae8a955ced9293",
     "e2e/tests/test_sharkey_reactions.py": "af41ae9d5ea6e037eaedfb26f0b991367edf28460dd5e56acc3664a3b2ab3674",
     "e2e/tests/test_signature_stack.py": "681d6db91b2c08d807a26726fcf3da40fd209773c3656787f73d67735cc8509a",
