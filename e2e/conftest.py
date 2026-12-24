@@ -180,7 +180,9 @@ def plup_mari() -> Api:
 def catodon() -> sharkey.Sharkey:
     """Use the common Misskey API with Catodon's own fixture and identity."""
     try:
-        response = requests.get(f"{config.CATODON_URL}/healthz", timeout=5, verify=False)
+        response = requests.get(
+            f"{config.CATODON_URL}/healthz", timeout=5, verify=False
+        )
     except requests.RequestException:
         pytest.skip("Catodon is unavailable. Start it with ./dev up catodon")
     response.raise_for_status()

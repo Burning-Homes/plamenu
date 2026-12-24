@@ -2,7 +2,7 @@
   "schema": 1,
   "suite": "e2e",
   "files": {
-    "e2e/conftest.py": "978dd75fabced9ac99e180a97c88dbb964c2c882dca532988efb34bdd159193e",
+    "e2e/conftest.py": "6ab28fe19f15210aafb0628ebe82b6161dd967f0fec11fe87ec4520620a50d78",
     "e2e/plamenu_e2e/__init__.py": "97b60b5338f40de1f41c0621adc37ab4a35cf9c20b7b3bbea23974d0a8b0e157",
     "e2e/plamenu_e2e/api.py": "9e74d51885e13fe67b2e3ecdb006ef066e9710d91660f8831ffd88a59e3dee70",
     "e2e/plamenu_e2e/apsign.py": "5a5fd464b32252558b0ec2807bd36c78cc895673f8d91d7c2bca5a5d8fec786b",
