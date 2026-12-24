@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+compose() { docker compose -f compose.dev.yml "$@"; }
+
+seed() {
+  umask 077
+  local token
+  token=$(compose exec -T db psql -XAt -v ON_ERROR_STOP=1 -U catodon -c \
+    "SELECT token FROM \"user\" WHERE \"usernameLower\" = 'cleo' AND host IS NULL")
+  if [[ -z "$token" ]]; then
+    # Only the first account can be created without credentials.
+    token=$(compose exec -T catodon node --input-type=module <<'JS'
+import {randomBytes} from 'node:crypto';
+const response = await fetch('http://127.0.0.1:3000/api/admin/accounts/create', {
+  method: 'POST',
+  headers: {'Content-Type': 'application/json', host: 'catodon.local'},
+  body: JSON.stringify({username: 'cleo', password: randomBytes(24).toString('hex')}),
+});
+const body = await response.json();
+if (!response.ok || !body.token) throw Error(body.error?.code ?? 'Catodon setup failed');
+console.log(body.token);
+JS
+    )
+  fi
+  [[ -n "$token" ]]
+  printf '%s\n' "$token" >.admin-token
+}
+
+case "${1:-up}" in
+  up) compose up -d --build --wait && seed ;;
+  down) compose down ;;
+  status) compose ps ;;
+  logs) shift; compose logs -f "$@" ;;
+  *) echo 'usage: peer {up|down|status|logs}' >&2; exit 2 ;;
+esac

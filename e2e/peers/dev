@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # ActivityPub dev environment manager.
 #
-#   ./dev up [mastodon|plamenu|pleroma|plup|sharkey|gotosocial|mitra|lemmy|peertube|owncast|mobilizon|discourse|hubzilla|funkwhale|songhive|bookwyrm|pixelfed|onion|all]   start services
-#   ./dev down [mastodon|plamenu|pleroma|plup|sharkey|gotosocial|mitra|lemmy|peertube|owncast|mobilizon|discourse|hubzilla|funkwhale|songhive|bookwyrm|pixelfed|onion|all] stop services
+#   ./dev up [mastodon|plamenu|pleroma|plup|sharkey|catodon|gotosocial|mitra|lemmy|peertube|owncast|mobilizon|discourse|hubzilla|funkwhale|songhive|bookwyrm|pixelfed|onion|all]   start services
+#   ./dev down [mastodon|plamenu|pleroma|plup|sharkey|catodon|gotosocial|mitra|lemmy|peertube|owncast|mobilizon|discourse|hubzilla|funkwhale|songhive|bookwyrm|pixelfed|onion|all] stop services
 #   (`onion` = Tor + hidden-service Mitra; needs the real Tor network, so it
 #   is not part of `all`.)
 #   ./dev status                                                 show status of everything
-#   ./dev logs [mastodon|plamenu|pleroma|plup|sharkey|gotosocial]     tail logs
+#   ./dev logs [mastodon|plamenu|pleroma|plup|sharkey|catodon|gotosocial]     tail logs
 #   ./dev creds                                                  print test account credentials
 #
 # Default target is "all" when omitted.
@@ -1468,6 +1468,7 @@ case "$action" in
       plamenu)    plamenu_up ;;
       pleroma)    pleroma_up ;;
       sharkey)    sharkey_up ;;
+      catodon)    "$PWD/catodon-test/peer" up ;;
       gotosocial) gts_up ;;
       mitra)      mitra_up ;;
       lemmy)      lemmy_up ;;
@@ -1484,8 +1485,8 @@ case "$action" in
       onion)      onion_up ;;
       # `onion` is deliberately not in `all`: it is the only rig that needs
       # the real Tor network, and full-stack boots must stay offline-safe.
-      all)        masto_up; discourse_up; hubzilla_up; funkwhale_up; "$PWD/songhive-test/peer" up; "$PWD/bookwyrm-test/peer" up; "$PWD/pixelfed-test/peer" up; plamenu_up; pleroma_up; sharkey_up; gts_up; mitra_up; lemmy_up; peertube_up; owncast_up; mobilizon_up; plup_up ;;
-      *)          echo "unknown target: $target (use mastodon, plamenu, pleroma, plup, sharkey, gotosocial, mitra, lemmy, peertube, owncast, mobilizon, discourse, hubzilla, funkwhale, songhive, bookwyrm, pixelfed, onion, or all)"; exit 1 ;;
+      all)        masto_up; discourse_up; hubzilla_up; funkwhale_up; "$PWD/songhive-test/peer" up; "$PWD/bookwyrm-test/peer" up; "$PWD/pixelfed-test/peer" up; plamenu_up; pleroma_up; sharkey_up; "$PWD/catodon-test/peer" up; gts_up; mitra_up; lemmy_up; peertube_up; owncast_up; mobilizon_up; plup_up ;;
+      *)          echo "unknown target: $target (use mastodon, plamenu, pleroma, plup, sharkey, catodon, gotosocial, mitra, lemmy, peertube, owncast, mobilizon, discourse, hubzilla, funkwhale, songhive, bookwyrm, pixelfed, onion, or all)"; exit 1 ;;
     esac
     ;;
 
@@ -1495,6 +1496,7 @@ case "$action" in
       plamenu)    plamenu_down ;;
       pleroma)    pleroma_down ;;
       sharkey)    sharkey_down ;;
+      catodon)    "$PWD/catodon-test/peer" down ;;
       gotosocial) gts_down ;;
       mitra)      mitra_down ;;
       lemmy)      lemmy_down ;;
@@ -1509,8 +1511,8 @@ case "$action" in
       funkwhale)  funkwhale_down ;;
       plup)       plup_down ;;
       onion)      onion_down ;;
-      all)        onion_down; plup_down; mobilizon_down; owncast_down; peertube_down; lemmy_down; mitra_down; gts_down; sharkey_down; pleroma_down; plamenu_down; "$PWD/pixelfed-test/peer" down; "$PWD/bookwyrm-test/peer" down; "$PWD/songhive-test/peer" down; funkwhale_down; hubzilla_down; discourse_down; masto_down ;;
-      *)          echo "unknown target: $target (use mastodon, plamenu, pleroma, plup, sharkey, gotosocial, mitra, lemmy, peertube, owncast, mobilizon, discourse, hubzilla, funkwhale, songhive, bookwyrm, pixelfed, onion, or all)"; exit 1 ;;
+      all)        onion_down; plup_down; mobilizon_down; owncast_down; peertube_down; lemmy_down; mitra_down; gts_down; "$PWD/catodon-test/peer" down; sharkey_down; pleroma_down; plamenu_down; "$PWD/pixelfed-test/peer" down; "$PWD/bookwyrm-test/peer" down; "$PWD/songhive-test/peer" down; funkwhale_down; hubzilla_down; discourse_down; masto_down ;;
+      *)          echo "unknown target: $target (use mastodon, plamenu, pleroma, plup, sharkey, catodon, gotosocial, mitra, lemmy, peertube, owncast, mobilizon, discourse, hubzilla, funkwhale, songhive, bookwyrm, pixelfed, onion, or all)"; exit 1 ;;
     esac
     ;;
 
@@ -1519,6 +1521,7 @@ case "$action" in
     plamenu_status
     pleroma_status
     sharkey_status
+    "$PWD/catodon-test/peer" status
     gts_status
     mitra_status
     lemmy_status
@@ -1542,6 +1545,7 @@ case "$action" in
     plamenu_creds
     echo "pleroma    https://pleroma.local"
     pleroma_creds
+    echo "catodon    https://catodon.local (cleo, token in catodon-test/.admin-token)"
     echo "sharkey    https://sharkey.local"
     sharkey_creds
     echo "gotosocial https://gotosocial.local"
@@ -1574,6 +1578,7 @@ case "$action" in
       mastodon)   shift 1; masto_logs "$@" ;;
       plamenu)    plamenu_logs ;;
       pleroma)    shift 1; pleroma_logs "$@" ;;
+      catodon)    shift 1; "$PWD/catodon-test/peer" logs "$@" ;;
       sharkey)    shift 1; sharkey_logs "$@" ;;
       gotosocial) shift 1; gts_logs "$@" ;;
       mitra)      mitra_logs ;;
@@ -1589,12 +1594,12 @@ case "$action" in
       funkwhale)  shift 1; funkwhale_logs "$@" ;;
       plup)       shift 1; plup_logs "$@" ;;
       onion)      onion_logs ;;
-      *)          echo "usage: ./dev logs [mastodon|plamenu|pleroma|plup|sharkey|gotosocial|mitra|lemmy|peertube|owncast|mobilizon|discourse|hubzilla|funkwhale|songhive|bookwyrm|pixelfed|onion]"; exit 1 ;;
+      *)          echo "usage: ./dev logs [mastodon|plamenu|pleroma|plup|sharkey|catodon|gotosocial|mitra|lemmy|peertube|owncast|mobilizon|discourse|hubzilla|funkwhale|songhive|bookwyrm|pixelfed|onion]"; exit 1 ;;
     esac
     ;;
 
   *)
-    echo "usage: ./dev {up|down|status|logs|creds} [mastodon|plamenu|pleroma|plup|sharkey|gotosocial|mitra|lemmy|peertube|owncast|mobilizon|discourse|hubzilla|funkwhale|songhive|bookwyrm|pixelfed|all]"
+    echo "usage: ./dev {up|down|status|logs|creds} [mastodon|plamenu|pleroma|plup|sharkey|catodon|gotosocial|mitra|lemmy|peertube|owncast|mobilizon|discourse|hubzilla|funkwhale|songhive|bookwyrm|pixelfed|all]"
     exit 1
     ;;
 esac

@@ -441,7 +441,7 @@ def test_mobilizon_joins_an_event_plamenu_hosts(
     ),
 )
 def test_instance_relay_follow_carries_person_organized_events(
-    mobilizon_grace: MobilizonApi, plamenu_admin, marker: str
+    mobilizon_grace: MobilizonApi, plamenu_admin, db, marker: str
 ):
     """Following a Mobilizon instance's relay actor delivers the events a group
     follow cannot reach (§9.2).
@@ -501,14 +501,15 @@ def test_instance_relay_follow_carries_person_organized_events(
             BEGINS,
             description=f"<p>Just me {marker}.</p>",
         )
-        found = wait_for(
-            lambda: (
-                admin_api.search(marker, resolve=False, type="statuses")["statuses"]
-                or None
-            ),
+        # Grace does not opt into full-text search. Wait for passive delivery
+        # before reading by local ID so a URL lookup cannot fetch the event.
+        local_id = wait_for(
+            lambda: db.status_id_containing(marker),
             desc="the person-organized event to arrive via the relay",
         )
-        status = found[0]
+        status = admin_api.get_status(str(local_id))
+        assert status["uri"] == event["url"], status
+        assert status["visibility"] == "public", status
         assert status["object_type"] == "Event", status
         assert status["event"]["start_time"].startswith("2027-03-14T18:00:00")
         assert status["account"]["acct"] == f"grace@{config.MOBILIZON_DOMAIN}"

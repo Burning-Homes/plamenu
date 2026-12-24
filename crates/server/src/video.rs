@@ -206,8 +206,10 @@ pub async fn channel_actor(
         .await?
         .ok_or(ApiError::NotFound)?;
     actor.attributed_to = Some(crate::entities::account_uri(&state.config.domain, &owner));
+    actor.playlists = Some(format!("{}/playlists", actor.id));
     actor.affiliations = None;
     actor.posting_policy = None;
+    actor.posting_requires_following = None;
     actor.posting_restricted_to_mods = None;
     Ok(())
 }

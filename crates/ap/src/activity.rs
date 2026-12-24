@@ -785,6 +785,10 @@ pub fn note_object(params: &NoteParams<'_>) -> Value {
     }
     if let Some(event) = &params.event {
         write_event_fields(&mut note, event);
+        // Catodon uses an Event's summary for its time and place.
+        if let Some(warning) = params.summary {
+            note["catodon:eventContentWarning"] = json!(warning);
+        }
     }
     // The quote-approval policy, federated like Mastodon's `NoteSerializer`:
     // always present, only automatic approval, self-fallback when nobody else
@@ -1616,6 +1620,7 @@ pub fn reject_follow(
 pub fn quote_context() -> Value {
     json!([AS_CONTEXT, {
         "sensitive": "as:sensitive",
+        "catodon": "https://codefloe.com/catodon/catodon#",
         "toot": "http://joinmastodon.org/ns#",
         "votersCount": "toot:votersCount",
         "Emoji": "toot:Emoji",

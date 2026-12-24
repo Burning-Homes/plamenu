@@ -1,0 +1,62 @@
+name: catodon-test
+services:
+  db:
+    image: postgres:18-alpine@sha256:96d56f7f57c6aacd1fcb908bc83b345ec5f83231ee486dd66a1baadce274db88
+    environment:
+      POSTGRES_USER: catodon
+      POSTGRES_PASSWORD: catodon
+      POSTGRES_DB: catodon
+    networks:
+      private:
+        aliases: [catodon-db]
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "catodon"]
+      interval: 3s
+      retries: 30
+  valkey:
+    image: valkey/valkey:9.1.3-alpine@sha256:bf09d58e96d6b4524a15396b65b242bbe18beebbcc15a04d8ee75ddac62fae0b
+    networks:
+      private:
+        aliases: [catodon-valkey]
+    volumes:
+      - cache:/data
+    healthcheck:
+      test: ["CMD", "valkey-cli", "ping"]
+      interval: 3s
+      retries: 30
+  catodon:
+    build: ../catodon-source
+    image: catodon-test:dev
+    networks:
+      private: {}
+      shared:
+        aliases: [catodon-web]
+    environment:
+      NODE_EXTRA_CA_CERTS: /etc/ssl/local/ca-bundle.crt
+    volumes:
+      - ./catodon.yml:/catodon/.config/default.yml:ro
+      - ${CATODON_CA_BUNDLE:-../mastodon-test/ca-bundle.crt}:/etc/ssl/local/ca-bundle.crt:ro
+      - files:/catodon/files
+    depends_on:
+      db:
+        condition: service_healthy
+      valkey:
+        condition: service_healthy
+    healthcheck:
+      interval: 5s
+      start_period: 300s
+
+networks:
+  private:
+    ipam:
+      config:
+        - subnet: ${CATODON_SUBNET:-10.248.198.0/24}
+  shared:
+    external: true
+    name: ${CATODON_NETWORK:-mastodon-test_internal}
+volumes:
+  pgdata:
+  cache:
+  files:

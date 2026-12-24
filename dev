@@ -67,7 +67,7 @@ fi
 PEER_ROOT=${PLAMENU_PEER_ROOT:-"$ROOT/e2e/peers"}
 PEER_DEV=${PLAMENU_PEER_DEV:-"$PEER_ROOT/dev"}
 PEER_PROVISIONER=${PLAMENU_PEER_PROVISIONER:-"$ROOT/e2e/peers/provision.sh"}
-PEERS=(mastodon discourse hubzilla funkwhale songhive bookwyrm pixelfed pleroma sharkey gotosocial mitra lemmy peertube owncast)
+PEERS=(mastodon discourse hubzilla funkwhale songhive bookwyrm pixelfed pleroma sharkey catodon gotosocial mitra lemmy peertube owncast)
 # These fixtures are deliberately excluded from bulk `up peers`/`up all`, but
 # the documented `./dev up PEER` and `./dev down PEER` forms must still reach
 # them through the configured helper.
@@ -367,6 +367,7 @@ full_peer_preflight() {
     "gotosocial|${GOTOSOCIAL_URL:-https://gotosocial.local}/api/v1/instance"
     "mitra|${MITRA_URL:-https://mitra.local}/api/v1/instance"
     "onion|${ONION_MITRA_URL:-http://127.0.0.1:8381}/api/v1/instance"
+    "catodon|${CATODON_URL:-https://catodon.local}/healthz"
     "lemmy|${LEMMY_URL:-https://lemmy.local}/api/v3/site"
     "peertube|${PEERTUBE_URL:-https://peertube.local}/api/v1/config"
     "owncast|${OWNCAST_URL:-https://owncast.local}/api/status"

@@ -685,6 +685,13 @@ async fn local_channel_subscriptions_preserve_audience_filters_and_deletion(pool
     let channel = plamenu::video::create_channel(&state, &alice, "films", "Films")
         .await
         .unwrap();
+    for actor in [&alice, &channel] {
+        let document = plamenu::profile::local_actor(&state, actor).await.unwrap();
+        assert_eq!(
+            document.playlists,
+            Some(format!("{}/playlists", document.id))
+        );
+    }
     let channel_entity =
         plamenu::entities::account_json(&pool, &state.config.domain, &channel, Some(bob.id))
             .await

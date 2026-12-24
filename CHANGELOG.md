@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Catodon now recognizes Plamenu discussion groups as forums. Plamenu
+  recognizes public Catodon forums that require approval or membership.
+  Removing a local author's thread from a remote forum leaves the original
+  post intact. Timed community bans retain their expiry and copies of forum
+  bans no longer sever personal follows.
+- Show event warnings, attendance totals and hybrid venues from Catodon.
+  Respect closed attendance and allow invited guests to RSVP directly.
+  Accepting an invitation now uses the same request ID on both servers.
+
 - Show a consistent mirrored pixel pattern for each account when its avatar
   is missing or fails to load.
 

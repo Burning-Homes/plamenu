@@ -28,7 +28,7 @@ pub struct StatusEvent {
     pub timezone: Option<String>,
     /// `CONFIRMED` | `TENTATIVE` | `CANCELLED` (ical vocabulary, as sent).
     pub event_status: Option<String>,
-    /// `free` | `restricted` | `invite` | `external`, lowercased. Decides
+    /// `free` | `restricted` | `invite` | `external` | `none`, lowercased. Decides
     /// whether an RSVP is possible at all, and whether it resolves at once or
     /// waits on a moderator.
     pub join_mode: Option<String>,

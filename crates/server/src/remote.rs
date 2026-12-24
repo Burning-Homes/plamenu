@@ -878,7 +878,13 @@ async fn store_remote_actor_with_handle(
             created_at: published,
             fields: remote_fields(&actor.attachment),
             featured_collection_url: featured,
-            locked: actor.manually_approves_followers,
+            locked: actor.manually_approves_followers
+                || (actor.kind == "Group"
+                    && actor
+                        .forum_approves_followers
+                        .as_ref()
+                        .and_then(Value::as_bool)
+                        == Some(true)),
             also_known_as: &also_known_as,
             moved_to_uri: actor.moved_to_uri(),
             url: web_url,
@@ -1033,13 +1039,20 @@ pub(crate) fn profile_summary_html(actor: &RemoteActor) -> String {
 }
 
 /// Who may start threads in a remote community, resolved from what its actor
-/// publishes. Our own `postingPolicy` term wins when present (only another
-/// Plamenu emits it, and only it can express "members only"); otherwise
-/// Lemmy's boolean gives the two states its vocabulary has.
+/// publishes. Prefer the explicit policy, then moderator restrictions,
+/// then the Catodon flag requiring membership.
 fn remote_posting_policy(actor: &RemoteActor) -> PostingPolicy {
     match actor.posting_policy.as_deref() {
         Some(stated @ ("anyone" | "members" | "mods")) => PostingPolicy::parse(stated),
         _ if actor.posting_restricted_to_mods == Some(true) => PostingPolicy::Mods,
+        _ if actor
+            .posting_requires_following
+            .as_ref()
+            .and_then(Value::as_bool)
+            == Some(true) =>
+        {
+            PostingPolicy::Members
+        }
         _ => PostingPolicy::Anyone,
     }
 }

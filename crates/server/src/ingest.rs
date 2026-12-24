@@ -886,7 +886,15 @@ fn note_metadata(object: &Value) -> (String, bool, Option<String>) {
         .get("sensitive")
         .and_then(Value::as_bool)
         .unwrap_or(false);
-    let raw_summary = if stored_object_type(object).is_none() || sensitive {
+    let event_warning = object
+        .get("catodon:eventContentWarning")
+        .and_then(Value::as_str)
+        .filter(|text| {
+            !text.trim().is_empty() && matches!(stored_object_type(object), Some("Event" | "Page"))
+        });
+    let raw_summary = if let Some(warning) = event_warning {
+        warning
+    } else if stored_object_type(object).is_none() || sensitive {
         object_summary(object).unwrap_or("")
     } else {
         ""
@@ -934,7 +942,15 @@ fn event_count(object: &Value, key: &str) -> Option<i32> {
 /// `location: {id, name, address: {streetAddress, addressLocality, …}}`;
 /// leaner dialects send a bare `{name}`, or a plain string, or nothing.
 fn event_place(object: &Value) -> (Option<String>, Option<String>, [Option<String>; 5]) {
-    let Some(location) = object.get("location") else {
+    // The local card has one venue. Prefer a physical place and retain
+    // the meeting link from a separate virtual location for hybrid events.
+    let locations = one_or_many(object.get("location"));
+    let virtual_location = locations.iter().find(|v| v["type"] == "VirtualLocation");
+    let Some(location) = locations
+        .iter()
+        .find(|v| v["type"] == "Place")
+        .or_else(|| locations.first())
+    else {
         return (None, None, Default::default());
     };
     // A bare string location is a name, not an address.
@@ -944,14 +960,18 @@ fn event_place(object: &Value) -> (Option<String>, Option<String>, [Option<Strin
         return (name, None, Default::default());
     }
     let name = event_text(location, "name", MAX_EVENT_ADDRESS_PART);
-    // The Place's own id — the only stable handle on a venue shared by several
-    // events. Only an absolute federation URL is worth keeping.
-    let url = location
-        .get("id")
-        .or_else(|| location.get("url"))
-        .and_then(Value::as_str)
-        .filter(|url| federation_url(url) && url.len() <= 2048)
-        .map(str::to_owned);
+    // Use the virtual meeting link when present, otherwise the venue's
+    // canonical address. Keep only absolute federation URLs.
+    let url = [
+        virtual_location.and_then(|v| v.get("url")),
+        location.get("id"),
+        location.get("url"),
+    ]
+    .into_iter()
+    .flatten()
+    .filter_map(Value::as_str)
+    .find(|url| federation_url(url) && url.len() <= 2048)
+    .map(str::to_owned);
     // The address may be nested under `address` (Mobilizon/schema.org) or
     // flattened onto the Place itself, so both are tried per component.
     let part = |key: &str| {
@@ -1028,14 +1048,24 @@ async fn store_event_sidecar(
         .or_else(|| object.get("ical:status"))
         .and_then(Value::as_str)
         .map(str::to_uppercase)
-        .filter(|s| matches!(s.as_str(), "CONFIRMED" | "TENTATIVE" | "CANCELLED"));
-    // The four values the CHECK constraint accepts; anything else is a dialect
-    // we don't model, and is dropped rather than guessed at.
+        .filter(|s| matches!(s.as_str(), "CONFIRMED" | "TENTATIVE" | "CANCELLED"))
+        .or_else(|| match object["eventStatus"].as_str()? {
+            "EventCancelled" => Some("CANCELLED".into()),
+            "EventTentative" | "EventPostponed" => Some("TENTATIVE".into()),
+            "EventScheduled" | "EventRescheduled" | "EventMovedOnline" => Some("CONFIRMED".into()),
+            _ => None,
+        });
+    // Unknown join modes stay unspecified. An explicit "none" forbids RSVP.
     let join_mode = object
         .get("joinMode")
         .and_then(Value::as_str)
         .map(str::to_lowercase)
-        .filter(|mode| matches!(mode.as_str(), "free" | "restricted" | "invite" | "external"));
+        .filter(|mode| {
+            matches!(
+                mode.as_str(),
+                "free" | "restricted" | "invite" | "external" | "none"
+            )
+        });
     let external_participation_url = object
         .get("externalParticipationUrl")
         .and_then(Value::as_str)
@@ -1046,17 +1076,27 @@ async fn store_event_sidecar(
     let next = plamenu_db::status_event::StatusEvent {
         status_id: stored.id,
         start_time: time_field("startTime"),
-        end_time: time_field("endTime"),
+        end_time: if bool_field("displayEndTime") == Some(false) {
+            None
+        } else {
+            time_field("endTime")
+        },
         location_name,
         timezone,
         event_status,
         join_mode,
-        participant_count: event_count(object, "participantCount"),
+        participant_count: event_count(object, "participantCount")
+            .or_else(|| event_count(&object["attendees"], "totalItems")),
         max_attendees: event_count(object, "maximumAttendeeCapacity"),
         remaining_attendees: event_count(object, "remainingAttendeeCapacity"),
         external_participation_url,
         anonymous_participation: bool_field("anonymousParticipationEnabled"),
-        is_online: bool_field("isOnline"),
+        is_online: bool_field("isOnline").or_else(|| {
+            one_or_many(object.get("location"))
+                .iter()
+                .any(|v| v["type"] == "VirtualLocation")
+                .then_some(true)
+        }),
         comments_enabled: bool_field("commentsEnabled"),
         category: event_text(object, "category", MAX_EVENT_LABEL),
         location_url,

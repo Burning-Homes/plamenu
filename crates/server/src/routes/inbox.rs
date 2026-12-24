@@ -119,6 +119,11 @@ macro_rules! dispatch_authenticated_activity {
                 "Join" => handle_join(state, sender, activity, raw).await?,
                 "Leave" => handle_leave(state, sender, activity).await?,
                 "Invite" => handle_invite(state, sender, activity, raw).await?,
+                "Ignore" => {
+                    if let Some(uri) = activity.object_id() {
+                        plamenu_db::status_participation::ignore_pending_join(&state.pool, uri, sender.id).await?;
+                    }
+                }
                 "Accept" => handle_response(state, sender, activity, raw, true).await?,
                 "Reject" => handle_response(state, sender, activity, raw, false).await?,
                 kind => {
@@ -1104,8 +1109,14 @@ async fn handle_relayed_lifecycle(
     // self-delete of a group post too.
     if inner.kind == "Delete"
         && let Some(target_uri) = inner.object_id()
-        && let Some(target) = status::find_by_uri(&state.pool, target_uri).await?
+        && let Some(target) = resolve_status_ref(state, target_uri).await?
     {
+        // A local author's post has no stored URI. The authenticated forum
+        // can retract its own announcement, never the author's original.
+        if target.uri.is_none() {
+            undo_boost_of_target(state, group, &target).await?;
+            return Ok(true);
+        }
         if plamenu_db::group::boosting_group_ids(&state.pool, target.id)
             .await?
             .contains(&group.id)
@@ -1350,6 +1361,13 @@ async fn moderated_local_group(
     Ok(elevated.then_some(group))
 }
 
+async fn ban_target(state: &AppState, uri: &str) -> Result<Option<Account>, plamenu_db::DbError> {
+    if crate::local_identity::has_local_actor_shape(&state.config.domain, uri) {
+        return crate::local_identity::find_actor(&state.pool, &state.config.domain, uri).await;
+    }
+    account::find_by_uri(&state.pool, uri).await
+}
+
 /// A remote moderator's `Block` targeting one of our hosted groups (Lemmy's
 /// community ban): record the outcast, sever the follow, and re-announce the
 /// wrapped ban to the group's members so every server converges.
@@ -1363,13 +1381,33 @@ async fn handle_group_ban(
         return Ok(());
     };
     // A ban of an actor we've never seen has nothing to enforce locally.
-    let Some(target) = account::find_by_uri(&state.pool, target_uri).await? else {
+    let Some(target) = ban_target(state, target_uri).await? else {
         return Ok(());
     };
-    let expires = raw
-        .get("expires")
-        .and_then(Value::as_str)
-        .and_then(|s| time::OffsetDateTime::parse(s, &Rfc3339).ok());
+    if matches!(
+        plamenu_db::group::affiliation_of(&state.pool, group.id, target.id).await?,
+        Some(plamenu_db::group::Affiliation::Owner | plamenu_db::group::Affiliation::Moderator)
+    ) {
+        return Ok(());
+    }
+    // Lemmy and Catodon use different names. A malformed deadline must
+    // never turn a temporary ban into a permanent one.
+    let deadline = ["endTime", "expires"]
+        .into_iter()
+        .filter_map(|key| raw.get(key).filter(|v| !v.is_null()));
+    let mut expires = None;
+    for value in deadline {
+        let Some(end) = value
+            .as_str()
+            .and_then(|s| time::OffsetDateTime::parse(s, &Rfc3339).ok())
+        else {
+            return Ok(());
+        };
+        if end <= time::OffsetDateTime::now_utc() || expires.is_some_and(|known| known != end) {
+            return Ok(());
+        }
+        expires = Some(end);
+    }
     crate::groups::apply_ban(state, group.id, target.id, expires).await?;
     crate::groups::announce_wrapped(state, group, raw).await?;
     tracing::info!(group = %group.username, target = %target.username, "remote group ban applied");
@@ -2596,6 +2634,21 @@ async fn handle_move(
     Ok(())
 }
 
+fn scoped_block(raw: &Value) -> bool {
+    ["target", "audience"]
+        .iter()
+        .any(|key| !one_or_many(raw.get(key)).is_empty())
+}
+
+fn block_targets_group(state: &AppState, raw: &Value, group: &Account) -> bool {
+    let uri = crate::entities::account_uri(&state.config.domain, group);
+    ["target", "audience"].iter().all(|key| {
+        one_or_many(raw.get(key))
+            .iter()
+            .all(|v| id_of(v) == Some(uri.as_str()))
+    })
+}
+
 /// Inbound `Block`: a remote actor blocks a local user. The block is
 /// recorded (so the local user's content stays hidden from the blocker) and
 /// the follows between the two are severed, like Mastodon's
@@ -2606,9 +2659,15 @@ async fn handle_block(
     activity: &Activity,
     raw: &Value,
 ) -> Result<(), ApiError> {
-    // A remote moderator's community ban targets one of our hosted groups.
-    if let Some(group) = moderated_local_group(state, sender, activity).await? {
-        return handle_group_ban(state, &group, activity, raw).await;
+    // A moderator may copy the ban to the user's server. A scoped Block
+    // must never sever personal follows there, even for an unknown forum.
+    if scoped_block(raw) {
+        if let Some(group) = moderated_local_group(state, sender, activity).await?
+            && block_targets_group(state, raw, &group)
+        {
+            handle_group_ban(state, &group, activity, raw).await?;
+        }
+        return Ok(());
     }
     let local = local_target(state, activity.object_id()).await?;
     follow::delete(&state.pool, sender.id, local.id).await?;
@@ -3008,9 +3067,21 @@ async fn handle_undo(
         Some("Block") => {
             // A remote moderator lifting a community ban (Undo of the group
             // `Block`), addressed by the outer Undo's `audience`.
-            if let Some(group) = moderated_local_group(state, sender, activity).await? {
+            if scoped_block(&activity.object) || scoped_block(raw) {
+                let Some(group) = moderated_local_group(state, sender, activity).await? else {
+                    return Ok(());
+                };
+                if !block_targets_group(state, raw, &group)
+                    || !block_targets_group(state, &activity.object, &group)
+                    || activity
+                        .object
+                        .get("actor")
+                        .is_some_and(|a| id_of(a) != activity.actor_id())
+                {
+                    return Ok(());
+                }
                 if let Some(target_uri) = activity.object.get("object").and_then(id_of)
-                    && let Some(target) = account::find_by_uri(&state.pool, target_uri).await?
+                    && let Some(target) = ban_target(state, target_uri).await?
                 {
                     crate::groups::apply_unban(state, group.id, target.id).await?;
                     crate::groups::announce_wrapped(state, &group, raw).await?;
@@ -3312,6 +3383,43 @@ async fn admit_remote_note_create(
     Ok(true)
 }
 
+async fn record_direct_event_invites(
+    state: &AppState,
+    sender: &Account,
+    stored: &status::Status,
+    object: &Value,
+    mention_notify: &mut Vec<i64>,
+) -> Result<(), ApiError> {
+    if stored.visibility == "direct"
+        && stored.account_id == sender.id
+        && object["type"] == "Event"
+        && object["joinMode"] == "invite"
+    {
+        // A private Catodon event is itself the invitation. Only explicit
+        // recipients qualify. A Mention tag alone is never consent to join.
+        let recipients: Vec<_> = ["to", "cc"]
+            .into_iter()
+            .flat_map(|key| one_or_many(object.get(key)))
+            .take(MAX_ADDRESSING_ENTRIES)
+            .filter_map(id_of)
+            .filter(|uri| crate::local_identity::has_local_actor_shape(&state.config.domain, uri))
+            .collect();
+        let invited =
+            crate::local_identity::find_actors(&state.pool, &state.config.domain, &recipients)
+                .await?;
+        for recipient in invited.values() {
+            if recipient.is_local()
+                && !recipient.is_group()
+                && mention_notify.contains(&recipient.id)
+            {
+                crate::events::record_invitation(state, stored, recipient, sender.id).await?;
+                mention_notify.retain(|id| *id != recipient.id);
+            }
+        }
+    }
+    Ok(())
+}
+
 async fn handle_create(
     state: &AppState,
     sender: &Account,
@@ -3373,6 +3481,8 @@ async fn handle_create(
     if !delivery_effects {
         return Ok(());
     }
+    let mut mention_notify = mention_notify;
+    record_direct_event_invites(state, sender, &stored, object, &mut mention_notify).await?;
     // A submission addressed to one of our groups: validate the sender
     // and announce it to the group's followers, wrapping the delivered
     // activity verbatim. Only a *fresh* ingest reaches this point (the
@@ -3607,7 +3717,11 @@ async fn handle_delete(
     if raw.get("summary").is_some()
         && let Some(group) = moderated_local_group(state, sender, activity).await?
         && let Some(object_uri) = activity.object_id()
-        && let Some(status) = status::find_by_uri(&state.pool, object_uri).await?
+        && let Some(status) = resolve_status_ref(state, object_uri).await?
+        && plamenu_db::group::groups_of_status(&state.pool, status.id)
+            .await?
+            .iter()
+            .any(|g| g.account_id == group.id)
     {
         crate::groups::announce_wrapped(state, &group, raw).await?;
         crate::groups::apply_remove(state, &group, &status).await?;

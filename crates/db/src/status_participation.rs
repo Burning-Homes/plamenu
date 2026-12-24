@@ -198,6 +198,28 @@ pub async fn settle<'e, E: sqlx::PgExecutor<'e>>(
     Ok(row.map(Into::into))
 }
 
+/// FEP-8a8e Ignore means the organizer does not manage attendance.
+/// Only the event author can close a matching pending outbound Join.
+/// Do not disturb settled RSVPs or a newer request after a withdrawal.
+pub async fn ignore_pending_join(pool: &PgPool, uri: &str, author: i64) -> Result<(), DbError> {
+    sqlx::query(
+        "WITH withdrawn AS (
+            DELETE FROM status_participations p USING statuses s, accounts a
+            WHERE p.uri = $1 AND p.state = 'pending' AND p.status_id = s.id
+              AND s.account_id = $2 AND a.id = p.account_id AND a.domain IS NULL
+            RETURNING p.status_id
+        )
+        UPDATE status_events SET join_mode = 'none'
+        WHERE status_id IN (SELECT status_id FROM withdrawn)
+          AND join_mode IS DISTINCT FROM 'external'",
+    )
+    .bind(uri)
+    .bind(author)
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
 /// Settles the RSVP a `Join` uri identifies. The uri is the only handle an
 /// origin echoes in its `Accept`/`Reject`, so this is the primary resolution
 /// path for a remote verdict; the (status, account) form above is for a verdict

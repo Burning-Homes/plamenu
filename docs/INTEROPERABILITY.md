@@ -49,6 +49,38 @@ These tests cover receiving Plamenu's own quotes, reactions, group moderation,
 events, articles, collections, and follower migration. They check that the two
 ends agree; foreign-peer tests are still needed to check interoperability.
 
+## Catodon forums and events
+
+Catodon calls an ActivityPub discussion group a forum. A forum and a video
+channel both have type `Group`. Catodon uses the presence of `playlists` to
+identify a channel. Plamenu advertises that collection on video channels
+and personal accounts, and omits it from discussion groups. Refresh an
+already cached actor on the receiving server to see the change.
+
+Joining and posting are separate decisions. Plamenu reads
+`catodon:approvesFollowers` on public forums. Both servers can advertise a
+members-only posting rule with `catodon:postingRequiresFollowing`. Plamenu
+also keeps `postingPolicy` and Lemmy's `postingRestrictedToMods`.
+Plamenu still advertises `manuallyApprovesFollowers` for communities that
+screen members. Catodon interprets this as private visibility. Private
+Catodon forums restrict membership by server software.
+
+A forum can withdraw or restore its announcement of a local author's
+thread. The author's original stays available at its own address. Direct
+copies of community bans and their withdrawals must leave personal follows
+and blocks alone. Moderators' temporary bans can use `endTime` or `expires`.
+
+For an invite-only direct event, the author's delivery names the guests in
+`to` or `cc`. A mention tag alone does not grant an invitation. The activity
+ID echoed in `Accept(Join)` must match the request stored when the guest
+accepted. Closed events use `joinMode: none`. A remote organizer can also
+answer a pending `Join` with `Ignore` to indicate closed attendance.
+
+The live scenarios are in `e2e/tests/test_catodon_federation.py`. They cover
+public forums hosted on either server, approval for a Catodon-hosted forum,
+and events. The event card represents one physical venue and a meeting link.
+Public-event invitation messages still arrive as ordinary direct messages.
+
 ## Unicode account handles
 
 Remote usernames retain their Unicode spelling. Domains use IDNA ASCII for

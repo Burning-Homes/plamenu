@@ -383,9 +383,14 @@ pub struct Actor {
     /// Lemmy publishes it on communities).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sensitive: Option<bool>,
-    /// Group actors only: the posting policy as a tri-state
-    /// (`anyone`/`members`/`mods`), under our own term because no deployed
-    /// vocabulary expresses "members only" — see [`GroupActorParams`].
+    /// Catodon's members-only hint supplements Lemmy's moderator flag.
+    #[serde(
+        rename = "catodon:postingRequiresFollowing",
+        skip_serializing_if = "Option::is_none",
+        default
+    )]
+    pub posting_requires_following: Option<bool>,
+    /// Group actors only: the full policy (`anyone`/`members`/`mods`).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub posting_policy: Option<String>,
 }
@@ -596,9 +601,7 @@ impl Actor {
                 "lemmy": "https://join-lemmy.org/ns#",
                 "postingRestrictedToMods": "lemmy:postingRestrictedToMods",
                 "sensitive": "as:sensitive",
-                // The one group fact no deployed vocabulary can express: a
-                // community open to its members but not to strangers. Emitted
-                // beside Lemmy's boolean, never instead of it.
+                "catodon": "https://codefloe.com/catodon/catodon#",
                 "plamenu": PLAMENU_NS,
                 "postingPolicy": "plamenu:postingPolicy",
             }]),
@@ -665,6 +668,7 @@ impl Actor {
             posting_restricted_to_mods: params.group.map(|g| g.posting_restricted_to_mods),
             sensitive: params.group.map(|g| g.sensitive),
             posting_policy: params.group.map(|g| g.posting_policy.to_owned()),
+            posting_requires_following: params.group.map(|g| g.posting_policy == "members"),
             id: urls.id,
         }
     }
@@ -824,6 +828,12 @@ pub struct RemoteActor {
     /// Locked account; absent on actors that never lock.
     #[serde(default)]
     pub manually_approves_followers: bool,
+    /// A public Catodon forum may approve joins while keeping posts public.
+    #[serde(default, rename = "catodon:approvesFollowers")]
+    pub forum_approves_followers: Option<Value>,
+    /// Catodon's members-only posting policy is separate from approval to join.
+    #[serde(default, rename = "catodon:postingRequiresFollowing")]
+    pub posting_requires_following: Option<Value>,
     /// Discoverability opt-in (`toot:discoverable`); existing account flows
     /// treat absence as false. Independent discovery reads presence from the
     /// original document with [`crate::discovery::DiscoverySignals`].
@@ -2046,6 +2056,7 @@ mod tests {
         let value = serde_json::to_value(actor).unwrap();
         assert_eq!(value["postingRestrictedToMods"], false);
         assert_eq!(value["postingPolicy"], "members");
+        assert_eq!(value["catodon:postingRequiresFollowing"], true);
 
         // And it round-trips: another Plamenu reads back what we published.
         let parsed: RemoteActor = serde_json::from_value(value).unwrap();

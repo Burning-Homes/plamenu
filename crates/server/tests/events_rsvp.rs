@@ -1560,6 +1560,11 @@ async fn an_invitation_lets_us_join_an_invite_only_event(pool: PgPool) {
     assert_eq!(plamenu::delivery::run_due(&state).await, 1);
     let join = &stub.deliveries()[0].activity;
     assert_eq!(join["type"], "Join");
+    assert_eq!(
+        join["id"].as_str(),
+        row.uri.as_deref(),
+        "the organizer echoes the Join we persisted"
+    );
     assert_eq!(join["object"], EVENT_URI);
 }
 
@@ -1729,4 +1734,149 @@ async fn rsvp_verdict_rolls_back_when_outbox_fails(pool: PgPool) {
         State::Accepted
     );
     assert_eq!(plamenu::delivery::run_due(&state).await, 1);
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn closed_hybrid_event_has_a_warning_but_no_attend_action(pool: PgPool) {
+    let alice = create_local_account(&pool, "alice", "Alice").await;
+    let host = RemoteUser::new("catodon.example", "cleo");
+    let stub = StubFederation::with_actors([host.actor.clone()]);
+    let app = test_app_with(pool.clone(), stub.clone());
+    let uri = "https://catodon.example/events/1";
+    let create = json!({
+        "id":format!("{uri}/create"),"type":"Create","actor":host.actor.id,
+        "object":{
+            "id":uri,"type":"Event","attributedTo":host.actor.id,"name":"Walk",
+            "to":["https://www.w3.org/ns/activitystreams#Public"],
+            "content":"<p>Walk with us</p>","summary":"Date and place",
+            "catodon:eventContentWarning":"Steep terrain","joinMode":"none",
+            "startTime":"2028-01-01T12:00:00Z","endTime":"2028-01-01T23:59:59Z",
+            "displayEndTime":false,"attendees":{"type":"Collection","totalItems":7},
+            "location":[{"type":"VirtualLocation","url":"https://catodon.example/meet"},
+            {"type":"Place","name":"Station","address":{"addressLocality":"Paris"}}]
+        }
+    });
+    assert_eq!(post_signed(app, &create, &host).await, StatusCode::ACCEPTED);
+    let item = status::find_by_uri(&pool, uri).await.unwrap().unwrap();
+    assert_eq!(item.spoiler_text, "Steep terrain");
+    let event = status_event::find(&pool, item.id).await.unwrap().unwrap();
+    assert_eq!(event.location_name.as_deref(), Some("Station"));
+    assert_eq!(event.location_locality.as_deref(), Some("Paris"));
+    assert_eq!(
+        event.location_url.as_deref(),
+        Some("https://catodon.example/meet")
+    );
+    assert_eq!(event.is_online, Some(true));
+    assert_eq!(event.end_time, None);
+    assert_eq!(event.participant_count, Some(7));
+    assert_eq!(event.join_mode.as_deref(), Some("none"));
+    let state = test_state_with(pool.clone(), stub);
+    assert!(
+        plamenu::events::rsvp(&state, &alice, item.id, None)
+            .await
+            .is_err()
+    );
+    assert!(
+        participation::find(&pool, item.id, alice.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn only_a_named_recipient_can_act_on_a_direct_event_invitation(pool: PgPool) {
+    let alice = create_local_account(&pool, "alice", "Alice").await;
+    let bob = create_local_account(&pool, "bob", "Bob").await;
+    let host = RemoteUser::new("catodon.example", "cleo");
+    let stub = StubFederation::with_actors([host.actor.clone()]);
+    let app = test_app_with(pool.clone(), stub.clone());
+    let uri = "https://catodon.example/events/2";
+    let recipient = format!("https://{TEST_DOMAIN}/users/alice");
+    let create = json!({
+        "id":format!("{uri}/create"),"type":"Create","actor":host.actor.id,"cc":[recipient],
+        "object":{"id":uri,"type":"Event","attributedTo":host.actor.id,"name":"Walk",
+            "content":"<p>Come along</p>","joinMode":"invite","startTime":"2028-01-01T12:00:00Z",
+            "to":[],"cc":[recipient],
+            "tag":[{"type":"Mention","href":format!("https://{TEST_DOMAIN}/users/bob")}]
+        }
+    });
+    assert_eq!(
+        post_signed(app.clone(), &create, &host).await,
+        StatusCode::ACCEPTED
+    );
+    let item = status::find_by_uri(&pool, uri).await.unwrap().unwrap();
+    assert_eq!(item.visibility, "direct");
+    assert_eq!(
+        participation::find(&pool, item.id, alice.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        State::Invited
+    );
+    assert!(
+        participation::find(&pool, item.id, bob.id)
+            .await
+            .unwrap()
+            .is_none()
+    );
+    let state = test_state_with(pool.clone(), stub);
+    assert!(
+        plamenu::events::rsvp(&state, &bob, item.id, None)
+            .await
+            .is_err()
+    );
+    let row = plamenu::events::rsvp(&state, &alice, item.id, None)
+        .await
+        .unwrap();
+    assert_eq!(row.state, State::Pending);
+    assert_eq!(post_signed(app, &create, &host).await, StatusCode::ACCEPTED);
+    assert_eq!(
+        participation::find(&pool, item.id, alice.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .state,
+        State::Pending
+    );
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn ignore_closes_only_the_organizers_pending_join(pool: PgPool) {
+    let alice = create_local_account(&pool, "alice", "Alice").await;
+    let host = RemoteUser::new("mz.example", "grace");
+    let (state, _, item) = ingest_event_from(&pool, "free", None, &host).await;
+    let row = plamenu::events::rsvp(&state, &alice, item.id, None)
+        .await
+        .unwrap();
+    let outsider = RemoteUser::new("other.example", "bob");
+    let app = test_app_with(
+        pool.clone(),
+        StubFederation::with_actors([host.actor.clone(), outsider.actor.clone()]),
+    );
+    for actor in [&outsider, &host] {
+        let ignore = json!({"id":format!("{}/ignore",actor.actor.id),"actor":actor.actor.id,"type":"Ignore","object":row.uri});
+        assert_eq!(
+            post_signed(app.clone(), &ignore, actor).await,
+            StatusCode::ACCEPTED
+        );
+        let changed = actor.actor.id == host.actor.id;
+        assert_eq!(
+            participation::find(&pool, item.id, alice.id)
+                .await
+                .unwrap()
+                .is_none(),
+            changed
+        );
+        assert_eq!(
+            status_event::find(&pool, item.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .join_mode
+                .as_deref(),
+            Some(if changed { "none" } else { "free" })
+        );
+    }
 }

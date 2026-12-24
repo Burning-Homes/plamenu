@@ -1324,6 +1324,8 @@ impl RemoteUser {
                 "{id}/featured_collections"
             ))),
             manually_approves_followers: false,
+            forum_approves_followers: None,
+            posting_requires_following: None,
             discoverable: true,
             indexable: false,
             memorial: false,

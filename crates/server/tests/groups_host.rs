@@ -202,6 +202,10 @@ async fn group_actor_document_carries_the_community_contract(pool: PgPool) {
     assert_eq!(status, StatusCode::OK);
     assert_eq!(actor["type"], "Group");
     assert_eq!(actor["preferredUsername"], "hiking");
+    assert!(
+        actor.get("playlists").is_none(),
+        "forums must not look like video channels"
+    );
     assert_eq!(actor["name"], "Hiking & trails");
     // Open membership: follows are accepted automatically.
     assert_eq!(actor["manuallyApprovesFollowers"], false);
@@ -2339,4 +2343,112 @@ async fn queued_stale_signed_group_update_cannot_publish_or_reannounce_older_pay
         edit_events, 1,
         "rejected waiter must not emit another canonical status edit event"
     );
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn community_ban_copy_never_changes_personal_relationships(pool: PgPool) {
+    let erin = RemoteUser::new("catodon.example", "erin");
+    let stub = StubFederation::with_actors([erin.actor.clone()]);
+    let state = test_state_with(pool.clone(), stub.clone());
+    let app = build_router(state.clone());
+    let (alice, _) = seeded_group_with_member(&pool, &erin, &stub, &state, &app).await;
+    let moderator = account_id_of(&pool, &erin).await;
+    follow::create(&pool, alice, moderator, None).await.unwrap();
+    let forum = "https://elsewhere.example/users/forum";
+    let block = json!({
+        "type":"Block", "id":"https://catodon.example/blocks/1",
+        "actor":erin.actor.id, "object":format!("https://{TEST_DOMAIN}/users/alice"),
+        "audience":forum, "target":forum, "endTime":"2099-01-01T00:00:00Z"
+    });
+    assert_eq!(
+        post_signed(app.clone(), "/inbox", &block, &erin.signer()).await,
+        StatusCode::ACCEPTED
+    );
+    assert!(
+        follow::find(&pool, alice, moderator)
+            .await
+            .unwrap()
+            .is_some()
+    );
+    assert!(
+        !plamenu_db::block::exists(&pool, moderator, alice)
+            .await
+            .unwrap()
+    );
+
+    plamenu_db::block::create(&pool, moderator, alice, None)
+        .await
+        .unwrap();
+    let undo = json!({"type":"Undo","id":"https://catodon.example/undo/1",
+        "actor":erin.actor.id,"object":block});
+    assert_eq!(
+        post_signed(app, "/inbox", &undo, &erin.signer()).await,
+        StatusCode::ACCEPTED
+    );
+    assert!(
+        plamenu_db::block::exists(&pool, moderator, alice)
+            .await
+            .unwrap()
+    );
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn moderator_ban_deadlines_and_scope(pool: PgPool) {
+    let carl = RemoteUser::new("remote.example", "carl");
+    let erin = RemoteUser::new("catodon.example", "erin");
+    let stub = StubFederation::with_actors([carl.actor.clone(), erin.actor.clone()]);
+    let state = test_state_with(pool.clone(), stub.clone());
+    let app = build_router(state.clone());
+    let (_, group_id) = seeded_group_with_member(&pool, &carl, &stub, &state, &app).await;
+    add_member(&app, &state, &erin, 5).await;
+    group::set_affiliation(
+        &pool,
+        group_id,
+        account_id_of(&pool, &erin).await,
+        Affiliation::Moderator,
+        None,
+    )
+    .await
+    .unwrap();
+    let carl_id = account_id_of(&pool, &carl).await;
+    for (i, (field, end, target, valid)) in [
+        ("endTime", "bad", HIKING_URI, false),
+        ("endTime", "2000-01-01T00:00:00Z", HIKING_URI, false),
+        (
+            "endTime",
+            "2099-01-01T00:00:00Z",
+            "https://other.test/group",
+            false,
+        ),
+        ("endTime", "2099-01-01T00:00:00Z", HIKING_URI, true),
+        ("expires", "2099-02-01T00:00:00Z", HIKING_URI, true),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let block = json!({"id":format!("https://catodon.example/ban/{i}"),"type":"Block",
+            "actor":erin.actor.id,"object":carl.actor.id,"audience":HIKING_URI,
+            "target":target,(field):end});
+        assert_eq!(
+            post_signed(app.clone(), "/inbox", &block, &erin.signer()).await,
+            StatusCode::ACCEPTED
+        );
+        let bans = group::outcasts(&pool, group_id).await.unwrap();
+        if valid {
+            assert_eq!(bans[0].account_id, carl_id);
+            assert_eq!(
+                bans[0].expires_at.unwrap(),
+                time::OffsetDateTime::parse(end, &time::format_description::well_known::Rfc3339)
+                    .unwrap()
+            );
+        } else {
+            assert!(bans.is_empty());
+            assert!(
+                follow::find(&pool, carl_id, group_id)
+                    .await
+                    .unwrap()
+                    .is_some()
+            );
+        }
+    }
 }

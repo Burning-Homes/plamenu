@@ -51,6 +51,11 @@ sharkey.local {
 	reverse_proxy sharkey-web:3000
 }
 
+catodon.local {
+	tls internal
+	reverse_proxy catodon-web:3000
+}
+
 # GoToSocial interop peer (disposable, ../gotosocial-test).
 # Same local CA so it federates with the other peers over HTTPS.
 gotosocial.local {

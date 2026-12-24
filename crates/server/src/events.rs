@@ -55,7 +55,7 @@ fn clamp_message(message: Option<&str>) -> Option<String> {
 
 /// Records an invitation to a local account and notifies them.
 ///
-/// Idempotent, and never an upgrade: `upsert` leaves a row that has already
+/// Idempotent, and never an upgrade: leave a row that has already
 /// advanced past `invited` alone, so re-inviting someone who already joined does
 /// not reset their RSVP, and inviting someone previously rejected does not
 /// silently readmit them.
@@ -65,21 +65,19 @@ pub async fn record_invitation(
     invitee: &Account,
     inviter_id: i64,
 ) -> Result<Participation, ApiError> {
-    let existing = participation::find(&state.pool, item.id, invitee.id).await?;
+    if let Some(existing) = participation::find(&state.pool, item.id, invitee.id).await? {
+        return Ok(existing);
+    }
     let row =
         participation::upsert(&state.pool, item.id, invitee.id, State::Invited, None, None).await?;
-    // Notify only on a genuinely new invitation — a redelivered `Invite` must not
-    // ping the invitee again.
-    if existing.is_none() {
-        plamenu_db::notification::create(
-            &state.pool,
-            invitee.id,
-            inviter_id,
-            NOTIFY_INVITED,
-            Some(item.id),
-        )
-        .await?;
-    }
+    plamenu_db::notification::create(
+        &state.pool,
+        invitee.id,
+        inviter_id,
+        NOTIFY_INVITED,
+        Some(item.id),
+    )
+    .await?;
     Ok(row)
 }
 
@@ -160,6 +158,8 @@ pub async fn notify_event_changed(state: &AppState, item: &Status) -> Result<(),
 /// very different next actions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RsvpRefusal {
+    /// The organizer explicitly disabled attendance.
+    Closed,
     /// `joinMode: external` — attendance happens on the origin's own site, so
     /// there is nothing for us to send. The UI links out instead.
     External,
@@ -178,6 +178,7 @@ impl RsvpRefusal {
     #[must_use]
     pub fn as_str(self) -> &'static str {
         match self {
+            Self::Closed => "closed",
             Self::External => "external",
             Self::InviteOnly => "invite_only",
             Self::Cancelled => "cancelled",
@@ -196,6 +197,7 @@ pub fn rsvp_refusal(event: &StatusEvent, invited: bool) -> Option<RsvpRefusal> {
         return Some(RsvpRefusal::Cancelled);
     }
     match event.join_mode.as_deref() {
+        Some("none") => return Some(RsvpRefusal::Closed),
         Some("external") => return Some(RsvpRefusal::External),
         Some("invite") if !invited => return Some(RsvpRefusal::InviteOnly),
         _ => {}
@@ -292,14 +294,14 @@ pub async fn rsvp(
     // "you're invited" into an actual `Join`. Returning it (as this once did) made
     // the Attend button on an invite-only event silently federate nothing.
     let existing = participation::find(&state.pool, item.id, actor.id).await?;
-    let invited = existing
-        .as_ref()
-        .is_some_and(|row| row.state == State::Invited);
-    if let Some(existing) = existing
-        && !invited
-    {
-        return Ok(existing);
-    }
+    // An upsert consumes the invitation in place and keeps its primary key.
+    // The stored Join URI and the activity we send must use that same id.
+    let invited = existing.is_some();
+    let row_id = match existing {
+        Some(row) if row.state == State::Invited => row.id,
+        Some(row) => return Ok(row),
+        None => plamenu_db::id::next(),
+    };
 
     let organizer = account::find_by_id(&state.pool, item.account_id)
         .await?
@@ -334,7 +336,6 @@ pub async fn rsvp(
     // The activity id embeds the row id, so the origin's echoed `Accept` resolves
     // straight back to this row. Row ids are client-side snowflakes, so the uri is
     // minted before the insert — one write, rather than insert-then-restamp.
-    let row_id = plamenu_db::id::next();
     let join_uri = activity::join_uri_for_actor(&account_uri(&state.config.domain, actor), row_id);
     let (target_uri, inbox) = rsvp_target(state, &item).await?;
     let mut tx = state

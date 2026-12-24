@@ -18,6 +18,7 @@ services:
           - plamenu.local
           - pleroma.local
           - sharkey.local
+          - catodon.local
           - gotosocial.local
           - mitra.local
           - lemmy.local

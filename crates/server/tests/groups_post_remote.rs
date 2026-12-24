@@ -273,7 +273,7 @@ async fn community_announce_of_own_post_attributes_without_duplicating(pool: PgP
         .unwrap()
         .content;
 
-    let code = announce_own_post_back(app, &hiking, &status_uri, "Hi", &original).await;
+    let code = announce_own_post_back(app.clone(), &hiking, &status_uri, "Hi", &original).await;
     assert_eq!(code, StatusCode::ACCEPTED);
 
     // Attribution recorded: the community boosts alice's own post.
@@ -311,6 +311,40 @@ async fn community_announce_of_own_post_attributes_without_duplicating(pool: PgP
             .unwrap(),
         "the return leg does not self-notify the author"
     );
+
+    // A forum may remove its announcement even when the author still
+    // serves the original. Undo restores only this community's attribution.
+    let moderator = "https://lemmy.example/u/mod";
+    let removal = json!({
+        "id":format!("{moderator}/delete/1"), "type":"Delete", "actor":moderator, "object":status_uri, "summary":"",
+        "audience":hiking.actor.id
+    });
+    let restore = json!({"id":format!("{moderator}/undo/1"), "type":"Undo", "actor":moderator, "object":removal});
+    for (suffix, inner, present) in [("remove", removal, false), ("restore", restore, true)] {
+        let wrapper = json!({
+            "id":format!("{}/activities/{suffix}",hiking.actor.id),
+            "type":"Announce","actor":hiking.actor.id,"audience":hiking.actor.id,"object":inner
+        });
+        assert_eq!(
+            post_signed(app.clone(), &wrapper, &hiking).await,
+            StatusCode::ACCEPTED
+        );
+        assert_eq!(
+            status::find_reblog_by(&pool, group.id, stored.id)
+                .await
+                .unwrap()
+                .is_some(),
+            present
+        );
+        assert_eq!(
+            status::find_by_id(&pool, stored.id)
+                .await
+                .unwrap()
+                .unwrap()
+                .content,
+            original
+        );
+    }
 }
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]

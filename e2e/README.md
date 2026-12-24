@@ -461,3 +461,29 @@ generated tones, and trusts the peer CA for the test process only. A disposable
 Plamenu router resolves the actual ActivityPub release. Chromium checks that
 the widget loads only on demand, lists the tracks, plays a public preview,
 offers no Play button for the restricted track, and stops on close.
+
+## Catodon
+
+The peer uses the Catodon source revision in `peers/sources.lock`, including
+its upstream Dockerfile. The fixture runs PostgreSQL and Valkey and reuses
+the Mastodon stack's Caddy and local CA. Provision the fleet once to register
+`catodon.local` and refresh the shared proxy. To restart just this peer and
+run its tests with the existing fleet, use
+
+```sh
+./dev up catodon
+./dev e2e tests/test_catodon_federation.py -v
+./dev down catodon
+```
+
+The fixture creates the local administrator `cleo` once, stores the API token
+in the ignored `catodon-test/.admin-token`, and preserves the database across
+restarts. Override `CATODON_SUBNET` if the private network `10.248.198.0/24`
+is already in use. An isolated fleet can set `CATODON_NETWORK` and
+`CATODON_CA_BUNDLE` to its Caddy network and CA bundle.
+
+The tests use both servers' client APIs. They cover public threads and
+moderation on each host, approval to join a public Catodon forum, event
+attendance and withdrawal in both directions, closed attendance and a
+private event invitation. They check delivery through timelines, notifications
+and membership state without fetching a missing post by URL.

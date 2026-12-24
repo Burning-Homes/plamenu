@@ -1,0 +1,22 @@
+url: https://catodon.local/
+port: 3000
+db:
+  host: catodon-db
+  port: 5432
+  db: catodon
+  user: catodon
+  pass: catodon
+dbReplications: false
+redis:
+  host: catodon-valkey
+  port: 6379
+fulltextSearch:
+  provider: sqlLike
+id: aidx
+clusterLimit: 1
+# The disposable fleet uses a private Docker bridge for HTTPS federation.
+allowedPrivateNetworks:
+  - '172.16.0.0/12'
+  - '10.0.0.0/8'
+  - '192.168.0.0/16'
+signToActivityPubGet: true

@@ -177,6 +177,20 @@ def plup_mari() -> Api:
 
 
 @pytest.fixture(scope="session")
+def catodon() -> sharkey.Sharkey:
+    """Use the common Misskey API with Catodon's own fixture and identity."""
+    try:
+        response = requests.get(f"{config.CATODON_URL}/healthz", timeout=5, verify=False)
+    except requests.RequestException:
+        pytest.skip("Catodon is unavailable. Start it with ./dev up catodon")
+    response.raise_for_status()
+    token = (config.CATODON_DIR / ".admin-token").read_text().strip()
+    client = sharkey.Sharkey(config.CATODON_URL, token=token)
+    assert client.me()["username"] == "cleo"
+    return client
+
+
+@pytest.fixture(scope="session")
 def sharkey_carol() -> sharkey.Sharkey:
     """Misskey-API client for the standing Sharkey user `carol`. Skips the test
     when the optional Sharkey instance (../sharkey-test) isn't running."""

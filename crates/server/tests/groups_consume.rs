@@ -1841,3 +1841,46 @@ async fn members_only_policy_survives_the_round_trip(pool: PgPool) {
         group::PostingPolicy::Anyone,
     );
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn public_forum_can_require_both_approval_and_membership(pool: PgPool) {
+    let mut forum = community("garden");
+    forum.actor.forum_approves_followers = Some(json!(true));
+    forum.actor.posting_requires_following = Some(json!(true));
+    let stored = plamenu::remote::store_remote_actor(&pool, &forum.actor)
+        .await
+        .unwrap();
+    assert!(stored.locked);
+    assert_eq!(
+        remote_group::find(&pool, stored.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .posting_policy(),
+        group::PostingPolicy::Members
+    );
+
+    forum.actor.posting_restricted_to_mods = Some(true);
+    forum.actor.forum_approves_followers = Some(json!(false));
+    let updated = plamenu::remote::store_remote_actor(&pool, &forum.actor)
+        .await
+        .unwrap();
+    assert!(!updated.locked);
+    assert_eq!(
+        remote_group::find(&pool, stored.id)
+            .await
+            .unwrap()
+            .unwrap()
+            .posting_policy(),
+        group::PostingPolicy::Mods
+    );
+
+    let mut person = RemoteUser::new("catodon.example", "person");
+    person.actor.forum_approves_followers = Some(json!(true));
+    assert!(
+        !plamenu::remote::store_remote_actor(&pool, &person.actor)
+            .await
+            .unwrap()
+            .locked
+    );
+}

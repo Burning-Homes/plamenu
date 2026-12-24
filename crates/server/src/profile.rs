@@ -274,8 +274,10 @@ pub async fn local_actor_conn(
             }));
         }
     }
-    actor.playlists = Some(format!("{}/playlists", actor.id));
+    // Catodon uses playlists to distinguish a video channel from a forum.
+    // The channel branch sets it for Group actors that really publish videos.
     if account.is_local() && !account.is_group() {
+        actor.playlists = Some(format!("{}/playlists", actor.id));
         actor.library = Some(format!("{}/library", actor.id));
         if let Some(context) = actor.context.as_array_mut() {
             context.push(serde_json::json!("https://funkwhale.audio/ns"));

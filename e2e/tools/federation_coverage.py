@@ -17,7 +17,7 @@ Marker contract (`@pytest.mark.federation(...)`):
     direction != "both" AND no counterpart exists.
   - Exactly one of {reverse_of, one_way_reason} when direction in
     {inbound, outbound}; NEITHER when direction == "both".
-  - peer: optional {mastodon,pleroma,plup,sharkey,gts,mitra,onion,lemmy,peertube,
+  - peer: optional {mastodon,pleroma,plup,sharkey,catodon,gts,mitra,onion,lemmy,peertube,
     owncast,mobilizon,discourse,bookwyrm,pixelfed,plamenu2}; inferred from the filename when omitted.
 
 Run standalone (no stack needed) for a per-peer coverage table + violations:
@@ -47,6 +47,7 @@ PEER_FIXTURES = {
     "alice",  # Mastodon
     "pleroma_bob",
     "plup_mari",  # upstream Pleroma (real 2.10.2)
+    "catodon",
     "sharkey_carol",
     "gts_dave",
     "mitra_erin",
@@ -69,6 +70,7 @@ PEER_BY_PREFIX = {
     "test_plamenu2": "plamenu2",
     "test_plup": "plup",
     "test_pleroma": "pleroma",
+    "test_catodon": "catodon",
     "test_sharkey": "sharkey",
     "test_gotosocial": "gts",
     "test_mitra": "mitra",
