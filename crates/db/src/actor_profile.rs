@@ -4,6 +4,7 @@ use crate::DbError;
 
 #[derive(Default)]
 pub struct Sidecars {
+    pub collect_policy: Option<String>,
     pub attribution_domains: Vec<String>,
     pub featured_names: Vec<String>,
     pub identity_documents: Option<serde_json::Value>,
@@ -31,9 +32,11 @@ pub async fn load<'e>(
                    GROUP BY ft.id, t.name
                    ORDER BY count(s.id) DESC, ft.id DESC
                ) AS "featured_names!",
-               p.documents AS "identity_documents?"
+               p.documents AS "identity_documents?",
+               c.collect_policy AS "collect_policy?"
         FROM accounts a
         LEFT JOIN account_identity_proofs p ON p.account_id = a.id
+        LEFT JOIN post_collection_sources c ON c.account_id = a.id
         WHERE a.id = $1
         "#,
         account_id,

@@ -356,6 +356,9 @@ async fn insert_local<'e, E>(
 where
     E: sqlx::PgExecutor<'e>,
 {
+    // Local inserts never carry a verified remote WebFinger claim.
+    // Return the 0232 default explicitly so upgrade fixtures can create a
+    // local account on schemas that predate this remote-only column.
     let account = sqlx::query_as!(
         Account,
         r#"
@@ -367,7 +370,8 @@ where
                   account_fields_json(id) AS "fields!", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,
                   avatar_description, header_description,
                   suspended_at, silenced_at, sensitized_at, suspension_origin,
-                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state
+                  show_media, show_media_replies, show_featured, memorial, actor_type,
+                  'unverified'::text AS "handle_state!"
         "#,
         account_id,
         new.username,

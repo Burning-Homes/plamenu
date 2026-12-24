@@ -249,8 +249,7 @@ pub async fn local_actor_conn(
     );
     crate::video::channel_actor(state, conn, account, &mut actor).await?;
     if !account.is_group() {
-        let rule = crate::post_collections::policy(conn, account.id).await?;
-        let approval = match rule.as_str() {
+        let approval = match sidecars.collect_policy.as_deref().unwrap_or("public") {
             "self" => actor.id.as_str(),
             "followers" => actor.followers.as_str(),
             _ => "https://www.w3.org/ns/activitystreams#Public",

@@ -123,7 +123,7 @@ async fn visible_ids(
 ) -> Result<Vec<i64>, ApiError> {
     let ids=sqlx::query_scalar::<_,i64>(r"
         SELECT s.id FROM post_collection_items i
-        JOIN statuses s ON s.id=i.status_id
+        JOIN statuses s ON s.id=i.status_id -- STUBFILTER
         JOIN accounts a ON a.id=s.account_id
         LEFT JOIN post_collection_sources src ON src.account_id=a.id
         WHERE i.collection_id=$1 AND s.visibility='public' AND s.deleted_at IS NULL
@@ -408,7 +408,9 @@ pub async fn withdraw(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(ApiError::NotFound)?;
-    let uri: String=sqlx::query_scalar("SELECT i.uri FROM post_collection_items i JOIN statuses s ON s.id=i.status_id WHERE i.collection_id=$1 AND i.status_id=$2 AND s.account_id=$3 FOR UPDATE OF i")
+    let uri: String=sqlx::query_scalar("SELECT i.uri FROM post_collection_items i
+        JOIN statuses s ON s.id=i.status_id -- STUBKEEP: withdrawal can remove a reference to a deleted post
+        WHERE i.collection_id=$1 AND i.status_id=$2 AND s.account_id=$3 FOR UPDATE OF i")
         .bind(key).bind(sid).bind(actor.id).fetch_optional(&mut *tx).await?.ok_or(ApiError::NotFound)?;
     sqlx::query("INSERT INTO post_collection_withdrawals VALUES($1,$2) ON CONFLICT DO NOTHING")
         .bind(key)

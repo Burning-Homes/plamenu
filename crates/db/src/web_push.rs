@@ -114,10 +114,13 @@ pub async fn replace_for_token(
     .fetch_one(&mut *tx)
     .await?;
     replace_alerts(&mut tx, row.id, new.data).await?;
-    tx.commit().await?;
-    find_by_id(pool, row.id)
+    // Read the result while the user lock still protects it. A burst of
+    // later registrations can evict it before a post-commit pool checkout.
+    let subscription = find_by_id(&mut *tx, row.id)
         .await?
-        .ok_or_else(|| sqlx::Error::RowNotFound.into())
+        .ok_or(sqlx::Error::RowNotFound)?;
+    tx.commit().await?;
+    Ok(subscription)
 }
 
 /// Deletes a user's oldest push subscriptions until at most `keep` remain,
@@ -172,7 +175,10 @@ pub async fn find_for_token(
     Ok(subscription)
 }
 
-pub async fn find_by_id(pool: &PgPool, id: i64) -> Result<Option<Subscription>, DbError> {
+pub async fn find_by_id<'e>(
+    db: impl sqlx::PgExecutor<'e>,
+    id: i64,
+) -> Result<Option<Subscription>, DbError> {
     let subscription = sqlx::query_as!(
         Subscription,
         r#"
@@ -187,7 +193,7 @@ pub async fn find_by_id(pool: &PgPool, id: i64) -> Result<Option<Subscription>, 
         "#,
         id,
     )
-    .fetch_optional(pool)
+    .fetch_optional(db)
     .await?;
     Ok(subscription)
 }

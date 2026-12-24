@@ -451,7 +451,7 @@ pub(crate) async fn incoming(
             let item = sqlx::query_as::<_, (i64, i64)>(
                 "SELECT c.id,s.id FROM post_collections c
                  JOIN post_collection_items i ON i.collection_id=c.id
-                 JOIN statuses s ON s.id=i.status_id
+                 JOIN statuses s ON s.id=i.status_id -- STUBKEEP: a remote withdrawal also applies after deletion
                  WHERE c.uri=$1 AND c.local AND c.published AND s.account_id=$2
                    AND (s.uri=$3 OR s.url=$3)",
             )

@@ -1,6 +1,6 @@
 {
   "db_name": "PostgreSQL",
-  "query": "\n        INSERT INTO accounts (id, username, display_name, note, public_key, uri)\n        VALUES ($1, $2, $3, $4, $5, $6)\n        RETURNING id, username, domain, display_name, note, public_key,\n                  created_at, updated_at, uri, inbox_url, shared_inbox_url, public_key_id,\n                  avatar_file_name, header_file_name, avatar_remote_url, header_remote_url,\n                  account_fields_json(id) AS \"fields!\", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,\n                  avatar_description, header_description,\n                  suspended_at, silenced_at, sensitized_at, suspension_origin,\n                  show_media, show_media_replies, show_featured, memorial, actor_type, handle_state\n        ",
+  "query": "\n        INSERT INTO accounts (id, username, display_name, note, public_key, uri)\n        VALUES ($1, $2, $3, $4, $5, $6)\n        RETURNING id, username, domain, display_name, note, public_key,\n                  created_at, updated_at, uri, inbox_url, shared_inbox_url, public_key_id,\n                  avatar_file_name, header_file_name, avatar_remote_url, header_remote_url,\n                  account_fields_json(id) AS \"fields!\", note_source, locked, also_known_as, moved_to_uri, url, discoverable, feature_approval_policy, is_bot, indexable, hide_collections,\n                  avatar_description, header_description,\n                  suspended_at, silenced_at, sensitized_at, suspension_origin,\n                  show_media, show_media_replies, show_featured, memorial, actor_type,\n                  'unverified'::text AS \"handle_state!\"\n        ",
   "describe": {
     "columns": [
       {
@@ -418,14 +418,9 @@
       },
       {
         "ordinal": 38,
-        "name": "handle_state",
+        "name": "handle_state!",
         "type_info": "Text",
-        "origin": {
-          "Table": {
-            "table": "accounts",
-            "name": "handle_state"
-          }
-        }
+        "origin": "Expression"
       }
     ],
     "parameters": {
@@ -477,8 +472,8 @@
       false,
       false,
       true,
-      false
+      null
     ]
   },
-  "hash": "b56b5ab02dad3b7835faedcea101cf68ec85cb80b5251b4d20137157cb01541e"
+  "hash": "ff264df7e9f03b2ff486646ae9552f33538edb925acd5367cd2289ec75220f74"
 }

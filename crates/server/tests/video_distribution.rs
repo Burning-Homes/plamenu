@@ -21,16 +21,36 @@ struct Fixture {
     media: i64,
 }
 async fn fixture(pool: PgPool, draft: bool) -> Fixture {
+    fixture_on_schema(pool, draft, false).await
+}
+async fn fixture_on_schema(pool: PgPool, draft: bool, legacy: bool) -> Fixture {
     let actor = common::create_local_account(&pool, "alice", "Alice").await;
     let peer = common::RemoteUser::new("remote.test", "viewer");
     let state = common::test_state_with(pool.clone(), common::StubFederation::with_users(&[&peer]));
     let channel = plamenu::video::create_channel(&state, &actor, "films", "Films")
         .await
         .unwrap();
-    let viewer = plamenu::remote::store_remote_actor(&pool, &peer.actor)
+    let viewer = if legacy {
+        // Schema 0132 predates handle claims. Insert the same follower
+        // without invoking the current resolver on the old schema.
+        sqlx::query_scalar::<_, i64>(
+            "INSERT INTO accounts(id,username,domain,public_key,uri,inbox_url)
+             VALUES($1,'viewer','remote.test',$2,$3,$4) RETURNING id",
+        )
+        .bind(id::next())
+        .bind(&peer.actor.public_key.public_key_pem)
+        .bind(&peer.actor.id)
+        .bind(&peer.actor.inbox)
+        .fetch_one(&pool)
         .await
-        .unwrap();
-    plamenu_db::follow::create(&pool, viewer.id, actor.id, None)
+        .unwrap()
+    } else {
+        plamenu::remote::store_remote_actor(&pool, &peer.actor)
+            .await
+            .unwrap()
+            .id
+    };
+    plamenu_db::follow::create(&pool, viewer, actor.id, None)
         .await
         .unwrap();
     let media = id::next();
@@ -1142,7 +1162,7 @@ async fn progressive_upgrade_preserves_metadata_journal_and_original(pool: PgPoo
         .await
         .unwrap();
     plamenu_db::MIGRATOR.run_to(132, &pool).await.unwrap();
-    let f = fixture(pool.clone(), true).await;
+    let f = fixture_on_schema(pool.clone(), true, true).await;
     let expected = progressive_fixture_schema(&f, true).await;
     plamenu_db::MIGRATOR.run(&pool).await.unwrap();
     let mut conn = pool.acquire().await.unwrap();
@@ -1197,7 +1217,7 @@ async fn progressive_upgrade_failure_retains_legacy_metadata(pool: PgPool) {
         .await
         .unwrap();
     plamenu_db::MIGRATOR.run_to(132, &pool).await.unwrap();
-    let f = fixture(pool.clone(), true).await;
+    let f = fixture_on_schema(pool.clone(), true, true).await;
     let expected = progressive_fixture_schema(&f, true).await;
     for (field, invalid) in [
         ("sha256", serde_json::json!("invalid")),
