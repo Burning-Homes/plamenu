@@ -1,4 +1,4 @@
-//! Opaque, viewer-scoped handles for the existing durable reply crawl.
+//! Viewer-scoped refresh handles for reply crawls and annual reports.
 //! A restart can expire handles. It never loses or repeats a crawl.
 use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -94,8 +94,17 @@ pub(super) async fn show(
     current: CurrentUser,
     Path(id): Path<String>,
 ) -> Result<Json<Value>, ApiError> {
-    current.require_scope("read")?;
     let viewer = current.account.id;
+    if id.starts_with("annual-") {
+        current.require_scope("read:accounts")?;
+        let done = plamenu_db::annual_report::refreshed(&state.pool, viewer, &id)
+            .await?
+            .ok_or(ApiError::NotFound)?;
+        return Ok(Json(
+            json!({"async_refresh":{"id":id,"status": if done {"finished"} else {"running"},"result_count":usize::from(done)}}),
+        ));
+    }
+    current.require_scope("read")?;
     let refresh = state
         .refreshes
         .0

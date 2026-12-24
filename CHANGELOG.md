@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Create a year in review from Notifications between December 10 and 31 UTC.
+  Revisit earlier reports and share a summary card. Mastodon-compatible
+  clients can generate and read the same reports.
+- Open the posts sharing a trending link from News. Notification policies
+  now apply to accounts moderated individually or through a domain rule.
+
 - Show places attached to posts from Catodon and other servers. On public
   top-level posts, including quotes and polls, you can now share a country
   and optionally a town, preview the location, change it or remove it.

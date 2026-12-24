@@ -93,6 +93,7 @@ pub async fn page(
                     @if let Some(announcements) = &announcements { (&announcements.toggle) }
                     a href="/settings/notification-delivery" {(l.text("notification-delivery-title"))}
                     a href="/notifications/inbox?mail=true" {(l.text("notification-delivery-email"))}
+                    a href="/annual-reports" {(l.text("annual-title"))}
                     a href="/notifications/requests" {(l.text("notification-requests-title"))}
                     details {
                         summary {(l.text("notification-inbox-delete-all"))}
@@ -105,6 +106,9 @@ pub async fn page(
                     }
                 }
             }
+        }
+        @if page.before.is_none() && page.kind.is_none() && !page.mail.unwrap_or(false) && let Some(year)=crate::routes::annual_reports::campaign(&state) {
+            a.year-banner href="/annual-reports" { (l.text("annual-title")) " · " (year) " →" }
         }
         form.inbox-filter method="get" action="/notifications" {
             @if unread {input type="hidden" name="unread" value="true";}

@@ -15,8 +15,10 @@ point. The configuration tests parse both files.
 ## Announcements and discovery
 
 Set these options at the top level of the TOML file, before any section
-headers. All three are independent.
+headers. These options are independent.
 
+- `wrapstodon = false` disables new annual reports and the December invitation.
+  The default is true. Members can still revisit their earlier reports.
 - `announcement_reactions = false` hides reactions and turns off changes
   to them. Turning them back on restores existing reactions. Default on.
 - `opt_in_server_directory = true` advertises directory participation in

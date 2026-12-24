@@ -243,6 +243,7 @@ pub async fn evaluate_many(
                following.account_id IS NOT NULL AS "following!", follower.created_at AS "follower_since?",
                p.for_not_following AS "not_following?", p.for_not_followers AS "not_follower?",
                p.for_new_accounts AS "new_account?", p.for_bots AS "bot_policy?",
+               account_silenced($2) AS "limited!", p.for_limited_accounts AS "limited_policy?",
                p.for_private_mentions AS "private_mention?"
         FROM unnest($1::bigint[]) AS recipient(id)
         LEFT JOIN accounts sender ON sender.id=$2
@@ -272,6 +273,9 @@ pub async fn evaluate_many(
             decision = rule(row.not_following, defaults.for_not_following);
             if created > new_account {
                 decision = decision.max(rule(row.new_account, defaults.for_new_accounts));
+            }
+            if row.limited {
+                decision = decision.max(rule(row.limited_policy, defaults.for_limited_accounts));
             }
             if is_bot {
                 decision = decision.max(rule(row.bot_policy, defaults.for_bots));

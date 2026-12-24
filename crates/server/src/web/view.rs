@@ -6561,7 +6561,10 @@ fn system_notification(kind: &str, locale: Locale) -> Html {
                 span.notification__icon { (icon(notification_icon(kind))) }
                 span.notification__label-body { (locale.text(label)) }
             }
-            p.notification__system-detail { (locale.text(detail)) }
+            p.notification__system-detail {
+                @if kind=="annual_report" {a href="/annual-reports" {(locale.text(detail))}}
+                @else {(locale.text(detail))}
+            }
         }
     }
 }

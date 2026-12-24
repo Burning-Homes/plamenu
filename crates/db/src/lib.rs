@@ -20,6 +20,7 @@ pub mod actor_profile;
 pub mod admin_account;
 pub mod admin_action_log;
 pub mod announcement;
+pub mod annual_report;
 pub mod appeal;
 pub mod archive;
 pub mod backfill;

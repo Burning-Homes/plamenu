@@ -7,6 +7,7 @@ pub(crate) mod admin_metrics;
 mod admin_reports;
 mod admin_video_mirrors;
 pub(crate) mod announcements;
+pub(crate) mod annual_reports;
 pub(crate) mod api;
 mod apps;
 pub(crate) mod async_refresh;
@@ -268,19 +269,19 @@ fn account_routes() -> Router<AppState> {
             get(api::identity_proofs),
         )
         .route("/api/v1/donation_campaigns", get(api::donation_campaigns))
-        .route("/api/v1/annual_reports", get(api::annual_reports))
-        .route("/api/v1/annual_reports/{year}", get(api::annual_report))
+        .route("/api/v1/annual_reports", get(annual_reports::index))
+        .route("/api/v1/annual_reports/{year}", get(annual_reports::show))
         .route(
             "/api/v1/annual_reports/{year}/state",
-            get(api::annual_report_state),
+            get(annual_reports::state),
         )
         .route(
             "/api/v1/annual_reports/{year}/generate",
-            post(api::annual_report_generate),
+            post(annual_reports::generate),
         )
         .route(
             "/api/v1/annual_reports/{year}/read",
-            post(api::annual_report_read),
+            post(annual_reports::read),
         )
         .route("/api/v1/accounts/lookup", get(accounts_api::lookup))
         .route("/api/v1/accounts/search", get(search::search_accounts_v1))

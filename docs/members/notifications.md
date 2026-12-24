@@ -32,3 +32,24 @@ never makes somebody else's private reply readable.
 If notifications are missing, check delivery preferences, requests, blocks and
 mutes, then email confirmation or browser permission. **Live notifications** is
 an optional interface setting; see its [known navigation limitation](../KNOWN_ISSUES.md).
+
+## Year in review
+
+Open **Notifications → Options → Year in review** to revisit your reports.
+When your server offers the December campaign, you can create one snapshot
+between December 10 and 31 UTC. You need a public or quiet public post and a
+post with a hashtag that year. Waiting until later in December includes more
+of the year. You cannot regenerate a completed report.
+
+Your monthly chart includes private posts and boosts. The top hashtag needs
+at least two uses. The highlighted post comes from your public and quiet
+public originals. **Share your year** previews a separate card with your
+handle, posting style, post count and new follower count. Anyone who receives
+the link can read those totals. The card omits your posts, hashtag and chart.
+
+## Moderated accounts
+
+In **Privacy and reach**, choose how to handle eligible notifications from
+moderated accounts you do not follow. Filtering holds notifications and sends mentions and quotes to requests.
+Ignoring discards them. Accepting still respects your other filters, blocks
+and mutes.

@@ -10898,3 +10898,76 @@ html:has(.video-embed, .mirlo-frame) { scrollbar-gutter: auto; }
   gap: var(--space-2);
 }
 .compose__place-fields :is(label, select, input) { min-width: 0; max-width: 100%; }
+
+@layer app {
+  .link-feed-url { overflow-wrap: anywhere; }
+  .year-banner, .year-offer, .year-report {
+    display: block;
+    margin-block: var(--space-4);
+    padding: var(--space-4);
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    overflow-wrap: anywhere;
+  }
+  .year-banner { background: var(--accent-soft); font-weight: 700; }
+  .year-cover {
+    color: #fff;
+    border-radius: var(--radius-lg);
+    padding: clamp(1rem, 5vw, 2rem);
+    overflow-wrap: anywhere;
+    background:
+      radial-gradient(circle at 92% 34%, #ffcf77 0 9%, transparent 9.3%),
+      repeating-radial-gradient(circle at 92% 34%, transparent 0 1rem, #d9faff38 1rem 1.09rem),
+      linear-gradient(125deg, #15235f 12%, #393e97 62%, #0d766e);
+  }
+  .year-cover p { margin: 0; max-inline-size: 68%; font-weight: 600; }
+  .year-cover h2 {
+    margin: var(--space-3) 0;
+    font-size: clamp(3.25rem, 15vw, 6rem);
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+    letter-spacing: -.055em;
+  }
+  .year-cover strong { font-size: var(--text-xl); }
+  .year-cover dl {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+    margin: var(--space-6) 0 0;
+    padding-block-start: var(--space-3);
+    border-block-start: 1px solid #ffffff75;
+  }
+  .year-cover dt { font-size: var(--text-sm); }
+  .year-cover dd { margin: 0; font-size: var(--text-xl); font-weight: 750; }
+  .year-chart { margin: var(--space-5) 0; }
+  .year-chart figcaption { font-weight: 700; }
+  .year-chart ol {
+    list-style: none;
+    display: grid;
+    grid-template-columns: repeat(12, minmax(0, 1fr));
+    gap: var(--space-1);
+    padding: 0;
+    font-size: var(--text-xs);
+    text-align: center;
+    font-variant-numeric: tabular-nums;
+  }
+  .year-chart li { display: flex; flex-direction: column; justify-content: end; }
+  .year-chart svg {
+    display: block;
+    width: 80%;
+    height: 6rem;
+    margin: var(--space-1) auto;
+    fill: var(--accent);
+    background: var(--surface-2);
+    border-radius: var(--space-1);
+  }
+  .year-share { padding-block-start: var(--space-3); border-block-start: 1px solid var(--border); }
+  .year-share summary { font-weight: 700; cursor: pointer; }
+  .year-share button { display: none; }
+  .js .year-share button { display: inline-flex; margin-inline-start: var(--space-2); }
+  @media (max-width: 36rem) {
+    .year-chart ol { grid-template-columns: repeat(6, minmax(0, 1fr)); row-gap: var(--space-3); }
+    .year-chart svg { height: 3.25rem; }
+  }
+}

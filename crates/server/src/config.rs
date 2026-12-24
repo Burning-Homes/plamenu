@@ -131,6 +131,9 @@ database_url = ""
 
 # Allow members to react to staff announcements.
 # announcement_reactions = true
+
+# Offer members a year in review from December 10 through 31 UTC.
+# wrapstodon = true
 # opt_in_server_recommendation = false
 # opt_in_server_directory = false
 # ignored_server_checks = []
@@ -394,6 +397,7 @@ pub struct Config {
     /// Operator kill switch. Channels still opt in individually; no tracking IDs.
     pub video_analytics: bool,
     pub announcement_reactions: bool,
+    pub wrapstodon: bool,
     pub web_search: WebSearchConfig,
     pub ignored_server_checks: Vec<String>,
     pub opt_in_server_recommendation: bool,
@@ -759,6 +763,7 @@ impl std::fmt::Debug for Config {
             )
             .field("ignored_server_checks", &self.ignored_server_checks)
             .field("announcement_reactions", &self.announcement_reactions)
+            .field("wrapstodon", &self.wrapstodon)
             .field("native_video", &self.native_video)
             .field("music", &self.music)
             .field("notifications", &self.notifications)
@@ -881,6 +886,7 @@ struct FileConfig {
     video_redundancy: Option<VideoRedundancyConfig>,
     video_analytics: Option<bool>,
     announcement_reactions: Option<bool>,
+    wrapstodon: Option<bool>,
     web_search: Option<WebSearchConfig>,
     ignored_server_checks: Option<Vec<String>>,
     opt_in_server_recommendation: Option<bool>,
@@ -1369,6 +1375,7 @@ impl Config {
                 .transpose()?,
             video_analytics: file.video_analytics.unwrap_or(true),
             announcement_reactions: file.announcement_reactions.unwrap_or(true),
+            wrapstodon: file.wrapstodon.unwrap_or(true),
             web_search: file.web_search.unwrap_or_default(),
             ignored_server_checks: file.ignored_server_checks.unwrap_or_default(),
             opt_in_server_recommendation: file.opt_in_server_recommendation.unwrap_or(false),

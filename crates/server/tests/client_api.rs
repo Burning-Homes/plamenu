@@ -1463,3 +1463,149 @@ async fn inactive_campaigns_and_retired_proofs_match_discovery(pool: PgPool) {
         );
     }
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn annual_report_snapshot_visibility_and_notification(pool: PgPool) {
+    use plamenu_db::annual_report as db;
+    let token = token_with_scopes(&pool, "writer", "read write").await;
+    let other = token_with_scopes(&pool, "other", "read write").await;
+    let app = test_app(pool.clone());
+    let owner = plamenu_db::account::find_local_by_username(&pool, "writer")
+        .await
+        .unwrap()
+        .unwrap()
+        .id;
+    let year = OffsetDateTime::now_utc().year();
+    assert!(!db::eligible(&pool, owner, year).await.unwrap());
+    for visibility in ["direct", "private"] {
+        let posted = post_json(
+            app.clone(),
+            "/api/v1/statuses",
+            Some(&token),
+            json!({"status":"#quietnote for me","visibility":visibility}),
+        )
+        .await;
+        assert_eq!(posted.status, StatusCode::OK, "{}", posted.json);
+    }
+    assert!(!db::eligible(&pool, owner, year).await.unwrap());
+    let post = post_json(
+        app.clone(),
+        "/api/v1/statuses",
+        Some(&token),
+        json!({"status":"Winter #hike","visibility":"public"}),
+    )
+    .await;
+    assert!(db::eligible(&pool, owner, year).await.unwrap());
+    assert!(
+        db::claim(&pool, owner, year, "annual-refresh")
+            .await
+            .unwrap()
+    );
+    assert!(!db::claim(&pool, owner, year, "duplicate").await.unwrap());
+    let path = format!("/api/v1/annual_reports/{year}");
+    assert_eq!(
+        get(app.clone(), &format!("{path}/state"), Some(&token))
+            .await
+            .json["state"],
+        "generating"
+    );
+    for _ in 0..2 {
+        db::generate(&pool, owner, year, "annual-refresh", "share")
+            .await
+            .unwrap();
+    }
+    let res = get(app.clone(), &path, Some(&token)).await;
+    assert_eq!(res.status, StatusCode::OK);
+    let report = &res.json["annual_reports"][0];
+    assert_eq!(report["schema_version"], 2);
+    assert_eq!(report["data"]["time_series"][0]["statuses"], 3);
+    assert_eq!(report["data"]["top_hashtags"][0]["name"], "quietnote");
+    assert_eq!(
+        report["data"]["top_statuses"]["by_reblogs"],
+        post.json["id"]
+    );
+    assert_eq!(res.json["statuses"].as_array().unwrap().len(), 1);
+    assert_eq!(res.json["accounts"][0]["id"], owner.to_string());
+    assert_eq!(
+        get(app.clone(), &path, Some(&other)).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        get(app.clone(), &format!("{path}/state"), Some(&token))
+            .await
+            .json["state"],
+        "available"
+    );
+    let task = "/api/v1_alpha/async_refreshes/annual-refresh";
+    assert_eq!(
+        get(app.clone(), task, Some(&other)).await.status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        get(app.clone(), task, Some(&token)).await.json["async_refresh"]["status"],
+        "finished"
+    );
+    check_annual_delivery(app.clone(), &token, &other, year, &res.json).await;
+    let status_id = post.json["id"].as_str().unwrap().parse().unwrap();
+    status::delete_local(&pool, status_id, owner)
+        .await
+        .unwrap()
+        .unwrap();
+    let after = get(app, &path, Some(&token)).await;
+    assert_eq!(after.status, StatusCode::OK);
+    assert_eq!(after.json["statuses"], json!([]));
+    assert!(after.json["annual_reports"][0]["data"]["top_statuses"]["by_reblogs"].is_null());
+}
+
+async fn check_annual_delivery(app: Router, token: &str, other: &str, year: i32, expected: &Value) {
+    let path = format!("/api/v1/annual_reports/{year}");
+    let share = get(
+        app.clone(),
+        &format!("/@writer/wrapstodon/{year}/share"),
+        None,
+    )
+    .await;
+    assert_eq!(share.status, StatusCode::OK);
+    assert!(!share.json.as_str().unwrap().contains("quietnote"));
+    assert_eq!(
+        get(
+            app.clone(),
+            &format!("/@writer/wrapstodon/{year}/wrong"),
+            None
+        )
+        .await
+        .status,
+        StatusCode::NOT_FOUND
+    );
+    let groups = get(
+        app.clone(),
+        "/api/v2/notifications?types[]=annual_report",
+        Some(token),
+    )
+    .await
+    .json;
+    assert_eq!(groups["notification_groups"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        groups["notification_groups"][0]["annual_report"]["year"],
+        year.to_string()
+    );
+    let index = "/api/v1/annual_reports";
+    assert_eq!(&get(app.clone(), index, Some(token)).await.json, expected);
+    assert_eq!(
+        post_json(app.clone(), &format!("{path}/read"), Some(other), json!({}))
+            .await
+            .status,
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        post_json(app.clone(), &format!("{path}/read"), Some(token), json!({}))
+            .await
+            .status,
+        StatusCode::OK
+    );
+    assert_eq!(
+        get(app.clone(), index, Some(token)).await.json["annual_reports"],
+        json!([])
+    );
+    assert_eq!(get(app, &path, Some(token)).await.status, StatusCode::OK);
+}

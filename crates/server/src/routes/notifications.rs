@@ -583,6 +583,9 @@ async fn render_grouped_page(
                 crate::actor_notifications::report_fallback(entity, &state.config.domain);
             group["report"] = entity.clone();
         }
+        if item.kind == "annual_report" {
+            group["annual_report"] = json!({"year":item.created_at.year().to_string()});
+        }
         if item.kind == "music.favourite" {
             group["music_track"] = music_tracks
                 .get(&item.id)

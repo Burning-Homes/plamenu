@@ -21,35 +21,6 @@ pub async fn donation_campaigns(_user: CurrentUser) -> axum::http::StatusCode {
     axum::http::StatusCode::NO_CONTENT
 }
 
-// With no annual campaign (wrapstodon: null), there is no eligible year,
-// generated report or background job. Preserve the read/write scope split.
-pub async fn annual_reports(user: CurrentUser) -> Result<Json<Value>, ApiError> {
-    user.require_scope("read:accounts")?;
-    Ok(Json(
-        json!({"annual_reports": [],"accounts": [],"statuses": []}),
-    ))
-}
-
-pub async fn annual_report(user: CurrentUser) -> Result<Json<Value>, ApiError> {
-    user.require_scope("read:accounts")?;
-    Err(ApiError::NotFound)
-}
-
-pub async fn annual_report_state(user: CurrentUser) -> Result<Json<Value>, ApiError> {
-    user.require_scope("read:accounts")?;
-    Ok(Json(json!({"state":"ineligible"})))
-}
-
-pub async fn annual_report_generate(user: CurrentUser) -> Result<Json<Value>, ApiError> {
-    user.require_scope("write:accounts")?;
-    Ok(Json(json!({})))
-}
-
-pub async fn annual_report_read(user: CurrentUser) -> Result<Json<Value>, ApiError> {
-    user.require_scope("write:accounts")?;
-    Err(ApiError::NotFound)
-}
-
 /// The three full-table aggregates `/api/v1/instance` reports, cached.
 ///
 /// Counting every local account, every local status and every known domain on
@@ -171,7 +142,7 @@ pub async fn instance_v2(State(state): State<AppState>) -> Result<Json<Value>, A
             {"src":format!("https://{domain}/pwa/icon-192.png"),"size":"192x192"},
             {"src":format!("https://{domain}/pwa/icon-512.png"),"size":"512x512"}
         ])),
-        "wrapstodon": null,
+        "wrapstodon": super::annual_reports::campaign(&state),
         "domain": domain,
         "account_domain": account_domain,
         "title": settings.site_title,

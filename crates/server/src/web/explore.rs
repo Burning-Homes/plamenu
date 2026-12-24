@@ -315,7 +315,12 @@ pub async fn links(
                     @for (entity, people) in &entities {
                         article.trend-link {
                             (view::link_card(locale, entity))
-                            p.trend-row__meta { (talking_blurb(*people, locale)) }
+                            p.trend-row__meta {
+                                a href=(link_url(entity["url"].as_str().unwrap_or_default())) {
+                                    (locale.text("explore-link-posts"))
+                                }
+                                " · " (talking_blurb(*people, locale))
+                            }
                         }
                     }
                 }
@@ -324,6 +329,86 @@ pub async fn links(
         }
     } else {
         trends_disabled(locale)
+    };
+    Ok(
+        shell(&state, session.as_ref(), Section::News, &content, locale)
+            .await
+            .into_response(),
+    )
+}
+
+fn link_url(url: &str) -> String {
+    let query = url::form_urlencoded::Serializer::new(String::new())
+        .append_pair("url", url)
+        .finish();
+    format!("/explore/link?{query}")
+}
+
+#[derive(Deserialize)]
+pub struct LinkQuery {
+    url: String,
+    max_id: Option<i64>,
+}
+
+/// Only approved cards can match. The query is a database key, never fetched.
+pub async fn link_posts(
+    State(state): State<AppState>,
+    MaybeWebUser(session): MaybeWebUser,
+    request_locale: Locale,
+    Query(query): Query<LinkQuery>,
+) -> Result<Response, ApiError> {
+    if let Some(redirect) = preview_redirect(&session, anon_allowed(&state).await) {
+        return Ok(redirect);
+    }
+    let locale = session.as_ref().map_or(request_locale, |u| u.locale);
+    if !state.settings_cache.get(&state.pool).await?.trends_enabled {
+        return Ok(shell(
+            &state,
+            session.as_ref(),
+            Section::News,
+            &trends_disabled(locale),
+            locale,
+        )
+        .await
+        .into_response());
+    }
+    let viewer_id = session.as_ref().map(|u| u.current.account.id);
+    let mut posts = preview_card_trend::link_timeline_window(
+        &state.pool,
+        &query.url,
+        viewer_id,
+        plamenu_db::IdPage {
+            max_id: query.max_id,
+            ..Default::default()
+        },
+        POSTS_LIMIT + 1,
+    )
+    .await?;
+    let more = posts.len() > usize::try_from(POSTS_LIMIT).unwrap_or(usize::MAX);
+    if more {
+        posts.pop();
+    }
+    let entities = render_statuses(&state.pool, &state.config.domain, &posts, viewer_id).await?;
+    let viewer = viewer_id.map(|id| id.to_string());
+    let url = link_url(&query.url);
+    let ctx = view::Ctx {
+        csrf: session.as_ref().map(|u| u.csrf.as_str()),
+        viewer_id: viewer.as_deref(),
+        return_to: &url,
+        filter_context: Some(view::FilterContext::Public),
+        prefs: super::pages::view_prefs(&state, session.as_ref(), &entities).await?,
+        locale,
+        clock: clock_for(session.as_ref(), locale),
+        admin: session.as_ref().map_or_default(WebUser::admin_capabilities),
+    };
+    let content = html! {
+        h2 {(locale.text("explore-link-posts"))}
+        p.trend-row__meta.link-feed-url { (query.url) }
+        @if entities.is_empty(){p.empty {(locale.text("explore-empty"))}}
+        @else { (view::feed(&entities,&ctx)) }
+        @if more && let Some(last)=posts.last() {
+            nav.pager {a.pager__more href=(format!("{url}&max_id={}",last.id)){(locale.text("pager-show-more"))}}
+        }
     };
     Ok(
         shell(&state, session.as_ref(), Section::News, &content, locale)

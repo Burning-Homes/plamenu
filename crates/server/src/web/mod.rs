@@ -11,6 +11,7 @@ pub(crate) mod actions;
 mod actor_profiles;
 mod admin;
 mod announcements;
+mod annual_reports;
 mod applications;
 mod assets;
 mod bookmark_folders;
@@ -510,6 +511,7 @@ pub fn router() -> Router<AppState> {
         .route("/web/discover/{id}/dismiss", post(discovery::dismiss))
         .route("/explore/hashtags", get(explore::hashtags))
         .route("/explore/links", get(explore::links))
+        .route("/explore/link", get(explore::link_posts))
         .route("/people", get(people::people))
         .route("/explore/people", get(people::legacy_redirect))
         .route(
@@ -544,6 +546,15 @@ pub fn router() -> Router<AppState> {
         .route(
             "/web/announcements/{id}/dismiss",
             post(announcements::dismiss_action),
+        )
+        .route("/annual-reports", get(annual_reports::page))
+        .route(
+            "/web/annual-reports/{year}/generate",
+            post(annual_reports::generate),
+        )
+        .route(
+            "/{handle}/wrapstodon/{year}/{key}",
+            get(annual_reports::shared),
         )
         .route("/notifications", get(notification_inbox::page))
         .route("/notifications/inbox", get(notification_inbox::page))

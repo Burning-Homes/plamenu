@@ -745,3 +745,41 @@ async fn bulk_request_ids_over_the_cap_are_rejected(pool: PgPool) {
         assert_eq!(status, StatusCode::UNPROCESSABLE_ENTITY, "{uri}");
     }
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn moderated_accounts_policy_respects_following_and_notification_kind(pool: PgPool) {
+    use plamenu_db::{
+        account, follow,
+        notification_policy::{self, Disposition},
+    };
+    let (alice, token) = user_with_token(&pool, "alice").await;
+    let bob = create_local_account(&pool, "bob", "Bob").await;
+    account::silence(&pool, bob.id).await.unwrap();
+    let decision = || notification_policy::evaluate(&pool, alice.id, bob.id, "favourite", None);
+    assert_eq!(decision().await.unwrap(), Disposition::Filter);
+    for (setting, expected) in [
+        ("accept", Disposition::Accept),
+        ("filter", Disposition::Filter),
+        ("drop", Disposition::Drop),
+    ] {
+        let (status, policy) = api(
+            test_app(pool.clone()),
+            "PUT",
+            "/api/v2/notifications/policy",
+            Some(&token),
+            Some(json!({"for_limited_accounts":setting})),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+        assert_eq!(policy["for_limited_accounts"], setting);
+        assert_eq!(decision().await.unwrap(), expected);
+    }
+    assert_eq!(
+        notification_policy::evaluate(&pool, alice.id, bob.id, "poll", None)
+            .await
+            .unwrap(),
+        Disposition::Accept
+    );
+    follow::create(&pool, alice.id, bob.id, None).await.unwrap();
+    assert_eq!(decision().await.unwrap(), Disposition::Accept);
+}

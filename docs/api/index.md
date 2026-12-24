@@ -51,9 +51,31 @@ server settings and test the endpoints your client uses.
   the reader receives. Use `types[]` and `exclude_types[]` for filtering.
 - Instance discovery includes `configuration.limited_federation`, site
   links and default icons. A null link means there is no page to open.
-  Plamenu has no active annual report or donation campaign.
+  The v2 `wrapstodon` field contains the current campaign year or null.
+  Plamenu has no active donation campaign.
 - Staff clients can read [server checks](../operators/monitoring.md)
   with the appropriate scope and role.
+
+### Annual reports
+
+Use `read:accounts` for reads and `write:accounts` for changes. All requests
+refer to the signed-in account.
+
+- `GET /api/v1/annual_reports/:year/state` returns `eligible`, `ineligible`,
+  `generating` or `available`. Ask the member before creating their snapshot.
+- `POST /api/v1/annual_reports/:year/generate` returns 202 and a
+  `Mastodon-Async-Refresh` handle when work starts or is already running.
+  Poll the state after the indicated delay. Ineligible and completed requests
+  are no-ops. If a worker fails, request generation again after the lease
+  expires in five minutes.
+- `GET /api/v1/annual_reports` lists unread reports.
+  `GET /api/v1/annual_reports/:year` also returns previously read reports.
+  Schema 2 includes a December row of yearly totals, an archetype, a top
+  hashtag used at least twice (the array may be empty) and a most boosted
+  original post. Deleted posts disappear from the accompanying statuses.
+  The share URL is an unlisted link to a reduced summary.
+- `POST /api/v1/annual_reports/:year/read` removes that year from the pending
+  list. The `annual_report` notification carries `annual_report.year` as a string.
 
 ### Posting, search and mutes
 

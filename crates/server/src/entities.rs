@@ -6393,6 +6393,9 @@ pub async fn render_notifications(
             entity["fallback"] =
                 crate::actor_notifications::report_fallback(&entity["report"], domain);
         }
+        if item.kind == "annual_report" {
+            entity["annual_report"] = json!({"year":item.created_at.year().to_string()});
+        }
         if item.kind == "music.favourite" {
             entity["music_track"] = music_tracks
                 .get(&item.id)
