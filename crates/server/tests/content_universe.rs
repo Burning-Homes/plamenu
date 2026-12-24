@@ -482,6 +482,7 @@ async fn our_own_article_shape_round_trips(pool: PgPool) {
         group_uri: None,
         context: None,
         context_history: None,
+        place: None,
         event: None,
     });
     let activity = json!({
@@ -1444,4 +1445,93 @@ async fn peertube_separated_audio_pairs_streams_and_defers(pool: PgPool) {
         media::find_by_ids(&pool, &[attached[0].id]).await.unwrap()[0].processing,
         "complete"
     );
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn post_place_repair_changes_and_removal_are_scoped_to_the_object(pool: PgPool) {
+    use plamenu_db::status_place;
+    let bob = sender();
+    let stub = StubFederation::with_users(&[&bob]);
+    let state = common::test_state_with(pool.clone(), stub.clone());
+    let author = plamenu::remote::store_remote_actor(&pool, &bob.actor)
+        .await
+        .unwrap();
+    let mut object = json!({"id":format!("{}/statuses/41",bob.actor.id),"type":"Note","attributedTo":bob.actor.id,
+        "to":["https://www.w3.org/ns/activitystreams#Public"],"content":"<p>Hello</p>",
+        "attachment":[{"type":"Document","location":{"type":"Place","name":"Photo only"}}]});
+    let stored = plamenu::ingest::ingest_remote_note(&state, &author, &object)
+        .await
+        .unwrap();
+    let id = stored.id;
+    assert!(status_place::find(&pool, id).await.unwrap().is_none());
+    let uri = stored.uri.clone().unwrap();
+    object["location"] = fixture(include_str!("fixtures/catodon/athens-place.json"));
+    stub.objects
+        .lock()
+        .unwrap()
+        .insert(uri.clone(), object.clone());
+    assert!(
+        plamenu::ingest::repair_remote_place(&state, id)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !plamenu::ingest::repair_remote_place(&state, id)
+            .await
+            .unwrap()
+    );
+    assert_eq!(
+        status_place::find(&pool, id)
+            .await
+            .unwrap()
+            .unwrap()
+            .name
+            .as_deref(),
+        Some("Αθήνα")
+    );
+    assert!(
+        status::find_by_id(&pool, id)
+            .await
+            .unwrap()
+            .unwrap()
+            .edited_at
+            .is_none()
+    );
+    assert!(
+        !plamenu_db::status_edit::any_for_status(&pool, id)
+            .await
+            .unwrap()
+    );
+    object["updated"] = json!("2026-12-22T00:00:00Z");
+    object["location"] = json!([{"type":"VirtualLocation","name":"Online"},
+        {"type":"Place","name":"Museum","latitude":"40.1","longitude":"19,2",
+         "address":{"addressLocality":"Town","addressCountry":"IT","streetAddress":"Example Street"},
+         "id":"https://places.example/123","alsoKnownAs":"https://example.com/id"}]);
+    let update = plamenu::ingest::update_remote_note(&state, &author, &stored, &object)
+        .await
+        .unwrap();
+    assert!(update.edited_at.is_some());
+    let place = status_place::find(&pool, id).await.unwrap().unwrap();
+    assert_eq!(place.name.as_deref(), Some("Museum"));
+    assert_eq!(
+        place.place_uri.as_deref(),
+        Some("https://places.example/123")
+    );
+    assert_eq!(place.aliases.len(), 1);
+    assert_eq!(place.longitude, Some(19.2));
+    let mut removal = object.clone();
+    removal["updated"] = json!("2026-12-23T00:00:00Z");
+    removal.as_object_mut().unwrap().remove("location");
+    plamenu::ingest::update_remote_note(&state, &author, &stored, &removal)
+        .await
+        .unwrap();
+    plamenu::ingest::update_remote_note(&state, &author, &stored, &object)
+        .await
+        .unwrap();
+    assert!(
+        !plamenu::ingest::repair_remote_place(&state, id)
+            .await
+            .unwrap()
+    );
+    assert!(status_place::find(&pool, id).await.unwrap().is_none());
 }

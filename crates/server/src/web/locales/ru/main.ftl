@@ -2338,6 +2338,7 @@ compose-placeholder-article = О чём вы хотите написать?
 
 compose-placeholder-event = Зачем мы встречаемся?
 
+compose-advanced = Дополнительно
 compose-compatibility = Совместимость с другими серверами
 
 compose-reply-note-only = Для ответов используется тип «Заметка».
@@ -6192,3 +6193,13 @@ search-choice-verified-source = Подтверждённый каталог
 search-choice-original = Местный трек с оригиналом для скачивания
 search-choice-lossless = Без потерь
 search-choice-lossy = С потерями
+
+status-place = Место
+compose-place = Место публикации
+compose-place-country = Страна или территория
+compose-place-town = Город или населённый пункт (необязательно)
+compose-place-none = Без места
+compose-place-remove = Удалить место
+compose-place-help = Выберите страну и при желании укажите город. Место будет видно всем, в том числе на других серверах. Координаты не передаются.
+compose-place-audience = Место можно указать только в публичной записи. Для ответа, события или отложенной записи уберите место.
+compose-place-invalid = Выберите страну. Название города должно содержать не более 128 символов без разметки.

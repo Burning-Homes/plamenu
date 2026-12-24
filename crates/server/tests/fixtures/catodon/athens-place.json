@@ -1,0 +1,17 @@
+{
+  "address": {
+    "addressCountry": "GR",
+    "addressLocality": "Αθήνα",
+    "type": "PostalAddress"
+  },
+  "alsoKnownAs": [
+    "https://places.pub/relation/8405749",
+    "https://www.wikidata.org/entity/Q531602"
+  ],
+  "latitude": 38,
+  "longitude": 23.7,
+  "name": "Αθήνα",
+  "radius": 10,
+  "type": "Place",
+  "units": "km"
+}

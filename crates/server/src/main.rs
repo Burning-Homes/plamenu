@@ -69,7 +69,7 @@ enum Command {
     /// Maintenance tasks for stored media.
     #[command(subcommand)]
     Media(MediaCommand),
-    /// Read-only federation diagnostics (fetch objects, resolve handles,
+    /// Federation diagnostics and maintenance (fetch objects, resolve handles,
     /// inspect the delivery queue and the reachability breaker).
     #[command(subcommand)]
     Federation(FederationCommand),
@@ -183,14 +183,15 @@ enum RoleCommand {
     List,
 }
 
-/// Read-only federation diagnostics — every subcommand only reads (signed GETs
-/// or DB queries) and persists nothing, safe to run against a live server.
+/// Federation diagnostics and explicit maintenance operations.
 #[derive(Subcommand)]
 enum FederationCommand {
     /// Fetch a remote `ActivityPub` object and pretty-print it. Signed GET,
     /// following a permalink to the canonical `id` (paste a status URL or an
     /// actor URL). Nothing is stored.
     Fetch { url: String },
+    /// Restore a missing place on one previously imported public post.
+    RepairPlace { status_id: i64 },
     /// Resolve a `user@domain` handle via `WebFinger` and print every
     /// `ActivityPub` actor it advertises. Nothing is stored (unlike a real
     /// follow, no remote account row is created).
@@ -1733,6 +1734,14 @@ async fn role_list(state: &AppState) -> Result<(), AnyError> {
 async fn federation_command(state: &AppState, cmd: FederationCommand) -> Result<(), AnyError> {
     match cmd {
         FederationCommand::Fetch { url } => federation_fetch(state, &url).await,
+        FederationCommand::RepairPlace { status_id } => {
+            if plamenu::ingest::repair_remote_place(state, status_id).await? {
+                println!("Restored the place for status {status_id}");
+            } else {
+                println!("No eligible missing place for status {status_id}");
+            }
+            Ok(())
+        }
         FederationCommand::Webfinger { acct } => federation_webfinger(state, &acct).await,
         FederationCommand::Queue(FederationQueueCommand::Inspect) => {
             federation_queue_inspect(state).await

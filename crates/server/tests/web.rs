@@ -18014,6 +18014,7 @@ async fn reply_composer_prefills_thread_mentions(pool: PgPool) {
     for page in [&thread, &composer] {
         assert!(!page.body.contains("data-compose-kind"));
         assert!(!page.body.contains("compose__compatibility"));
+        assert!(!page.body.contains("compose__advanced"));
         assert!(!page.body.contains("name=\"event_start\""));
         assert!(
             page.body
@@ -18843,7 +18844,7 @@ async fn composer_type_fallback_renders_matching_help_and_placeholder(pool: PgPo
         assert!(
             response
                 .body
-                .contains(r#"<details class="compose__compatibility"><summary>"#)
+                .contains(r#"<details class="compose__advanced"><summary>Advanced"#)
         );
         assert!(
             response
@@ -19794,4 +19795,89 @@ async fn collection_report_offers_and_submits_owned_evidence(pool: PgPool) {
     assert_eq!(posted.status, StatusCode::SEE_OTHER);
     let reports = report::list_by_reporter(&pool, alice.id).await.unwrap();
     assert_eq!(reports[0].collection_ids, vec![collection.id]);
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn post_place_preview_publish_edit_and_remove(pool: PgPool) {
+    let app = app_with_alice(pool).await;
+    let cookie = login(&app).await;
+    let composer = get(&app, "/compose", Some(&cookie)).await;
+    let advanced = composer
+        .body
+        .split_once(r#"<details class="compose__advanced"><summary>Advanced"#)
+        .expect("Advanced starts collapsed")
+        .1
+        .split_once("</details>")
+        .unwrap()
+        .0;
+    assert!(advanced.contains("data-compose-place"));
+    assert!(advanced.contains("Compatibility with other servers"));
+    assert!(!advanced.contains("<details"));
+    assert!(advanced.contains("data-place-summary hidden"));
+    let csrf = csrf_of(&composer.body);
+    let fields = [
+        ("csrf", csrf.as_str()),
+        ("status", "My Athens post"),
+        ("visibility", "public"),
+        ("place_country", "GR"),
+        ("place_locality", "Αθήνα"),
+        ("spoiler_text", "Travel"),
+    ];
+    let mut draft = fields.to_vec();
+    draft.push(("op", "preview"));
+    let preview = post_multipart(&app, "/web/compose", &cookie, &draft).await;
+    assert_eq!(preview.status, StatusCode::OK);
+    assert!(preview.body.contains("Αθήνα, GR"));
+    assert!(preview.body.contains(r#"value="GR" selected"#));
+    let posted = post_multipart(&app, "/web/compose", &cookie, &fields).await;
+    assert_eq!(posted.status, StatusCode::SEE_OTHER);
+    let path = posted.location.unwrap();
+    let id = path.rsplit('/').next().unwrap();
+    for url in [path.as_str(), "/public"] {
+        let body = get(&app, url, None).await.body;
+        assert_eq!(body.matches("Αθήνα, GR").count(), 1);
+        assert!(!body.contains("Αθήνα, Αθήνα"));
+        let cw = body
+            .split("status__cw")
+            .nth(1)
+            .unwrap()
+            .split("</details>")
+            .next()
+            .unwrap();
+        assert!(cw.contains("Αθήνα, GR"));
+    }
+    let edit = format!("/web/statuses/{id}/edit");
+    let page = get(&app, &edit, Some(&cookie)).await;
+    assert!(page.body.contains(r#"value="Αθήνα""#));
+    let summary = page
+        .body
+        .split_once(r#"<details class="compose__advanced"><summary>Advanced"#)
+        .expect("the edit form also starts collapsed")
+        .1
+        .split_once("</summary>")
+        .unwrap()
+        .0;
+    assert!(summary.contains("Αθήνα, GR"));
+    assert!(!summary.contains("data-place-summary hidden"));
+    let csrf = csrf_of(&page.body);
+    let remove = [
+        ("csrf", csrf.as_str()),
+        ("status", "My Athens post"),
+        ("spoiler_text", "Travel"),
+        ("remove_place", "1"),
+    ];
+    let mut preview = remove.to_vec();
+    preview.push(("op", "preview"));
+    assert!(
+        !edit_preview_fragment(&app, &edit, &cookie, &preview)
+            .await
+            .body
+            .contains("Αθήνα, GR")
+    );
+    assert!(get(&app, &path, None).await.body.contains("Αθήνα, GR"));
+    assert_eq!(
+        post_form(&app, &edit, &cookie, &remove).await.status,
+        StatusCode::SEE_OTHER
+    );
+    assert!(!get(&app, &path, None).await.body.contains("Αθήνα, GR"));
 }

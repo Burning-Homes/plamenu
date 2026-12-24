@@ -354,6 +354,7 @@ async fn a_headline_can_be_fixed_and_federates_as_an_update(pool: PgPool) {
         &alice,
         stored.id,
         actions::EditParams {
+            place: plamenu::places::PlaceEdit::Keep,
             music: None,
             media_accessibility: Vec::new(),
             title: Some("The headline"),
@@ -414,6 +415,7 @@ async fn an_untitled_post_refuses_a_title(pool: PgPool) {
         &alice,
         note.id,
         actions::EditParams {
+            place: plamenu::places::PlaceEdit::Keep,
             music: None,
             media_accessibility: Vec::new(),
             title: Some("Suddenly a headline"),
@@ -543,4 +545,141 @@ async fn add_follower(pool: &PgPool, user: &RemoteUser, author_id: i64) {
     follow::create(pool, remote.id, author_id, None)
         .await
         .unwrap();
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn post_place_create_edit_remove_and_legacy_edits(pool: PgPool) {
+    let token = user_with_token(&pool, "alice").await;
+    let alice = plamenu_db::account::find_local_by_username(&pool, "alice")
+        .await
+        .unwrap()
+        .unwrap();
+    let bob = RemoteUser::new("remote.test", "bob");
+    let stub = StubFederation::with_users(&[&bob]);
+    let state = test_state_with(pool.clone(), stub.clone());
+    add_follower(&pool, &bob, alice.id).await;
+    let app = test_app_with(pool.clone(), stub.clone());
+    let place = json!({"country_code":"gr","locality":" Αθήνα "});
+    let draft = json!({"status":"Hello", "visibility":"public", "place":place});
+    let (code, preview) = api(
+        app.clone(),
+        "POST",
+        "/api/v1/statuses/preview",
+        Some(&token),
+        Some(draft.clone()),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{preview}");
+    assert_eq!(preview["place"]["name"], "Αθήνα");
+    let (code, created) = api(
+        app.clone(),
+        "POST",
+        "/api/v1/statuses",
+        Some(&token),
+        Some(draft),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{created}");
+    assert_eq!(created["place"], preview["place"]);
+    assert_eq!(created["place"]["country_code"], "GR");
+    let id = created["id"].as_str().unwrap();
+    let path = format!("/api/v1/statuses/{id}");
+    let ap_path = format!("/users/alice/statuses/{id}");
+    let (_, served) = get_ap(app.clone(), &ap_path).await;
+    let expected = json!({"type":"Place","name":"Αθήνα","address":{"type":"PostalAddress","addressLocality":"Αθήνα","addressCountry":"GR"}});
+    assert_eq!(served["location"], expected);
+    delivery::run_due(&state).await;
+    let sent = stub.deliveries();
+    let create = sent
+        .iter()
+        .find(|d| d.activity["type"] == "Create")
+        .unwrap();
+    assert_eq!(create.activity["object"]["location"], expected);
+    let mut count = 0;
+    for (patch, country, changed) in [
+        (json!({"place":place}), Some("GR"), false),
+        (json!({"status":"Hello again"}), Some("GR"), true),
+        (json!({"place":{"country_code":"IT"}}), Some("IT"), true),
+        (json!({"place":null}), None, true),
+        (json!({"place":null}), None, false),
+    ] {
+        let (code, edited) = api(app.clone(), "PUT", &path, Some(&token), Some(patch)).await;
+        assert_eq!(code, StatusCode::OK, "{edited}");
+        assert_eq!(edited["place"]["country_code"].as_str(), country);
+        delivery::run_due(&state).await;
+        let sent = stub.deliveries();
+        let updates: Vec<_> = sent
+            .iter()
+            .filter(|d| d.activity["type"] == "Update")
+            .collect();
+        count += usize::from(changed);
+        assert_eq!(updates.len(), count);
+        let (_, object) = get_ap(app.clone(), &ap_path).await;
+        assert_eq!(
+            object["location"]["address"]["addressCountry"].as_str(),
+            country
+        );
+        assert_eq!(object.get("location").is_some(), country.is_some());
+        if let Some(update) = updates.last() {
+            assert_eq!(
+                object.get("location"),
+                update.activity["object"].get("location")
+            );
+        }
+    }
+    // Rails-style form fields can also add a location to an existing post.
+    let request = Request::builder()
+        .method("PUT")
+        .uri(&path)
+        .header(header::AUTHORIZATION, format!("Bearer {token}"))
+        .header(header::CONTENT_TYPE, "application/x-www-form-urlencoded")
+        .body(Body::from(
+            "place%5Bcountry_code%5D=IT&place%5Blocality%5D=Roma",
+        ))
+        .unwrap();
+    let resp = app.clone().oneshot(request).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::OK);
+    assert_eq!(
+        get_ap(app.clone(), &ap_path).await.1["location"]["name"],
+        "Roma"
+    );
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn post_place_rejects_incompatible_audiences_and_kinds(pool: PgPool) {
+    let token = user_with_token(&pool, "alice").await;
+    let app = test_app(pool);
+    let place = json!({"country_code":"GR"});
+    let (_, parent) = api(
+        app.clone(),
+        "POST",
+        "/api/v1/statuses",
+        Some(&token),
+        Some(json!({"status":"Parent","visibility":"public"})),
+    )
+    .await;
+    let id = parent["id"].as_str().unwrap();
+    for extra in [
+        json!({"visibility":"private"}),
+        json!({"visibility":"unlisted"}),
+        json!({"in_reply_to_id":id}),
+        json!({"place":{"country_code":"XX"}}),
+        json!({"scheduled_at":"2099-01-01T10:00:00Z"}),
+        json!({"title":"Meet","event":{"start_time":"2030-01-01T10:00:00Z"}}),
+    ] {
+        let mut invalid = json!({"status":"Hello","visibility":"public","place":place});
+        invalid
+            .as_object_mut()
+            .unwrap()
+            .extend(extra.as_object().unwrap().clone());
+        let (code, body) = api(
+            app.clone(),
+            "POST",
+            "/api/v1/statuses",
+            Some(&token),
+            Some(invalid),
+        )
+        .await;
+        assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY, "{body}");
+    }
 }

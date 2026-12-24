@@ -324,6 +324,71 @@ pub async fn resolve_or_fetch_status_for_account(
     ))
 }
 
+/// Repair one pre-migration public post without replaying Create or Update.
+/// Accept only the same revision, and lock the row again after the signed GET
+/// because a running server can concurrently edit or delete it.
+pub async fn repair_remote_place(state: &AppState, status_id: i64) -> Result<bool, ApiError> {
+    let stored = status::find_by_id(&state.pool, status_id)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let Some(uri) = stored.uri.as_deref() else {
+        return Ok(false);
+    };
+    if stored.visibility != "public"
+        || stored.reblog_of_id.is_some()
+        || stored.object_type.as_deref() == Some("Event")
+        || status::is_deleted(&state.pool, status_id).await?
+        || plamenu_db::status_place::find(&state.pool, status_id)
+            .await?
+            .is_some()
+    {
+        return Ok(false);
+    }
+    let Some((object, author)) = fetch_remote_status_object(state, uri, None).await? else {
+        return Err(ApiError::BadRequest(
+            "Could not verify the original post".into(),
+        ));
+    };
+    crate::private_forums::guard_general_ingest(state, &object).await?;
+    if id_of(&object) != Some(uri)
+        || author.id != stored.account_id
+        || stored_object_type(&object) != stored.object_type.as_deref()
+        || visibility_from_addressing(&object["to"], &object["cc"], "") != "public"
+    {
+        return Ok(false);
+    }
+    let updated = match object.get("updated") {
+        None | Some(Value::Null) => None,
+        Some(value) => {
+            let Some(at) = value
+                .as_str()
+                .and_then(|s| OffsetDateTime::parse(s, &Rfc3339).ok())
+            else {
+                return Ok(false);
+            };
+            Some(at)
+        }
+    };
+    if updated != stored.edited_at {
+        return Ok(false);
+    }
+    let Some(place) = crate::places::incoming(&object, status_id) else {
+        return Ok(false);
+    };
+    let _guard = state.remote_status_writes.lock(uri).await?;
+    let mut tx = state.pool.begin().await?;
+    if !plamenu_db::status_place::lock_unchanged(&mut tx, &stored).await?
+        || plamenu_db::status_place::find(&mut *tx, status_id)
+            .await?
+            .is_some()
+    {
+        return Ok(false);
+    }
+    plamenu_db::status_place::upsert(&mut *tx, &place).await?;
+    tx.commit().await?;
+    Ok(true)
+}
+
 /// Re-fetches an already-stored remote status from its origin and applies the
 /// authoritative copy as an edit — how a forwarded `Create`/`Update` copy is
 /// verified instead of being trusted (there are no Linked Data Signatures).
@@ -2229,6 +2294,7 @@ async fn store_remote_note(
             "remote object belongs to another author".into(),
         ));
     }
+    let first_seen = current.is_none();
     if let Some(stored) = current.filter(|stored| stored.edited_at.is_some()) {
         return Box::pin(promote_edited_remote_status(
             state, author, stored, object_uri, context,
@@ -2316,8 +2382,13 @@ async fn store_remote_note(
         RemoteMentionPlan::default()
     };
     let hashtags = remote_hashtag_names(object);
-    let has_structural_rows =
-        parsed_poll.is_some() || !mention_plan.rows.is_empty() || !hashtags.is_empty();
+    let mut place = (stored_object_type(object) != Some("Event"))
+        .then(|| crate::places::incoming(object, 0))
+        .flatten();
+    let has_structural_rows = place.is_some()
+        || parsed_poll.is_some()
+        || !mention_plan.rows.is_empty()
+        || !hashtags.is_empty();
     let mut inserted = false;
     let (mut stored, delivery_effects, promote_media) = if has_structural_rows {
         let mut tx = state
@@ -2356,6 +2427,14 @@ async fn store_remote_note(
                 false,
             )
         };
+        // A replayed Create must not replace the canonical place. Full Updates
+        // and explicit repairs of previously imported posts have separate gates.
+        if let Some(place) = place.as_mut()
+            && first_seen
+        {
+            place.status_id = stored.id;
+            plamenu_db::status_place::upsert(&mut *tx, place).await?;
+        }
         if let Some(parsed_poll) = parsed_poll.as_ref() {
             crate::polls::store_remote_poll(&mut *tx, author, &stored, parsed_poll).await?;
         }
@@ -2940,7 +3019,17 @@ async fn update_remote_note_with_publication(
     // is the reliable change signal, so a differing one forces a re-ingest (else
     // the proxy keeps serving a stale, now-404 master URL).
     let stored_hls_master = media::hls_master_for_status(&state.pool, existing.id).await?;
-    if !video_metadata_changed
+    let place = if existing.object_type.as_deref() == Some("Event")
+        || stored_object_type(object) == Some("Event")
+    {
+        None
+    } else {
+        crate::places::incoming(object, existing.id)
+    };
+    // A full Update without location clears the old one. Place-only changes
+    // must pass the ordinary edit gate so their timestamp prevents stale replay.
+    let place_changed = plamenu_db::status_place::find(&state.pool, existing.id).await? != place;
+    let otherwise_unchanged = !video_metadata_changed
         && !alternatives_changed
         && content == existing.content
         && spoiler_text == existing.spoiler_text
@@ -2949,8 +3038,8 @@ async fn update_remote_note_with_publication(
         && title.as_deref() == existing.title.as_deref()
         && external_url == existing.external_url.as_deref()
         && attachment_pairs(object, MediaCaps::load(state).await?) == current_attachments
-        && hls_master_url(object).map(str::to_owned) == stored_hls_master
-    {
+        && hls_master_url(object).map(str::to_owned) == stored_hls_master;
+    if otherwise_unchanged && !place_changed {
         return Ok(existing.clone());
     }
 
@@ -2972,8 +3061,9 @@ async fn update_remote_note_with_publication(
         .await?;
     }
 
+    let mut tx = state.pool.begin().await?;
     let mut updated = status::apply_edit(
-        &state.pool,
+        &mut *tx,
         existing.id,
         status::StatusEdit {
             content: &content,
@@ -2992,6 +3082,15 @@ async fn update_remote_note_with_publication(
         },
     )
     .await?;
+
+    if place_changed {
+        if let Some(place) = &place {
+            plamenu_db::status_place::upsert(&mut *tx, place).await?;
+        } else {
+            plamenu_db::status_place::remove(&mut *tx, existing.id).await?;
+        }
+    }
+    tx.commit().await?;
 
     // PeerTube may change its chosen progressive rendition while a Video's
     // HLS ladder settles. Rebuilding the sole media row on that Update makes
@@ -3037,7 +3136,8 @@ async fn update_remote_note_with_publication(
     } else {
         false
     };
-    if !stable_video {
+    // A location-only edit must not detach unchanged files and recreate media IDs.
+    if !otherwise_unchanged && !stable_video {
         plamenu_db::media::delete_remote_for_status(&state.pool, existing.id).await?;
         store_remote_attachments(state, &updated, object, context.is_history()).await?;
     }

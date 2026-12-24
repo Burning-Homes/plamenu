@@ -57,6 +57,7 @@ pub async fn create(
             group_id: None,
             title: None,
             external_url: None,
+            place: None,
             event: None,
             kind: plamenu_ap::activity::PostKind::Note,
         },

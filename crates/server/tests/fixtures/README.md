@@ -200,3 +200,9 @@ Sharkey and GoToSocial, which both tolerate them.
   *without any `acct:` identity* (no `preferredUsername`; same trailing id
   segment on one domain). Both must import distinctly under id-derived
   handles — no acct-uniqueness dependence.
+
+### Catodon post place
+
+`catodon/athens-place.json` is the public `location` from
+[the Athens quote](https://catodon.rocks/notes/av0tv3wdxkfy0bqa), retrieved by
+signed ActivityPub GET on 2026-12-24. The tests supply their own actors and quote authorization.

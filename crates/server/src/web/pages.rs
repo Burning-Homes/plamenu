@@ -3509,6 +3509,7 @@ async fn history_page(
 /// Submitted edit-composer state echoed across a no-JS preview or validation
 /// error. `media: None` uses the status' current attachments (the GET path).
 pub(crate) struct EditComposerEcho<'a> {
+    pub place: crate::places::PlaceEdit,
     pub music: Option<&'a plamenu_db::music::Metadata>,
     pub title: Option<&'a str>,
     pub text: &'a str,
@@ -3550,7 +3551,19 @@ pub(crate) async fn render_edit_composer(
     let media = echo.media.unwrap_or_else(|| status.media());
     let stored_music: Option<plamenu_db::music::Metadata> =
         serde_json::from_value(entity["music"].clone()).ok();
+    let place = match echo.place {
+        crate::places::PlaceEdit::Keep => crate::places::PlaceInput {
+            country_code: entity["place"]["country_code"]
+                .as_str()
+                .unwrap_or_default()
+                .to_owned(),
+            locality: entity["place"]["locality"].as_str().map(str::to_owned),
+        },
+        crate::places::PlaceEdit::Set(place) => place,
+        crate::places::PlaceEdit::Remove => crate::places::PlaceInput::default(),
+    };
     let prefill = view::EditComposePrefill {
+        place: &place,
         music: echo.music.or(stored_music.as_ref()),
         title: echo.title.or(stored.title.as_deref()),
         text: echo.text,
@@ -3602,6 +3615,7 @@ pub async fn edit_page(
         &user,
         &stored,
         EditComposerEcho {
+            place: crate::places::PlaceEdit::Keep,
             music: None,
             title: None,
             text: &source.text,
@@ -5421,6 +5435,7 @@ async fn resolve_group_target(
 /// preview or a validation error, so the form comes back exactly as the
 /// user left it and (on a preview) shows the rendered post below.
 pub(crate) struct ComposerEcho<'a> {
+    pub place: &'a crate::places::PlaceInput,
     pub(super) library_filters: &'a super::compose_media::Filters,
     pub(super) library_open: bool,
     pub music: &'a plamenu_db::music::Metadata,
@@ -5594,6 +5609,7 @@ pub(crate) async fn render_composer(
         kind: echo.kind,
         music: Some(echo.music),
         title: echo.title,
+        place: Some(echo.place),
         event: echo.event,
         text: echo.text,
         spoiler_text: echo.spoiler_text,

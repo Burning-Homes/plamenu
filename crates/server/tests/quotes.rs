@@ -810,6 +810,7 @@ async fn third_party_quotes_are_verified_via_the_stamp(pool: PgPool) {
         "to": ["https://www.w3.org/ns/activitystreams#Public"],
         "object": {
             "id": dave_note_uri,
+            "location": serde_json::from_str::<Value>(include_str!("fixtures/catodon/athens-place.json")).unwrap(),
             "type": "Note",
             "attributedTo": dave.actor.id,
             "content": format!(
@@ -838,6 +839,41 @@ async fn third_party_quotes_are_verified_via_the_stamp(pool: PgPool) {
     )
     .await;
     assert_eq!(shown["quote"]["state"], "accepted");
+    assert_eq!(shown["place"]["name"], "Αθήνα");
+    assert_eq!(shown["place"]["country_code"], "GR");
+    assert!(shown["quote"]["quoted_status"]["place"].is_null());
+    assert!(shown["event"].is_null());
+    assert!(shown["place"].get("latitude").is_none());
+    let place = plamenu_db::status_place::find(&pool, dave_status.id)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(place.radius_m, Some(10_000.0));
+    assert_eq!((place.latitude, place.longitude), (Some(38.0), Some(23.7)));
+    assert_eq!(place.aliases.len(), 2);
+    assert!(place.place_uri.is_none());
+    let request = Request::builder()
+        .uri(format!("/@dave@elsewhere.example/{}", dave_status.id))
+        .body(Body::empty())
+        .unwrap();
+    let response = app().oneshot(request).await.unwrap();
+    assert_eq!(response.status(), StatusCode::OK);
+    let html = String::from_utf8(
+        response
+            .into_body()
+            .collect()
+            .await
+            .unwrap()
+            .to_bytes()
+            .to_vec(),
+    )
+    .unwrap();
+    let (outer, quoted) = html
+        .split_once(r#"<div class="quote-card""#)
+        .expect("embedded quote");
+    assert!(outer.contains("Αθήνα, GR"));
+    assert!(!quoted.contains("Αθήνα, GR"));
+    assert!(!html.contains("places.pub/relation/8405749"));
     assert_eq!(
         shown["quote"]["quoted_status"]["content"],
         "<p>worth quoting</p>"
@@ -2397,4 +2433,40 @@ async fn pending_cross_origin_quote_fetches_keep_the_depth_limit(pool: PgPool) {
             .unwrap()
             .is_none()
     );
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn post_place_is_specific_to_each_poll_quote_and_boost_target(pool: PgPool) {
+    let (_, alice) = user_with_token(&pool, "alice").await;
+    let (_, bob) = user_with_token(&pool, "bob").await;
+    let app = || test_app(pool.clone());
+    let (code,original)=api(app(),"POST","/api/v1/statuses",Some(&alice),Some(json!({
+        "visibility":"public","status":"Choose","poll":{"options":["First","Second"],"expires_in":3600},
+        "place":{"country_code":"CA"}
+    }))).await;
+    assert_eq!(code, StatusCode::OK, "{original}");
+    let id = original["id"].as_str().unwrap();
+    let (_, poll) = get_ap(app(), &format!("/users/alice/statuses/{id}")).await;
+    assert_eq!(poll["type"], "Question");
+    assert_eq!(poll["location"]["address"]["addressCountry"], "CA");
+    let (code,quoted)=api(app(),"POST","/api/v1/statuses",Some(&bob),Some(json!({
+        "visibility":"public","status":"My pick","quoted_status_id":id,"place":{"country_code":"GR","locality":"Αθήνα"}
+    }))).await;
+    assert_eq!(code, StatusCode::OK, "{quoted}");
+    assert_eq!(quoted["place"]["name"], "Αθήνα");
+    assert_eq!(
+        quoted["quote"]["quoted_status"]["place"]["country_code"],
+        "CA"
+    );
+    let (code, boost) = api(
+        app(),
+        "POST",
+        &format!("/api/v1/statuses/{id}/reblog"),
+        Some(&bob),
+        Some(json!({})),
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK, "{boost}");
+    assert!(boost["place"].is_null());
+    assert_eq!(boost["reblog"]["place"]["country_code"], "CA");
 }

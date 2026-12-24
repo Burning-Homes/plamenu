@@ -18,10 +18,48 @@ use crate::entities::{
     render_status, render_status_history, render_statuses,
 };
 use crate::error::ApiError;
+use crate::places::{PlaceEdit, PlaceInput};
 use crate::state::AppState;
+
+/// Nested form fields mirror the JSON object. Empty fields remove a place.
+/// JSON null is distinct from an omitted field on edit.
+fn form_place(headers: &HeaderMap, body: &[u8]) -> PlaceEdit {
+    if headers
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|h| h.to_str().ok())
+        .is_some_and(|h| h.starts_with("application/json"))
+    {
+        return PlaceEdit::Keep;
+    }
+    let mut place = PlaceInput::default();
+    let mut seen = false;
+    for (key, value) in url::form_urlencoded::parse(body) {
+        match key.as_ref() {
+            "place[locality]" => place.locality = Some(value.into_owned()),
+            "place[country_code]" => place.country_code = value.into_owned(),
+            _ => continue,
+        }
+        seen = true;
+    }
+    if !seen {
+        PlaceEdit::Keep
+    } else if place.country_code.is_empty() && place.locality.as_deref().is_none_or(str::is_empty) {
+        PlaceEdit::Remove
+    } else {
+        PlaceEdit::Set(place)
+    }
+}
+
+fn new_place(input: Option<PlaceInput>, headers: &HeaderMap, body: &[u8]) -> Option<PlaceInput> {
+    input.or_else(|| match form_place(headers, body) {
+        PlaceEdit::Set(place) => Some(place),
+        _ => None,
+    })
+}
 
 #[derive(Deserialize)]
 pub struct CreateParams {
+    pub place: Option<PlaceInput>,
     pub allowed_mentions: Option<Vec<Value>>,
     pub status: Option<String>,
     pub visibility: Option<String>,
@@ -305,6 +343,7 @@ pub async fn create(
 ) -> Result<Json<Value>, ApiError> {
     current.require_scope("write:statuses")?;
     let mut params: CreateParams = parse_body(&headers, &body)?;
+    let place = new_place(params.place, &headers, &body);
     if params.media_ids.is_empty()
         && let Some(ids) = media_ids_from_form(&headers, &body)
     {
@@ -363,6 +402,7 @@ pub async fn create(
             || poll.is_some()
             || params.scheduled_at.is_some()
             || params.external_url.is_some()
+            || place.is_some()
             || params.event.is_some()
             || params.music.is_some()
             || params.post_kind.is_some()
@@ -427,6 +467,11 @@ pub async fn create(
     {
         let scheduled_at = super::scheduled_statuses::parse_scheduled_at(raw)?;
         if scheduled_at > time::OffsetDateTime::now_utc() {
+            if place.is_some() {
+                return Err(ApiError::Unprocessable(
+                    "Posts with a location cannot be scheduled.".into(),
+                ));
+            }
             if params.group_id.is_some() || params.external_url.is_some() {
                 return Err(ApiError::Unprocessable(
                     "Validation failed: Group posts can't be scheduled".into(),
@@ -491,6 +536,7 @@ pub async fn create(
             group_id: params.group_id.as_ref().map(id_param).transpose()?,
             title: params.title.as_deref(),
             external_url: params.external_url.as_deref(),
+            place,
             event: params
                 .event
                 .or_else(|| event_from_form(&headers, &body))
@@ -533,6 +579,7 @@ pub async fn preview(
 ) -> Result<Json<Value>, ApiError> {
     current.require_scope("write:statuses")?;
     let params: CreateParams = parse_body(&headers, &body)?;
+    let place = new_place(params.place, &headers, &body);
     let text = params.status.as_deref().unwrap_or("");
     let in_reply_to_id = params.in_reply_to_id.as_ref().map(id_param).transpose()?;
     let has_quote = params.quoted_status_id.is_some();
@@ -590,12 +637,31 @@ pub async fn preview(
     // for a blank body here.
     actions::ensure_status_has_content(&composed.html, &media_ids, false)?;
 
+    if let Some(input) = &place {
+        input.validate(
+            visibility,
+            in_reply_to_id.is_some(),
+            params.event.is_some() || event_from_form(&headers, &body).is_some(),
+        )?;
+        if current.account.silenced()
+            || params
+                .scheduled_at
+                .as_deref()
+                .is_some_and(|s| !s.is_empty())
+        {
+            return Err(ApiError::Unprocessable(
+                "A location requires an unscheduled public post.".into(),
+            ));
+        }
+    }
+    let place = place.map(|input| input.row(0));
     Ok(Json(
         preview_status_json(
             &state,
             &current.account,
             &composed,
             PreviewStatusOpts {
+                place: place.as_ref(),
                 spoiler_text,
                 sensitive,
                 visibility,
@@ -622,6 +688,8 @@ pub async fn preview(
 /// where absent and empty differ.
 #[derive(Deserialize)]
 pub struct UpdateParams {
+    #[serde(default)]
+    pub place: PlaceEdit,
     pub music: Option<plamenu_db::music::Metadata>,
     pub status: Option<String>,
     pub spoiler_text: Option<String>,
@@ -748,6 +816,10 @@ pub async fn update(
                     })
                 })
                 .collect::<Result<Vec<_>, ApiError>>()?,
+            place: match params.place {
+                PlaceEdit::Keep => form_place(&headers, &body),
+                change => change,
+            },
             event: params.event.map(EventBody::into_patch),
         },
     )

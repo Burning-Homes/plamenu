@@ -2321,6 +2321,7 @@ compose-placeholder-article = What do you want to write about?
 
 compose-placeholder-event = Why are we meeting?
 
+compose-advanced = Advanced
 compose-compatibility = Compatibility with other servers
 
 compose-reply-note-only = Replies use the Note post type.
@@ -6179,3 +6180,13 @@ search-choice-verified-source = Verified directory
 search-choice-original = Local track with original download
 search-choice-lossless = Lossless
 search-choice-lossy = Lossy
+
+status-place = Location
+compose-place = Post location
+compose-place-country = Country or territory
+compose-place-town = Town or city (optional)
+compose-place-none = No location
+compose-place-remove = Remove location
+compose-place-help = Choose a country and optionally enter a town. This location will be public and shared with other servers. No coordinates are sent.
+compose-place-audience = Locations are available on public posts only. Remove the location for replies, events or scheduled posts.
+compose-place-invalid = Choose a country and use up to 128 characters of plain text for the town or city.

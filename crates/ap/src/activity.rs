@@ -286,6 +286,13 @@ pub fn move_account(
     })
 }
 
+/// The geographic detail a local author explicitly elected to publish.
+#[derive(Debug)]
+pub struct NotePlace<'a> {
+    pub locality: Option<&'a str>,
+    pub country: Option<&'a str>,
+}
+
 /// A local status rendered as an `ActivityPub` `Note`.
 #[derive(Debug)]
 pub struct NoteParams<'a> {
@@ -362,6 +369,7 @@ pub struct NoteParams<'a> {
     /// (container) IRI — emitted only for a private conversation whose
     /// container we run.
     pub context_history: Option<&'a str>,
+    pub place: Option<NotePlace<'a>>,
     /// Event fields; turns the object into an `Event`. Set only when the
     /// author picked the event post kind — see [`NoteEvent`].
     pub event: Option<NoteEvent<'a>>,
@@ -789,6 +797,18 @@ pub fn note_object(params: &NoteParams<'_>) -> Value {
         if let Some(warning) = params.summary {
             note["catodon:eventContentWarning"] = json!(warning);
         }
+    } else if let Some(place) = &params.place
+        && params.visibility == "public"
+        && params.in_reply_to_uri.is_none()
+        && let Some(country) = place.country
+    {
+        let mut location =
+            json!({"type":"Place","address":{"type":"PostalAddress","addressCountry":country}});
+        if let Some(town) = place.locality {
+            location["name"] = json!(town);
+            location["address"]["addressLocality"] = json!(town);
+        }
+        note["location"] = location;
     }
     // The quote-approval policy, federated like Mastodon's `NoteSerializer`:
     // always present, only automatic approval, self-fallback when nobody else
@@ -1621,6 +1641,14 @@ pub fn quote_context() -> Value {
     json!([AS_CONTEXT, {
         "sensitive": "as:sensitive",
         "catodon": "https://codefloe.com/catodon/catodon#",
+        "sc": "http://schema.org/",
+        "address": "sc:address",
+        "PostalAddress": "sc:PostalAddress",
+        "addressCountry": "sc:addressCountry",
+        "addressLocality": "sc:addressLocality",
+        "addressRegion": "sc:addressRegion",
+        "postalCode": "sc:postalCode",
+        "streetAddress": "sc:streetAddress",
         "toot": "http://joinmastodon.org/ns#",
         "votersCount": "toot:votersCount",
         "Emoji": "toot:Emoji",
@@ -2336,6 +2364,7 @@ mod tests {
             group_uri: None,
             context: None,
             context_history: None,
+            place: None,
             event: None,
         })
     }
@@ -2403,6 +2432,7 @@ mod tests {
             group_uri: None,
             context: None,
             context_history: None,
+            place: None,
             event: None,
         };
         let object = note_object(&params);
@@ -2451,6 +2481,7 @@ mod tests {
             group_uri: None,
             context: None,
             context_history: None,
+            place: None,
             event: None,
         });
         let object = &value["object"];
@@ -2495,6 +2526,7 @@ mod tests {
             group_uri: None,
             context: None,
             context_history: None,
+            place: None,
             event: None,
         });
         // Structural quote fields are still present...
@@ -2570,6 +2602,7 @@ mod tests {
             group_uri: None,
             context: None,
             context_history: None,
+            place: None,
             event: None,
         }
     }
@@ -2661,6 +2694,7 @@ mod tests {
             group_uri: None,
             context: None,
             context_history: None,
+            place: None,
             event: None,
         });
         let object = &value["object"];
@@ -2708,6 +2742,7 @@ mod tests {
             group_uri: None,
             context: None,
             context_history: None,
+            place: None,
             event: None,
             poll: Some(NotePoll {
                 options: &options,
@@ -2841,6 +2876,7 @@ mod tests {
             group_uri: None,
             context: None,
             context_history: None,
+            place: None,
             event: None,
         });
         let object = &value["object"];

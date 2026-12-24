@@ -212,6 +212,7 @@ pub struct NoteBatch {
     group_uris: HashMap<i64, String>,
     quotes: HashMap<i64, ResolvedQuote>,
     polls: HashMap<i64, PreparedPoll>,
+    places: HashMap<i64, plamenu_db::status_place::StatusPlace>,
     events: HashMap<i64, PreparedEvent>,
     videos: HashMap<i64, plamenu_db::video::Publication>,
     native_hls: HashMap<i64, Vec<plamenu_db::native_video_hls::FileTag>>,
@@ -292,6 +293,7 @@ impl NoteBatch {
             .filter(|s| s.object_type.as_deref() == Some("Audio"))
             .map(|s| s.id)
             .collect();
+        batch.places = plamenu_db::status_place::for_statuses(&mut *conn, &ids).await?;
         batch.music = plamenu_db::music::for_statuses(&mut *conn, &audio_ids).await?;
         batch.music_entities = crate::music_entities::snapshots_conn(conn, &audio_ids).await?;
 
@@ -637,6 +639,7 @@ pub fn note_in_batch(
             group_uri: None,
             context: None,
             context_history: None,
+            place: None,
             event: None,
         }));
     }
@@ -764,6 +767,7 @@ pub fn note_in_batch(
         group_uri: group_uri.map(String::as_str),
         context: context.as_deref(),
         context_history: context_history.as_deref(),
+        place: batch.places.get(&item.id).map(crate::places::wire),
         event: prepared_event.map(PreparedEvent::as_note_event),
     });
     if let Some(publication) = batch.videos.get(&item.id) {

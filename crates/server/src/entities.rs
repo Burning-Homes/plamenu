@@ -1190,6 +1190,7 @@ fn attach_progressive(
 /// The non-text draft attributes a status [preview](preview_status_json)
 /// echoes back — everything the rendered `content` doesn't already carry.
 pub struct PreviewStatusOpts<'a> {
+    pub place: Option<&'a plamenu_db::status_place::StatusPlace>,
     pub spoiler_text: &'a str,
     pub sensitive: bool,
     pub visibility: &'a str,
@@ -1316,6 +1317,7 @@ pub async fn preview_status_json(
     });
     entity["groups"] = json!([]);
     entity["video_channels"] = json!([]);
+    entity["place"] = json!(opts.place.map(crate::places::entity));
     entity["music"] = Value::Null;
     entity["quote_approval"] = json!({
         "automatic": policy.automatic().keys(),
@@ -3227,6 +3229,7 @@ pub fn ap_attachments(domain: &str, items: &[Media]) -> Vec<Value> {
 /// of the two-layer renderer (N+1 decisions), computed once per batch
 /// however many viewers the render serves.
 struct SharedMaps {
+    places: HashMap<i64, plamenu_db::status_place::StatusPlace>,
     music: HashMap<i64, plamenu_db::music::Metadata>,
     webxdc_invitations: HashMap<i64, Value>,
     targets: HashMap<i64, Status>,
@@ -4995,6 +4998,7 @@ async fn render_pages(
         .collect();
     let music = plamenu_db::music::for_statuses(pool, &audio_ids).await?;
     let shared = SharedMaps {
+        places: plamenu_db::status_place::for_statuses(pool, &all_ids).await?,
         music,
         webxdc_invitations,
         targets,
@@ -5452,6 +5456,7 @@ fn render_one(domain: &str, item: &Status, maps: &RenderMaps<'_>) -> Result<Valu
         entity["account"] = booster_entity.clone();
         entity["video_channels"] = json!([]);
         entity["music"] = Value::Null;
+        entity["place"] = Value::Null;
         apply_application(&mut entity, item, maps);
         if maps.viewer_maps.viewer.is_some() {
             entity["filtered"] = maps
@@ -5616,6 +5621,7 @@ fn render_plain(domain: &str, item: &Status, maps: &RenderMaps<'_>) -> Result<Va
         entity["groups"] = json!([]);
         entity["video_channels"] = json!([]);
         entity["music"] = Value::Null;
+        entity["place"] = Value::Null;
         entity["in_reply_to_uri"] = maps
             .shared
             .unresolved_parent_uris
@@ -5734,6 +5740,7 @@ fn render_plain(domain: &str, item: &Status, maps: &RenderMaps<'_>) -> Result<Va
         // comments); clients hide the reply control on one.
         "group_locked": maps.shared.group_locked.contains(&item.id),
     });
+    entity["place"] = json!(maps.shared.places.get(&item.id).map(crate::places::entity));
     entity["music"] = json!(maps.shared.music.get(&item.id));
     entity["account"] = author_entity.clone();
     // Full community identities, not merely `group_post`. This is what lets

@@ -77,6 +77,7 @@ pub async fn publish_claimed(
         group_id: None,
         title: row.title.as_deref(),
         external_url: None,
+        place: None,
         event: None,
         kind: match row.object_type.as_str() {
             "Article" => plamenu_ap::activity::PostKind::Article,

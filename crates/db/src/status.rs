@@ -788,8 +788,8 @@ pub async fn set_application<'e, E: PgExecutor<'e>>(
 }
 
 /// Applies an edit (`Update(Note)`) to a stored status.
-pub async fn apply_edit(
-    pool: &PgPool,
+pub async fn apply_edit<'e>(
+    pool: impl sqlx::PgExecutor<'e>,
     status_id: i64,
     edit: StatusEdit<'_>,
 ) -> Result<Status, DbError> {
@@ -1244,6 +1244,7 @@ async fn strip_stub_children(
         .bind(status_id)
         .execute(&mut *tx)
         .await?;
+    crate::status_place::remove(&mut *tx, status_id).await?;
     sqlx::query!("DELETE FROM status_events WHERE status_id = $1", status_id)
         .execute(&mut *tx)
         .await?;

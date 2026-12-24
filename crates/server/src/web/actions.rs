@@ -161,6 +161,7 @@ struct ComposeFields {
     external_url: String,
     /// Only the explicit selector chooses the post kind.
     post_kind: String,
+    place: crate::places::PlaceInput,
     event_start: String,
     event_end: String,
     /// The selected zone used to interpret both event times.
@@ -224,6 +225,8 @@ fn apply_compose_pair(fields: &mut ComposeFields, key: &str, value: &str) {
                 fields.post_kind = format!("{},{value}", fields.post_kind);
             }
         }
+        "place_locality" => fields.place.locality = Some(value.to_owned()),
+        "place_country" => value.clone_into(&mut fields.place.country_code),
         // Event fields (E4).
         "event_start" => value.clone_into(&mut fields.event_start),
         "event_end" => value.clone_into(&mut fields.event_end),
@@ -245,6 +248,35 @@ fn apply_compose_pair(fields: &mut ComposeFields, key: &str, value: &str) {
         "event_postal_code" => value.clone_into(&mut fields.event_postal_code),
         _ => {}
     }
+}
+
+fn compose_place(
+    fields: &ComposeFields,
+    user: &WebUser,
+) -> Result<Option<crate::places::PlaceInput>, ApiError> {
+    let place = &fields.place;
+    if place.country_code.is_empty()
+        && place
+            .locality
+            .as_deref()
+            .is_none_or(|s| s.trim().is_empty())
+    {
+        return Ok(None);
+    }
+    if user.current.account.silenced()
+        || !fields.scheduled_at.trim().is_empty()
+        || fields.visibility != "public"
+        || fields.post_kind == "event"
+        || fields.in_reply_to_id.is_some()
+    {
+        return Err(ApiError::Unprocessable(
+            user.locale.text("compose-place-audience"),
+        ));
+    }
+    place
+        .validate(&fields.visibility, false, false)
+        .map_err(|_| ApiError::Unprocessable(user.locale.text("compose-place-invalid")))?;
+    Ok(Some(place.clone()))
 }
 
 fn parse_id(raw: Option<&str>) -> Result<Option<i64>, ()> {
@@ -749,6 +781,21 @@ pub async fn compose(State(state): State<AppState>, user: WebUser, request: Requ
     };
     let spoiler = fields.spoiler_text.trim();
 
+    let place = match compose_place(&fields, &user) {
+        Ok(place) => place,
+        Err(err) => {
+            let message = banner_message(&err, user.locale).unwrap_or_default();
+            return render_composer_response(
+                &state,
+                &user,
+                &fields,
+                &media_ids,
+                None,
+                Some(&message),
+            )
+            .await;
+        }
+    };
     // A filled Schedule field queues the draft instead of publishing: the
     // wall-clock reading is resolved in the viewer's preference zone and the
     // draft stored exactly as `POST /api/v1/statuses` would store it. Group
@@ -887,6 +934,7 @@ pub async fn compose(State(state): State<AppState>, user: WebUser, request: Requ
             group_id,
             title: Some(fields.title.as_str()),
             external_url: Some(fields.external_url.as_str()),
+            place,
             event,
             kind,
         },
@@ -1104,6 +1152,7 @@ async fn build_compose_preview_card(
     // A long-form draft previews against its own limit, or the preview would
     // refuse a post the composer will happily publish.
     let kind = preview_kind(fields);
+    let place = compose_place(fields, user)?.map(|input| input.row(0));
     actions::ensure_within_character_limit(
         text,
         spoiler_text,
@@ -1142,6 +1191,7 @@ async fn build_compose_preview_card(
         &user.current.account,
         &composed,
         crate::entities::PreviewStatusOpts {
+            place: place.as_ref(),
             spoiler_text,
             sensitive,
             visibility: &fields.visibility,
@@ -1217,6 +1267,7 @@ async fn render_composer_response(
     };
     let defaults = super::compose_media::Filters::default();
     let echo = pages::ComposerEcho {
+        place: &fields.place,
         library_filters: fields.library.as_ref().unwrap_or(&defaults),
         library_open: fields.library.is_some(),
         kind: &fields.post_kind,
@@ -1529,6 +1580,7 @@ pub async fn cancel_event(
             media_ids: None,
             quote_approval_policy: None,
             media_attributes: Vec::new(),
+            place: crate::places::PlaceEdit::Keep,
             event: Some(params),
         },
     )
@@ -1961,6 +2013,7 @@ async fn build_edit_preview_card(
         &user.current.account,
         &prepared.composed,
         crate::entities::PreviewStatusOpts {
+            place: prepared.place.as_ref(),
             spoiler_text: &prepared.spoiler_text,
             sensitive: prepared.sensitive,
             visibility: &prepared.stored.visibility,
@@ -2058,6 +2111,25 @@ async fn build_edit_preview_card(
 fn music_number(value: &str) -> Option<i32> {
     (!value.trim().is_empty()).then(|| value.trim().parse().unwrap_or(0))
 }
+
+fn edit_place(pairs: &[(String, String)]) -> crate::places::PlaceEdit {
+    use crate::places::{PlaceEdit, PlaceInput};
+    if field(pairs, "remove_place").is_some() {
+        return PlaceEdit::Remove;
+    }
+    let Some(country) = field(pairs, "place_country") else {
+        return PlaceEdit::Keep;
+    };
+    let town = field(pairs, "place_locality").unwrap_or_default().trim();
+    if country.is_empty() && town.is_empty() {
+        return PlaceEdit::Remove;
+    }
+    PlaceEdit::Set(PlaceInput {
+        country_code: country.to_owned(),
+        locality: Some(town.to_owned()),
+    })
+}
+
 fn edit_music(pairs: &[(String, String)]) -> Option<plamenu_db::music::Metadata> {
     field(pairs, "music_artist")?;
     Some(plamenu_db::music::Metadata {
@@ -2116,6 +2188,7 @@ async fn render_edit_preview_page(
         user,
         stored,
         pages::EditComposerEcho {
+            place: edit_place(page.pairs),
             music: music.as_ref(),
             title: field(page.pairs, "title"),
             text,
@@ -2261,6 +2334,7 @@ pub async fn edit(
     };
     let params = actions::EditParams {
         music: edit_music(&pairs),
+        place: edit_place(&pairs),
         // The edit form carries the headline of a titled post (long-form or a
         // group thread); an untitled post submits no such field.
         title: field(&pairs, "title"),

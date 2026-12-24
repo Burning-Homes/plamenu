@@ -1538,6 +1538,9 @@ pub fn account_privileged_menu(
 #[allow(clippy::too_many_lines)]
 pub fn icon(name: &str) -> Html {
     let path = match name {
+        "map-pin" => {
+            r#"<path d="M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="3"/>"#
+        }
         "filters" => {
             r#"<path d="M4 6h5m4 0h7M4 18h10m4 0h2M4 12h1m4 0h11"/><circle cx="11" cy="6" r="2"/><circle cx="7" cy="12" r="2"/><circle cx="16" cy="18" r="2"/>"#
         }
@@ -2098,6 +2101,7 @@ fn status_body(status: &Status, ctx: &Ctx, detail: bool, verdict: &FilterVerdict
             div.status__content dir="auto" lang=[status.rendered_language()] {
                 (status.content_with_players(ctx))
             }
+            (post_place(status, ctx.locale))
             (quote_section(status, ctx, detail))
             @if status.poll().is_some() {
                 (poll_view(status, ctx))
@@ -2118,6 +2122,7 @@ fn status_body(status: &Status, ctx: &Ctx, detail: bool, verdict: &FilterVerdict
                 div.status__content dir="auto" lang=[status.rendered_language()] {
                     (status.content_with_players(ctx))
                 }
+                (post_place(status, ctx.locale))
                 @if status.poll().is_some() {
                     (poll_view(status, ctx))
                 }
@@ -2223,6 +2228,27 @@ pub fn language_label(code: &str) -> String {
         },
         Language::label,
     )
+}
+
+fn post_place(status: &Status, locale: Locale) -> Html {
+    let place = &status.0["place"];
+    let mut parts: Vec<&str> = Vec::new();
+    for key in ["name", "locality", "region", "country"] {
+        if let Some(value) = place[key].as_str().filter(|s| !s.is_empty())
+            && !parts.iter().any(|s| s.eq_ignore_ascii_case(value))
+        {
+            parts.push(value);
+        }
+    }
+    html! {
+        @if !parts.is_empty() {
+            p.status__place {
+                (icon("map-pin"))
+                span.visually-hidden { (locale.text("status-place")) " " }
+                bdi dir="auto" { (parts.join(", ")) }
+            }
+        }
+    }
 }
 
 /// The venue line of an event: the `Place` name followed by whatever of the
@@ -2765,7 +2791,12 @@ fn quote_card(quoted: &Status, ctx: &Ctx, blur: &[String]) -> Html {
     cited_status_card_with(
         quoted,
         ctx.link_mode(),
-        &media_section(quoted, ctx, blur),
+        &html! {
+            @if quoted.spoiler_text().is_empty() || ctx.prefs.expand_spoilers {
+                (post_place(quoted, ctx.locale))
+            }
+            (media_section(quoted, ctx, blur))
+        },
         Some(ctx),
     )
 }
@@ -4527,6 +4558,7 @@ pub struct ComposeDefaults<'a> {
 /// shows the rendered post below. All-default = a fresh composer.
 #[derive(Default)]
 pub struct ComposePrefill<'a> {
+    pub place: Option<&'a crate::places::PlaceInput>,
     pub music: Option<&'a plamenu_db::music::Metadata>,
     pub invitation: Option<Html>,
     pub kind: &'a str,
@@ -5593,25 +5625,9 @@ pub fn full_compose_form(
 
                 @if reply.is_none() {
                     (event_compose_details(&prefill.event, kind == "event", locale))
-                }
-
-                @if reply.is_none() {
-                    details.compose__compatibility {
-                        summary { (locale.text("compose-compatibility")) }
-                        @for (value, message) in [
-                            ("note", if group.is_some() { "compose-compatibility-group" } else { "compose-compatibility-note" }),
-                            ("audio", "compose-compatibility-audio"),
-                            ("article", "compose-compatibility-article"),
-                            ("event", "compose-compatibility-event"),
-                        ] {
-                            ul data-compose-compatibility=(value) hidden[kind != value] {
-                                @for line in locale.text(message).lines().filter(|line| !line.trim().is_empty()) {
-                                    li { (line) }
-                                }
-                            }
-                        }
+                    @if direct.is_none() {
+                        (advanced_options(prefill.place, Some(kind), group.is_some(), locale))
                     }
-
                 }
 
                 // Schedule for later: a filled time queues the draft instead
@@ -5737,6 +5753,7 @@ fn music_extra_fields(metadata: &plamenu_db::music::Metadata, locale: Locale) ->
 /// new media or polls can be added — attachments are kept/removed via
 /// checkboxes, each with an editable alt text.
 pub struct EditComposePrefill<'a> {
+    pub place: &'a crate::places::PlaceInput,
     pub music: Option<&'a plamenu_db::music::Metadata>,
     pub title: Option<&'a str>,
     pub text: &'a str,
@@ -5748,6 +5765,78 @@ pub struct EditComposePrefill<'a> {
     pub media: &'a [Value],
     pub preview: Option<Html>,
     pub error: Option<&'a str>,
+}
+
+/// A new post has type-specific compatibility guidance. On edit only
+/// the location can change, so keep that form's disclosure focused on it.
+fn advanced_options(
+    input: Option<&crate::places::PlaceInput>,
+    kind: Option<&str>,
+    group: bool,
+    locale: Locale,
+) -> Html {
+    let event = kind == Some("event");
+    let country = input.map_or("", |v| v.country_code.as_str());
+    let town = input
+        .and_then(|v| v.locality.as_deref())
+        .unwrap_or_default();
+    let label = [town, country]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect::<Vec<_>>()
+        .join(", ");
+    html! {
+        details.compose__advanced {
+            summary {
+                (locale.text("compose-advanced"))
+                span.compose__place-summary data-place-summary hidden[event || label.is_empty()] {
+                    (icon("map-pin")) bdi dir="auto" { (label) }
+                }
+            }
+            fieldset.compose__type-fields.compose__place data-compose-place hidden[event] disabled[event] {
+                legend.compose__legend { (locale.text("compose-place")) }
+                div.compose__place-fields {
+                    label.compose__field {
+                        span.compose__legend { (locale.text("compose-place-country")) }
+                        select name="place_country" autocomplete="off" {
+                            option value="" { (locale.text("compose-place-none")) }
+                            @for code in crate::places::COUNTRIES.split_ascii_whitespace() {
+                                option value=(code) selected[code.eq_ignore_ascii_case(country)] { (code) }
+                            }
+                        }
+                    }
+                    label.compose__field {
+                        span.compose__legend { (locale.text("compose-place-town")) }
+                        input type="text" name="place_locality" dir="auto" value=(town) maxlength="128" autocomplete="off";
+                    }
+                }
+                p.compose__hint { (locale.text("compose-place-help")) }
+                @if kind.is_none() && !label.is_empty() {
+                    label.compose__inline {
+                        input type="checkbox" name="remove_place" value="1";
+                        span { (locale.text("compose-place-remove")) }
+                    }
+                }
+            }
+            @if let Some(kind) = kind {
+                div.compose__compatibility {
+                    span.compose__legend { (locale.text("compose-compatibility")) }
+                    @for (value, message) in [
+                        ("note", if group { "compose-compatibility-group" } else { "compose-compatibility-note" }),
+                        ("audio", "compose-compatibility-audio"),
+                        ("article", "compose-compatibility-article"),
+                        ("event", "compose-compatibility-event"),
+                    ] {
+                        ul data-compose-compatibility=(value) hidden[kind != value] {
+                            @for line in locale.text(message).lines().filter(|line| !line.trim().is_empty()) {
+                                li { (line) }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
 }
 
 fn edit_title_field(title: &str, video: bool, locale: Locale) -> Html {
@@ -5861,6 +5950,10 @@ pub fn edit_compose_form(
                 }
             }
 
+            @if status.visibility() == "public" && status.in_reply_to_id().is_none()
+                && status.in_reply_to_uri().is_none() && status.object_type() != Some("Event") {
+                (advanced_options(Some(prefill.place), None, false, locale))
+            }
             div.compose__toolbar {
                 div.compose__tools {
                     (compose_toggle("cw", "alert", &locale.text("compose-content-warning")))

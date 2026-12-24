@@ -46,6 +46,7 @@ PLEROMA_EXT = ACCOUNT_EXT | {
     "object_type",
     "external_url",
     "event",
+    "place",
     "group_post",
     "groups",
     "downvotes_count",

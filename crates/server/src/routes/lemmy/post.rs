@@ -74,6 +74,7 @@ pub async fn create(
             group_id: Some(group.id),
             title: Some(&form.name),
             external_url: form.url.as_deref(),
+            place: None,
             event: None,
             kind: plamenu_ap::activity::PostKind::Note,
         },

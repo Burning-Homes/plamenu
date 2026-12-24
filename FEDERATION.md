@@ -81,6 +81,37 @@ origin. Private conversation containers use `Add` wrappers.
 Unrecognized activity types are ignored with `202 Accepted`; this response
 does not indicate support for the activity.
 
+### Post locations
+
+A public top-level post can carry an ActivityStreams `location` of type
+`Place`. Plamenu sends a schema.org `PostalAddress` with `addressCountry`
+(ISO 3166-1 alpha-2) and, when supplied, the town as both `name` and
+`addressLocality`. The local composer does no geocoding. A place belongs
+to the post that carries it, including when that post quotes another.
+Events keep their own venue. A file, actor or subject tag never supplies
+the post's location.
+
+The status API accepts `"place":{"country_code":"GR","locality":"Αθήνα"}`
+on create, preview and edit. Form clients can send `place[country_code]`
+and `place[locality]`. A country is required, a town is optional.
+Omission on edit keeps the place. JSON null or empty form fields clear
+it. Scheduled posts, replies and non-public posts cannot attach a place.
+A location alone does not count as post content.
+
+On receipt, Plamenu reads the first usable place from the object's
+`location`, including nested or flattened addresses. The public status
+representation includes a nullable `place` with name, locality, region,
+country and country code. Coordinates, radius, street address and external
+identifiers stay out of this representation. A full ActivityPub `Update`
+replaces the place or removes it when omitted. Previously delivered
+copies may remain on other servers.
+
+After migration, operators can restore a missing place on one public
+remote post with `plamenu federation repair-place STATUS_ID` using its
+local numeric ID. This requests the original object from its server and
+only fills the missing place for a matching author and revision. It
+does not replay notifications or create an edit.
+
 ### Authentication
 
 Inbox delivery requires HTTP signatures. Plamenu uses RFC 9421 for peers whose

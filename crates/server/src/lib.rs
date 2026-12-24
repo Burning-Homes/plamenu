@@ -93,6 +93,7 @@ pub mod notification_mail;
 pub mod oauth_app;
 pub mod owncast;
 pub mod parent_fetch;
+pub mod places;
 pub mod poll_expiry;
 pub mod polls;
 mod post_collections;

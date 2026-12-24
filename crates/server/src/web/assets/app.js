@@ -3437,6 +3437,43 @@
     update();
   }
 
+  function bindComposePlace(form) {
+    const fields = form.querySelector("[data-compose-place]");
+    if (!fields) return;
+    const country = fields.querySelector("select");
+    const town = fields.querySelector("input[name=place_locality]");
+    const audience = form.querySelector("[name=visibility]");
+    const kind = form.querySelector("[data-compose-kind]");
+    const schedule = form.querySelector("[name=scheduled_at]");
+    const remove = fields.querySelector("[name=remove_place]");
+    const summary = form.querySelector("[data-place-summary]");
+    const label = summary.querySelector("bdi");
+    // Browser locale data only. The native select works with plain codes offline.
+    if (typeof Intl.DisplayNames === "function") {
+      const names = new Intl.DisplayNames([document.documentElement.lang || "en"], { type: "region" });
+      const options = Array.from(country.options).slice(1);
+      for (const option of options) option.textContent = names.of(option.value) + " (" + option.value + ")";
+      const selected = country.value;
+      options.sort((a, b) => a.textContent.localeCompare(b.textContent));
+      country.append(...options);
+      country.value = selected;
+    }
+    const sync = () => {
+      const eligible = (!audience || audience.value === "public") && kind?.value !== "event" && !schedule?.value;
+      fields.disabled = !eligible;
+      fields.hidden = !eligible;
+      town.disabled = country.disabled = !!remove?.checked;
+      country.required = !!town.value.trim() && !remove?.checked;
+      const chosen = [town.value.trim(), country.value].filter(Boolean).join(", ");
+      summary.hidden = !eligible || !chosen || !!remove?.checked;
+      label.textContent = summary.hidden ? "" : chosen;
+    };
+    for (const control of [audience, kind, schedule, remove, country]) control?.addEventListener("change", sync);
+    town.addEventListener("input", sync);
+    form.addEventListener("reset", () => queueMicrotask(sync));
+    sync();
+  }
+
   function bindCompose(root) {
     root.querySelectorAll("[data-compose-navigation]").forEach((navigation) => {
       if (navigation.dataset.bound) return;
@@ -3483,6 +3520,7 @@
       bindComposePoll(form);
       bindComposeGroup(form);
       bindComposeKind(form);
+      bindComposePlace(form);
       bindComposeSuggest(form);
       bindComposePreview(form);
       if (!textarea) return;

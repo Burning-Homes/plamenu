@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Show places attached to posts from Catodon and other servers. On public
+  top-level posts, including quotes and polls, you can now share a country
+  and optionally a town, preview the location, change it or remove it.
+  Plamenu sends no coordinates for these posts.
+
 - Create a private group from the web or with `group add --private`.
   Approved members can exchange text threads and replies across servers.
   The group profile remains visible. Existing public groups keep their

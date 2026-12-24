@@ -345,6 +345,7 @@ pub struct PostParams<'a> {
     pub title: Option<&'a str>,
     /// A titled link post's target URL (`attachment: [{type: Link, href}]`).
     pub external_url: Option<&'a str>,
+    pub place: Option<crate::places::PlaceInput>,
     /// Event to attach (E4): makes this an `Event` post rather than a `Note`.
     /// Never inferred — see [`EventParams`].
     pub event: Option<EventParams>,
@@ -1769,6 +1770,13 @@ async fn post_status_transaction(
 
     // Event fields (E4): validated before the transaction opens, like the poll,
     // so a malformed date is a 422 rather than a rolled-back post.
+    if let Some(place) = &params.place {
+        place.validate(
+            visibility,
+            params.in_reply_to_id.is_some(),
+            params.event.is_some(),
+        )?;
+    }
     let validated_event = params.event.as_ref().map(validate_event).transpose()?;
     if params.event.is_some() && params.title.map_or_default(str::trim).is_empty() {
         // Not a nicety: Mobilizon's Event model requires a title, and a calendar
@@ -1953,6 +1961,10 @@ async fn post_status_transaction(
         }
         _ => None,
     };
+    let place = params.place.as_ref().map(|input| input.row(stored.id));
+    if let Some(row) = &place {
+        plamenu_db::status_place::upsert(&mut *conn, row).await?;
+    }
     // The event sidecar rides the same transaction as the status row: a status
     // typed `Event` with no sidecar would serialize as an event with no date.
     if let (Some(input), Some(valid)) = (&params.event, validated_event.as_ref()) {
@@ -2176,6 +2188,7 @@ async fn post_status_transaction(
         group_uri: group_uri.as_deref(),
         context: context.as_deref(),
         context_history: context_history.as_deref(),
+        place: place.as_ref().map(crate::places::wire),
         event: prepared_event
             .as_ref()
             .map(crate::note::PreparedEvent::as_note_event),
@@ -2538,6 +2551,7 @@ async fn persist_compose_artifacts(
 /// current value, like Mastodon's `PUT /api/v1/statuses/{id}`.
 #[derive(Debug, Default)]
 pub struct EditParams<'a> {
+    pub place: crate::places::PlaceEdit,
     /// Audio metadata replacement; omission preserves the existing metadata.
     pub music: Option<plamenu_db::music::Metadata>,
     pub text: Option<&'a str>,
@@ -2603,6 +2617,8 @@ pub(crate) struct PreparedStatusEdit {
     pub music: Option<plamenu_db::music::Metadata>,
     pub stored: Status,
     pub current_source: status::StatusSource,
+    pub place: Option<plamenu_db::status_place::StatusPlace>,
+    pub place_changed: bool,
     pub quote_row: Option<quote::Quote>,
     pub text: String,
     pub spoiler_text: String,
@@ -2852,7 +2868,10 @@ pub(crate) async fn prepare_status_edit(
             .or(Some(stored.quote_approval_policy)),
     );
 
+    let (place, place_changed) = params.place.resolve(&state.pool, &stored).await?;
     Ok(PreparedStatusEdit {
+        place,
+        place_changed,
         music: crate::audio::validate_edit_metadata(&stored, params.music)?,
         stored,
         current_source,
@@ -2960,6 +2979,8 @@ async fn edit_status_transaction(
         stored,
         current_source,
         quote_row: _,
+        place,
+        place_changed,
         text,
         spoiler_text,
         sensitive,
@@ -3022,6 +3043,7 @@ async fn edit_status_transaction(
         && quote_approval_policy == stored.quote_approval_policy
         && media_attributes.is_empty()
         && media_accessibility.is_empty()
+        && !place_changed
         && event_rewrite.is_none()
         && music_rewrite.is_none()
         && title
@@ -3069,6 +3091,13 @@ async fn edit_status_transaction(
     }
     if let Some(metadata) = &music_rewrite {
         plamenu_db::music::store(&mut *tx, stored.id, metadata).await?;
+    }
+    if place_changed {
+        if let Some(row) = &place {
+            plamenu_db::status_place::upsert(&mut *tx, row).await?;
+        } else {
+            plamenu_db::status_place::remove(&mut *tx, stored.id).await?;
+        }
     }
     let event_disruption = match &event_rewrite {
         Some((next, disrupted)) => {

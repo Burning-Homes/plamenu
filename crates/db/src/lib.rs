@@ -109,6 +109,7 @@ pub mod status;
 pub mod status_edit;
 pub mod status_event;
 pub mod status_participation;
+pub mod status_place;
 pub mod status_tombstone;
 pub mod status_translation;
 pub mod status_trend;
