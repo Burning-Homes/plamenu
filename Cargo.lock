@@ -2889,7 +2889,7 @@ checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
 
 [[package]]
 name = "plamenu"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "aes-gcm",
  "altcha",
@@ -2966,7 +2966,7 @@ dependencies = [
 
 [[package]]
 name = "plamenu-ap"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "ammonia",
  "bs58",
@@ -2989,7 +2989,7 @@ dependencies = [
 
 [[package]]
 name = "plamenu-db"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "data-encoding",
  "serde",
@@ -3004,7 +3004,7 @@ dependencies = [
 
 [[package]]
 name = "plamenu-federation"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "data-encoding",
  "ed25519-dalek",
@@ -3025,7 +3025,7 @@ dependencies = [
 
 [[package]]
 name = "plamenu-test-support"
-version = "0.7.0"
+version = "0.8.0"
 dependencies = [
  "axum",
  "futures-util",
