@@ -22,6 +22,7 @@ services:
           - gotosocial.local
           - mitra.local
           - lemmy.local
+          - lemmy1.local
           - peertube.local
           - owncast.local
           - mobilizon.local

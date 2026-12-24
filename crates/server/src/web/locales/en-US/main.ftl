@@ -2137,13 +2137,19 @@ groups-name-hint = Letters, numbers and underscores; shared with usernames and f
 groups-display-name-label = Display name
 groups-display-name-placeholder = e.g. Hiking & trails
 groups-membership-label = Membership
+groups-membership-private = Private — approval required to read or post
+groups-private-notice = Only approved members can read and reply. Their servers receive copies. The group profile stays public.
+groups-private-open = Private discussion
+groups-private-title = Thread title
+groups-private-body = Message
+groups-private-reply = Reply
 groups-membership-open = Open — anyone can join
 groups-membership-approval = Approval — moderators approve join requests
 groups-posting-label = Who can post
 groups-posting-anyone = Anyone — any unblocked user, no need to join
 groups-posting-members = Members — people who joined the group
 groups-posting-mods = Moderators only — an announcement community
-groups-posting-hint = Replies are always open. “Members” is enforced here — other servers see it the same as “Anyone”.
+groups-posting-hint = Members can reply in a private group. Anyone can reply in a public group.
 groups-new-post = New post
 
 # The group moderation console (owner/moderator gated).

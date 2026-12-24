@@ -348,6 +348,43 @@ pub async fn create(
         .as_deref()
         .filter(|value| !value.is_empty())
         .unwrap_or_else(|| settings.resolved_visibility(current.account.locked));
+    let requested_group = params.group_id.as_ref().map(id_param).transpose()?;
+    let parent_group = match in_reply_to_id {
+        Some(parent) => crate::private_forums::parent_group(&state.pool, parent).await?,
+        None => None,
+    };
+    if let Some(group) = parent_group.or(requested_group)
+        && (parent_group.is_some() || crate::private_forums::is_private(&state.pool, group).await?)
+    {
+        if visibility != "private"
+            || (requested_group.is_some() && in_reply_to_id.is_some())
+            || !media_ids.is_empty()
+            || quoted_status_id.is_some()
+            || poll.is_some()
+            || params.scheduled_at.is_some()
+            || params.external_url.is_some()
+            || params.event.is_some()
+            || params.music.is_some()
+            || params.post_kind.is_some()
+            || params.spoiler_text.as_ref().is_some_and(|v| !v.is_empty())
+            || bool_param(params.sensitive.as_ref())
+        {
+            return Err(ApiError::Unprocessable(
+                "Private groups require a private, plain text post".into(),
+            ));
+        }
+        return Ok(Json(
+            crate::private_forums::post(
+                &state,
+                &current.account,
+                group,
+                params.title.as_deref(),
+                text,
+                in_reply_to_id,
+            )
+            .await?,
+        ));
+    }
     let sensitive = params
         .sensitive
         .as_ref()
@@ -878,14 +915,25 @@ pub async fn show(
     State(state): State<AppState>,
     MaybeUser(viewer): MaybeUser,
     Path(status_id): Path<i64>,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<(HeaderMap, Json<Value>), ApiError> {
     if let Some(viewer) = &viewer {
         viewer.require_scope("read:statuses")?;
     }
     let viewer_id = viewer.map(|v| v.account.id);
-    let stored = status::find_by_id(&state.pool, status_id)
-        .await?
-        .ok_or(ApiError::NotFound)?;
+    let Some(stored) = status::find_by_id(&state.pool, status_id).await? else {
+        let headers = crate::private_forums::no_store();
+        return Ok((
+            headers,
+            Json(
+                crate::private_forums::show(
+                    &state,
+                    status_id,
+                    viewer_id.ok_or(ApiError::NotFound)?,
+                )
+                .await?,
+            ),
+        ));
+    };
     if !can_view(&state.pool, &stored, viewer_id).await? {
         return Err(ApiError::NotFound);
     }
@@ -895,8 +943,9 @@ pub async fn show(
     // this — a followed channel's transitions arrive as Updates, and a client
     // that opens the post gets the fresh state here.
     crate::live_refresh::refresh_statuses(&state, &[stored.id]).await;
-    Ok(Json(
-        render_status(&state.pool, &state.config.domain, &stored, viewer_id).await?,
+    Ok((
+        HeaderMap::new(),
+        Json(render_status(&state.pool, &state.config.domain, &stored, viewer_id).await?),
     ))
 }
 
@@ -992,6 +1041,14 @@ pub async fn delete(
     Path(status_id): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
     current.require_scope("write:statuses")?;
+    if crate::private_forums::parent_group(&state.pool, status_id)
+        .await?
+        .is_some()
+    {
+        return Ok(Json(
+            crate::private_forums::delete(&state, &current.account, status_id).await?,
+        ));
+    }
     // Render before deletion so the client receives the final representation.
     let stored = match status::find_local(&state.pool, current.account.id, status_id).await? {
         Some(row) if row.object_type.as_deref() != Some("Video") => row,

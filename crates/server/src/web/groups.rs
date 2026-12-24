@@ -28,7 +28,8 @@ use super::{layout, view};
 use crate::entities::render_accounts;
 use crate::error::ApiError;
 use crate::groups::{
-    CreateFailure, CreateGroupParams, CreateInvalid, GroupProfileEdit, create_group, may_create,
+    CreateFailure, CreateGroupParams, CreateInvalid, GroupProfileEdit, create_with_privacy,
+    may_create,
 };
 use crate::state::AppState;
 
@@ -401,6 +402,7 @@ fn create_form(
                     span.settings-field__label { (locale.text("groups-membership-label")) }
                     select name="membership_policy" {
                         option value="open" selected[membership == "open"] { (locale.text("groups-membership-open")) }
+                        option value="private" selected[membership=="private"] { (locale.text("groups-membership-private")) }
                         option value="approval" selected[membership == "approval"] { (locale.text("groups-membership-approval")) }
                     }
                 }
@@ -480,7 +482,7 @@ pub async fn create_action(
     let membership_policy =
         MembershipPolicy::parse(field(&pairs, "membership_policy").unwrap_or("open"));
     let posting_policy = PostingPolicy::parse(field(&pairs, "posting_policy").unwrap_or("members"));
-    match create_group(
+    match create_with_privacy(
         &state,
         CreateGroupParams {
             name: &name,
@@ -491,6 +493,7 @@ pub async fn create_action(
             enforce_username_blocklist: true,
             enforce_account_quota: true,
         },
+        field(&pairs, "membership_policy") == Some("private"),
     )
     .await
     {
@@ -1619,6 +1622,27 @@ pub async fn post_remove_action(
     Path((group_id, status_id)): Path<(i64, i64)>,
     body: Bytes,
 ) -> Response {
+    if let Ok(Some(group)) = crate::private_forums::parent_group(&state.pool, status_id).await {
+        if group != group_id {
+            return ApiError::NotFound.into_response();
+        }
+        let pairs = match form_pairs(&body) {
+            Ok(v) => v,
+            Err(msg) => return bad_form(msg),
+        };
+        if !user.csrf_ok(field(&pairs, "csrf").unwrap_or_default()) {
+            return csrf_rejection();
+        }
+        let Ok(Some(forum)) = account::find_by_id(&state.pool, group).await else {
+            return ApiError::NotFound.into_response();
+        };
+        return match crate::private_forums::remove(&state, &forum, &user.current.account, status_id)
+            .await
+        {
+            Ok(()) => redirect_to(&format!("/groups/{group}/private")),
+            Err(err) => err.into_response(),
+        };
+    }
     let (group_account, status, back) =
         match status_ctx(&state, &user, group_id, status_id, &body).await {
             Ok(ctx) => ctx,
@@ -1764,4 +1788,111 @@ async fn status_ctx(
         return Err(redirect_refused(&back, Refusal::PostNotInGroup));
     }
     Ok((group_account, status, back))
+}
+
+#[derive(Deserialize)]
+pub struct PrivatePage {
+    before: Option<i64>,
+}
+
+pub async fn private_page(
+    State(state): State<AppState>,
+    user: WebUser,
+    Path(group): Path<i64>,
+    Query(page): Query<PrivatePage>,
+) -> Result<Response, ApiError> {
+    let viewer = user.current.account.id;
+    if !crate::private_forums::is_private(&state.pool, group).await?
+        || !crate::private_forums::member(&state, group, viewer).await?
+    {
+        return Err(ApiError::NotFound);
+    }
+    let account = account::find_by_id(&state.pool, group)
+        .await?
+        .ok_or(ApiError::NotFound)?;
+    let rows = crate::private_forums::list(&state, group, viewer, page.before).await?;
+    let moderator = matches!(
+        group::affiliation_of(&state.pool, group, viewer).await?,
+        Some(Affiliation::Owner | Affiliation::Moderator)
+    );
+    let locale = user.locale;
+    let composer = |parent: Option<&str>| {
+        html! {
+            form.settings-form method="post" action=(format!("/web/groups/{group}/private")) {
+                input type="hidden" name="csrf" value=(user.csrf);
+                @if let Some(parent)=parent {
+                    input type="hidden" name="parent" value=(parent);
+                } @else {
+                    label { (locale.text("groups-private-title")) input type="text" name="title" required maxlength="200"; }
+                }
+                label { (locale.text("groups-private-body")) textarea name="text" required maxlength="5000" rows="3" {} }
+                button.button type="submit" { (locale.text(if parent.is_some(){"groups-private-reply"}else{"groups-new-post"})) }
+            }
+        }
+    };
+    let body = html! {
+        section.column {
+            h1 { (handle_of(&state.config.domain,&account)) }
+            p { (locale.text("groups-private-notice")) }
+            (composer(None))
+            @for row in &rows {
+                article.status id=(format!("post-{}",row["id"].as_str().unwrap_or_default())){
+                    @if let Some(title)=row["title"].as_str() { h2 { (title) } }
+                    strong { (row["account"]["acct"].as_str().unwrap_or_default()) }
+                    @if let Some(parent)=row["in_reply_to_id"].as_str(){
+                        a href=(format!("#post-{parent}")) { " ↩ " (parent) }
+                    }
+                    p { (plamenu_ap::text::sanitize_remote_plain(row["content"].as_str().unwrap_or_default())) }
+                    details { summary { (locale.text("groups-private-reply")) } (composer(row["id"].as_str())) }
+                    @if moderator {
+                        form.inline-form method="post" action=(format!("/web/groups/{group}/posts/{}/remove",row["id"].as_str().unwrap_or_default())) {
+                            input type="hidden" name="csrf" value=(user.csrf);
+                            button type="submit" { (locale.text("status-group-remove")) }
+                        }
+                    }
+                }
+            }
+            @if let Some(last)=rows.last().filter(|_|rows.len()==40).and_then(|v|v["id"].as_str()){
+                a rel="next" href=(format!("?before={last}")) { "→" }
+            }
+        }
+    };
+    let mut response =
+        layout::shell(&locale.text("groups-private-open"), Some(&user), &body).into_response();
+    response.headers_mut().insert(
+        axum::http::header::CACHE_CONTROL,
+        axum::http::HeaderValue::from_static("private, no-store"),
+    );
+    Ok(response)
+}
+
+pub async fn private_post(
+    State(state): State<AppState>,
+    user: WebUser,
+    Path(group): Path<i64>,
+    body: Bytes,
+) -> Response {
+    let pairs = match form_pairs(&body) {
+        Ok(v) => v,
+        Err(msg) => return bad_form(msg),
+    };
+    if !user.csrf_ok(field(&pairs, "csrf").unwrap_or_default()) {
+        return csrf_rejection();
+    }
+    let Ok(parent) = field(&pairs, "parent").map(str::parse).transpose() else {
+        return ApiError::NotFound.into_response();
+    };
+    match crate::private_forums::post(
+        &state,
+        &user.current.account,
+        group,
+        field(&pairs, "title"),
+        field(&pairs, "text").unwrap_or_default(),
+        parent,
+    )
+    .await
+    {
+        Ok(_) => redirect_to(&format!("/groups/{group}/private")),
+        Err(err) => err.into_response(),
+    }
 }

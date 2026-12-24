@@ -1021,6 +1021,8 @@ pub fn router() -> Router<AppState> {
             )),
         )
         .route("/web/groups", post(groups::create_action))
+        .route("/groups/{id}/private", get(groups::private_page))
+        .route("/web/groups/{id}/private", post(groups::private_post))
         .route("/groups/{id}/manage", get(groups::manage))
         .route("/groups/{id}/members", get(groups::members_page))
         .route("/groups/{id}/requests", get(groups::requests_page))

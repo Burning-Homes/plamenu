@@ -487,3 +487,29 @@ moderation on each host, approval to join a public Catodon forum, event
 attendance and withdrawal in both directions, closed attendance and a
 private event invitation. They check delivery through timelines, notifications
 and membership state without fetching a missing post by URL.
+
+### Private group interoperability
+
+The normal suite includes `tests/test_private_groups.py`. It checks anonymous,
+pending, approved and former members, a follower of the author and a signed
+request from an unrelated Mastodon server.
+
+With Plamenu running and the public peers provisioned, run
+`e2e/experiments/private-forums` from the repository root for the additional
+four host/member combinations. This optional lab needs a Linux Rust build
+environment with libpq, the upstream Catodon image and the fleet CA. Re-run
+peer provisioning when upgrading an older fleet to add `lemmy1.local` to
+the local names and shared TLS proxy.
+
+The lab builds Lemmy 1.0.0-beta.3 at `dff7956e6` with its own development
+settings for the local bridge. Its v4 API, dedicated database and host name
+are independent of the regular Lemmy 0.19 peer. Set `LEMMY1_SOURCE` to
+reuse a clean checkout with submodules. The optional network settings are
+`LEMMY1_NETWORK`, `LEMMY1_SUBNET` and `LEMMY1_CA_BUNDLE`.
+
+The runner temporarily restarts the disposable Catodon service using a
+separate image with one extra entry in its private forum software allowlist.
+All signature checks and moderator approvals still run. On exit, the runner
+restores the upstream image and stops the separate Lemmy 1.0 lab. Its named
+volume preserves the signing keys across runs. Avoid concurrent public fleet
+tests during this run.

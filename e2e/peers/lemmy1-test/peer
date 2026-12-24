@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Opt-in private-community lab. Keep the regular 0.19 fixture intact.
+set -euo pipefail
+cd "$(dirname "$0")"
+export LEMMY1_SOURCE=${LEMMY1_SOURCE:-"$PWD/../../../target/lemmy1-source"}
+revision=dff7956e6aa580c80c446bdeedb664255b072bc9
+compose() { docker compose -f compose.dev.yml "$@"; }
+case ${1:-up} in
+  up)
+    if [[ ! -d "$LEMMY1_SOURCE/.git" ]]; then
+      git clone --recurse-submodules --shallow-submodules --depth 1 --branch 1.0.0-beta.3 \
+        https://github.com/LemmyNet/lemmy.git "$LEMMY1_SOURCE"
+    fi
+    [[ $(git -C "$LEMMY1_SOURCE" rev-parse HEAD) == "$revision" ]]
+    git -C "$LEMMY1_SOURCE" diff --quiet HEAD
+    # Lemmy's own debug build permits the local test bridge. The upstream
+    # release binary disallows private test addresses. Both require HTTPS.
+    (cd "$LEMMY1_SOURCE" && CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 \
+      cargo build --locked -j "${CARGO_BUILD_JOBS:-3}" -p lemmy_server --bin lemmy_server)
+    compose up -d --wait ;;
+  down) compose down ;;
+  *) echo 'usage: peer {up|down}' >&2; exit 2 ;;
+esac

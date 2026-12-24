@@ -392,6 +392,9 @@ enum GroupCommand {
         /// auto-accepting followers.
         #[arg(long)]
         approval: bool,
+        /// Only approved members can read or submit threads. Implies --approval.
+        #[arg(long)]
+        private: bool,
     },
     /// List local groups.
     List,
@@ -693,7 +696,8 @@ async fn dispatch(command: Command, state: AppState) -> Result<(), AnyError> {
             owner,
             display_name,
             approval,
-        }) => group_add(&state, &name, &owner, &display_name, approval).await,
+            private,
+        }) => group_add(&state, &name, &owner, &display_name, approval, private).await,
         Command::Group(GroupCommand::List) => group_list(&state).await,
         Command::Group(GroupCommand::Lock { group, status_id }) => {
             group_lock_cli(&state, &group, status_id, true).await
@@ -1321,11 +1325,12 @@ async fn group_add(
     owner: &str,
     display_name: &str,
     approval: bool,
+    private: bool,
 ) -> Result<(), AnyError> {
     let owner_account = account::find_local_by_username(&state.pool, owner)
         .await?
         .ok_or_else(|| format!("no local account @{owner}"))?;
-    let (created, group) = plamenu::groups::create_group(
+    let (created, group) = plamenu::groups::create_with_privacy(
         state,
         plamenu::groups::CreateGroupParams {
             name,
@@ -1344,6 +1349,7 @@ async fn group_add(
             enforce_username_blocklist: false,
             enforce_account_quota: false,
         },
+        private,
     )
     .await
     // The typed refusal folds back into the ApiError wording the CLI has
@@ -1445,6 +1451,10 @@ async fn group_remove_cli(
 ) -> Result<(), AnyError> {
     let group_account = resolve_group(state, group_name).await?;
     let owner = group_owner(state, group_account.id).await?;
+    if plamenu::private_forums::is_private(&state.pool, group_account.id).await? {
+        plamenu::private_forums::remove(state, &group_account, &owner, status_id).await?;
+        return Ok(());
+    }
     let status = plamenu_db::status::find_by_id(&state.pool, status_id)
         .await?
         .ok_or_else(|| format!("no status {status_id}"))?;

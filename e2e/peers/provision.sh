@@ -105,7 +105,7 @@ fi
 
 HOSTS=(
   mastodon.local plamenu.local webxdc.plamenu.local pleroma.local plup.local
-  sharkey.local catodon.local gotosocial.local mitra.local lemmy.local peertube.local
+  sharkey.local catodon.local gotosocial.local mitra.local lemmy.local lemmy1.local peertube.local
   owncast.local mobilizon.local discourse.local hubzilla.local funkwhale.local songhive.local bookwyrm.local pixelfed.local
   doomed.local plamenu2.local webxdc.plamenu2.local
 )

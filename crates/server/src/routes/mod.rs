@@ -1278,6 +1278,7 @@ pub fn router(state: AppState) -> Router {
         .layer(cors_any_origin().allow_methods([Method::GET]));
 
     let federation_object_routes = Router::new()
+        .route("/private-posts/{id}", get(crate::private_forums::document))
         .route(
             "/cachefiles/{id}",
             get(crate::video_mirrors::http::document),

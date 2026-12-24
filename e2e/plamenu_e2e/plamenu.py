@@ -110,6 +110,8 @@ class Cli:
         owner: str,
         approval: bool = False,
         display_name: str | None = None,
+        *,
+        private: bool = False,
     ) -> None:
         """Create a local group owned by an existing local account."""
         args = ["group", "add", name, "--owner", owner]
@@ -117,6 +119,8 @@ class Cli:
             args += ["--display-name", display_name]
         if approval:
             args.append("--approval")
+        if private:
+            args.append("--private")
         self._run(*args)
 
     def group_rename(self, group: str, display_name: str) -> None:

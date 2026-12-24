@@ -901,6 +901,13 @@ async fn store_remote_actor_with_handle(
         advertised.as_deref(),
     )
     .await?;
+    if stored.is_group()
+        && (actor.private_group.as_ref().and_then(Value::as_bool) == Some(true)
+            || (actor.manually_approves_followers
+                && actor.private_group.as_ref().and_then(Value::as_bool) != Some(false)))
+    {
+        crate::private_forums::register(pool, stored.id, &actor.id).await?;
+    }
     crate::post_collections::record_source(pool, &stored, actor).await?;
     // A new account arriving already suspended is created (Mastodon does),
     // then immediately marked; a previously remote-suspended one whose origin

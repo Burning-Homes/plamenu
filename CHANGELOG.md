@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Create a private group from the web or with `group add --private`.
+  Approved members can exchange text threads and replies across servers.
+  The group profile remains visible. Existing public groups keep their
+  current visibility, including those that approve new members.
+
 - Catodon now recognizes Plamenu discussion groups as forums. Plamenu
   recognizes public Catodon forums that require approval or membership.
   Removing a local author's thread from a remote forum leaves the original

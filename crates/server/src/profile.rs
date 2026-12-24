@@ -248,6 +248,10 @@ pub async fn local_actor_conn(
         keys,
     );
     crate::video::channel_actor(state, conn, account, &mut actor).await?;
+    if account.is_group() && account.locked {
+        actor.private_group =
+            Some(crate::private_forums::is_private(&mut *conn, account.id).await?);
+    }
     if !account.is_group() {
         let approval = match sidecars.collect_policy.as_deref().unwrap_or("public") {
             "self" => actor.id.as_str(),

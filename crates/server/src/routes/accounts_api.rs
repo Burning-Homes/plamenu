@@ -808,6 +808,17 @@ pub async fn statuses(
     if account.suspended() {
         return Ok((HeaderMap::new(), Json(Vec::new())));
     }
+    if account.is_group() && crate::private_forums::is_private(&state.pool, account.id).await? {
+        let headers = crate::private_forums::no_store();
+        let posts = match viewer {
+            Some(user) => {
+                crate::private_forums::list(&state, account.id, user.account.id, query.max_id)
+                    .await?
+            }
+            None => vec![],
+        };
+        return Ok((headers, Json(posts)));
+    }
     // The listing honors the viewer's timeline-ordering preference, like the
     // home/public/list/tag timelines; anonymous viewers read in publish order.
     let order = super::timelines::order_for(&state, viewer.as_ref().map(|v| v.user.id)).await?;

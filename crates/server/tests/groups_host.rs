@@ -2452,3 +2452,200 @@ async fn moderator_ban_deadlines_and_scope(pool: PgPool) {
         }
     }
 }
+
+async fn private_get(app: &Router, path: &str, peer: &RemoteUser) -> (StatusCode, Value) {
+    let accept = "application/activity+json";
+    let signed = peer
+        .signer()
+        .sign_get(TEST_DOMAIN, path, accept, SystemTime::now());
+    let request = Request::builder()
+        .uri(path)
+        .header("host", TEST_DOMAIN)
+        .header("date", signed.date)
+        .header("signature", signed.signature)
+        .header("accept", accept)
+        .body(Body::empty())
+        .unwrap();
+    let response = app.clone().oneshot(request).await.unwrap();
+    let code = response.status();
+    if code.is_success() {
+        assert!(
+            response.headers()["cache-control"]
+                .to_str()
+                .unwrap()
+                .contains("no-store")
+        );
+    }
+    let bytes = response.into_body().collect().await.unwrap().to_bytes();
+    (code, serde_json::from_slice(&bytes).unwrap_or_default())
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn private_forum_checks_followers_on_get_and_again_on_delivery(pool: PgPool) {
+    use plamenu::private_forums as private;
+    let carl = RemoteUser::new("remote.example", "carl");
+    let outsider = RemoteUser::new("elsewhere.example", "bob");
+    let stub = StubFederation::with_users(&[&carl, &outsider]);
+    let state = test_state_with(pool.clone(), stub.clone());
+    let app = build_router(state.clone());
+    let (alice_id, group) = seed_group(&state, MembershipPolicy::Approval).await;
+    private::register(&pool, group, HIKING_URI).await.unwrap();
+    let alice = account::find_by_id(&pool, alice_id).await.unwrap().unwrap();
+    let approved = plamenu::remote::store_remote_actor(&pool, &carl.actor)
+        .await
+        .unwrap();
+    let pending = plamenu::remote::store_remote_actor(&pool, &outsider.actor)
+        .await
+        .unwrap();
+    follow::create(&pool, approved.id, group, None)
+        .await
+        .unwrap();
+    follow::create_request(&pool, pending.id, group, None)
+        .await
+        .unwrap();
+    follow::create(&pool, pending.id, alice.id, None)
+        .await
+        .unwrap();
+    let post = private::post(
+        &state,
+        &alice,
+        group,
+        Some("Camp"),
+        "private text @bob@elsewhere.example",
+        None,
+    )
+    .await
+    .unwrap();
+    let path = format!("/private-posts/{}", post["id"].as_str().unwrap());
+    assert!(!get_ap(&app, &path).await.0.is_success());
+    assert_eq!(
+        private_get(&app, &path, &outsider).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let (code, object) = private_get(&app, &path, &carl).await;
+    assert_eq!(code, StatusCode::OK);
+    assert_eq!(object["audience"], HIKING_URI);
+    assert_eq!(
+        object["to"],
+        json!([HIKING_URI, format!("{HIKING_URI}/followers")])
+    );
+    assert!(object["cc"].as_array().unwrap().is_empty());
+    let query = format!("/users/hiking/followers?is_follower={}", carl.actor.id);
+    assert_eq!(private_get(&app, &query, &carl).await.0, StatusCode::OK);
+    assert_eq!(
+        private_get(&app, &query, &outsider).await.0,
+        StatusCode::NOT_FOUND
+    );
+    let other = format!("/users/hiking/followers?is_follower={}", outsider.actor.id);
+    assert_eq!(
+        private_get(&app, &other, &carl).await.0,
+        StatusCode::NOT_FOUND
+    );
+    job::make_all_due(&pool).await.unwrap();
+    delivery::run_due(&state).await;
+    let sent = stub.deliveries();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].inbox_url, approved.inbox_url);
+    assert!(!sent[0].activity.to_string().contains(PUBLIC));
+    assert_eq!(sent[0].activity["object"]["object"], object);
+    private::post(&state, &alice, group, Some("Cancelled"), "never send", None)
+        .await
+        .unwrap();
+    follow::delete(&pool, approved.id, group).await.unwrap();
+    job::make_all_due(&pool).await.unwrap();
+    delivery::run_due(&state).await;
+    assert_eq!(
+        stub.deliveries().len(),
+        1,
+        "a revoked edge must invalidate a queued delivery"
+    );
+    assert_eq!(
+        private_get(&app, &path, &carl).await.0,
+        StatusCode::NOT_FOUND
+    );
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn private_submissions_never_fall_back_to_social_posts(pool: PgPool) {
+    use plamenu::private_forums as private;
+    let carl = RemoteUser::new("remote.example", "carl");
+    let stub = StubFederation::with_users(&[&carl]);
+    let state = test_state_with(pool.clone(), stub);
+    let app = build_router(state.clone());
+    let (owner, group) = seed_group(&state, MembershipPolicy::Approval).await;
+    private::register(&pool, group, HIKING_URI).await.unwrap();
+    let remote = plamenu::remote::store_remote_actor(&pool, &carl.actor)
+        .await
+        .unwrap();
+    let make = |n| {
+        let (uri, mut create) = submission(&carl, n, Some("Members"), None);
+        create["to"] = json!([HIKING_URI, format!("{HIKING_URI}/followers")]);
+        create["object"]["to"] = create["to"].clone();
+        (uri, create)
+    };
+    let (uri, first) = make(210);
+    follow::create_request(&pool, remote.id, group, None)
+        .await
+        .unwrap();
+    assert_eq!(
+        post_signed(app.clone(), "/inbox", &first, &carl.signer()).await,
+        StatusCode::ACCEPTED
+    );
+    assert!(
+        private::list(&state, group, owner, None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    assert!(status::find_by_uri(&pool, &uri).await.unwrap().is_none());
+    follow::mark_accepted(&pool, remote.id, group)
+        .await
+        .unwrap();
+    let (_, mut mixed) = make(211);
+    mixed["object"]["cc"] = json!([PUBLIC]);
+    let (_, mut spoof) = make(212);
+    spoof["object"]["attributedTo"] = json!("https://other.example/actor");
+    let (_, mut unrelated) = make(213);
+    unrelated["object"]["inReplyTo"] = json!("https://other.example/private");
+    for msg in [mixed, spoof, unrelated] {
+        assert_eq!(
+            post_signed(app.clone(), "/inbox", &msg, &carl.signer()).await,
+            StatusCode::ACCEPTED
+        );
+        assert!(
+            status::find_by_uri(&pool, msg["object"]["id"].as_str().unwrap())
+                .await
+                .unwrap()
+                .is_none()
+        );
+    }
+    assert!(
+        private::list(&state, group, owner, None)
+            .await
+            .unwrap()
+            .is_empty()
+    );
+    let (uri, valid) = make(214);
+    assert_eq!(
+        post_signed(app.clone(), "/inbox", &valid, &carl.signer()).await,
+        StatusCode::ACCEPTED
+    );
+    let entries = private::list(&state, group, owner, None).await.unwrap();
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0]["uri"], uri);
+    assert!(status::find_by_uri(&pool, &uri).await.unwrap().is_none());
+    assert!(
+        private::guard_general_ingest(&state, &valid["object"])
+            .await
+            .is_err()
+    );
+    let id = entries[0]["id"].as_str().unwrap().parse().unwrap();
+    let forum = account::find_by_id(&pool, group).await.unwrap().unwrap();
+    let alice = account::find_by_id(&pool, owner).await.unwrap().unwrap();
+    assert!(private::remove(&state, &forum, &remote, id).await.is_err());
+    private::remove(&state, &forum, &alice, id).await.unwrap();
+    let mut replay = valid;
+    replay["id"] = json!("https://remote.example/activities/replayed");
+    post_signed(app, "/inbox", &replay, &carl.signer()).await;
+    assert!(private::show(&state, id, owner).await.is_err());
+}

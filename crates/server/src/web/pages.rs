@@ -1434,6 +1434,15 @@ async fn group_post_form_for(
         return Ok(None);
     }
     let viewer_id = user.current.account.id;
+    if crate::private_forums::is_private(&state.pool, account.id).await? {
+        let member = crate::private_forums::member(state, account.id, viewer_id).await?;
+        return Ok(Some(html! {
+            p { (user.locale.text("groups-private-notice")) }
+            @if member {
+                a.button href=(format!("/groups/{}/private",account.id)) { (user.locale.text("groups-private-open")) }
+            }
+        }));
+    }
     let allowed = match facts.map(|f| &f.origin) {
         // A local group we host: only those the posting policy allows see the
         // composer; moderators reach the management console from the "Manage

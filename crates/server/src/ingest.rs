@@ -2218,6 +2218,7 @@ async fn store_remote_note(
     context: RemoteIngestContext,
 ) -> Result<RemoteIngestResult, ApiError> {
     let object_uri = id_of(object).ok_or_else(|| ApiError::BadRequest("note has no id".into()))?;
+    crate::private_forums::guard_general_ingest(state, object).await?;
     let _write_guard = state.remote_status_writes.lock(object_uri).await?;
     let current = status::find_by_uri(&state.pool, object_uri).await?;
     if current
@@ -2763,6 +2764,7 @@ async fn update_remote_note_with_publication(
     context: RemoteIngestContext,
     publish_activity: Option<&Value>,
 ) -> Result<status::Status, ApiError> {
+    crate::private_forums::guard_general_ingest(state, object).await?;
     if existing.account_id != author.id {
         return Err(ApiError::Forbidden(
             "remote object belongs to another author".into(),

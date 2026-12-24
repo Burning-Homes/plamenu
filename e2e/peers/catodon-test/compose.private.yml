@@ -1,0 +1,4 @@
+# Use only with the opt-in private forum tests, after building the overlay.
+services:
+  catodon:
+    image: catodon-test:private

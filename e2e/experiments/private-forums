@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Run from an already provisioned development fleet. Restore the original
+# Catodon image even when pytest fails or the user interrupts the run.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+catodon=peers/catodon-test
+base=$catodon/compose.dev.yml
+peers/lemmy1-test/peer up
+restore() {
+    docker compose -f "$base" up -d --no-build --wait
+    "$catodon/peer" seed
+    peers/lemmy1-test/peer down
+}
+trap restore EXIT
+docker build -f "$catodon/private-test.Dockerfile" -t catodon-test:private "$catodon"
+docker compose -f "$base" -f "$catodon/compose.private.yml" up -d --no-build --wait
+"$catodon/peer" seed
+.venv/bin/python -m pytest --maxfail=0 -v tests/test_private_groups.py experiments/private_forums.py "$@"

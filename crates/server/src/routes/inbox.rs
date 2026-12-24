@@ -53,6 +53,9 @@ macro_rules! dispatch_authenticated_activity {
 
             tracing::debug!(kind = %activity.kind, actor = %actor_id, "dispatching authenticated activity");
 
+            if Box::pin(crate::private_forums::incoming(state, sender, raw)).await? {
+                break 'dispatch Ok(StatusCode::ACCEPTED);
+            }
             if crate::webxdc_realtime::handle(state, sender, raw).await? {
                 break 'dispatch Ok(StatusCode::ACCEPTED);
             }

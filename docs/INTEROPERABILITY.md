@@ -81,6 +81,40 @@ public forums hosted on either server, approval for a Catodon-hosted forum,
 and events. The event card represents one physical venue and a meeting link.
 Public-event invitation messages still arrive as ordinary direct messages.
 
+## Private groups
+
+Use **Private** on the new group form or run
+`plamenu group add hiking --owner alice --private`. The group profile and
+moderators are discoverable. A moderator must approve each member before
+they can read or post. The members-only discussion opens from the group
+profile. Privacy is fixed at creation. A public group with a join queue
+keeps its existing public threads. Plamenu peers use `plamenu:privateGroup`
+to distinguish these two uses of `manuallyApprovesFollowers`.
+
+Clients post text with `POST /api/v1/statuses`, `visibility=private`,
+`group_id`, `title` and `status`. A reply uses `in_reply_to_id` and
+`status` with the same visibility. Read the group via
+`GET /api/v1/accounts/{id}/statuses` or a post via `GET /api/v1/statuses/{id}`.
+The group feed includes replies. These posts stay out of personal timelines,
+search, public outboxes and previews. Attachments, polls, quotes, scheduled
+posts and edits through the general composer are unavailable here.
+
+A local forum wraps submissions in an `Announce` to the group and its
+followers. A member posting to another server sends the activity to that
+forum's inbox alone. Plamenu checks the current follow before serving a
+post or sending a queued copy. A signed fetch is authorized per server,
+as in Lemmy. The forum's followers endpoint answers signed
+`?is_follower=<actor URI>` queries only for member servers. An author server
+can ask the forum host about another requesting server. An absent, malformed
+or negative answer denies access.
+
+Only approve members on servers you trust to enforce these rules. Each
+approved server receives readable copies and controls its own storage.
+Revocation stops future access here. It cannot recall a copy a member
+already saved. Stock Catodon currently excludes Plamenu from its private
+forum software allowlist. The [opt-in lab](../e2e/README.md#private-group-interoperability)
+tests the protocol with that one restriction lifted in a disposable image.
+
 ## Unicode account handles
 
 Remote usernames retain their Unicode spelling. Domains use IDNA ASCII for

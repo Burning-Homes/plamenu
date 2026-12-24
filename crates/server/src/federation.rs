@@ -121,6 +121,13 @@ pub trait FederationApi: Send + Sync {
         self.fetch_actor(uri)
     }
     /// Fetches an arbitrary AP object (id-checked), e.g. a `QuoteAuthorization`.
+    fn forum_membership<'a>(
+        &'a self,
+        _uri: &'a str,
+    ) -> BoxFuture<'a, Result<bool, FederationError>> {
+        Box::pin(async { Ok(false) })
+    }
+
     fn fetch_object<'a>(&'a self, uri: &'a str) -> BoxFuture<'a, Result<Value, FederationError>>;
     /// Fetches an object signed by the local account entitled to see it.
     fn fetch_object_for_account<'a>(
@@ -701,6 +708,13 @@ impl FederationApi for HttpFederation {
             )
             .await
         })
+    }
+
+    fn forum_membership<'a>(
+        &'a self,
+        uri: &'a str,
+    ) -> BoxFuture<'a, Result<bool, FederationError>> {
+        Box::pin(self.guarded(uri, self.client.forum_membership(uri)))
     }
 
     fn fetch_object<'a>(&'a self, uri: &'a str) -> BoxFuture<'a, Result<Value, FederationError>> {

@@ -628,6 +628,7 @@ pub(crate) async fn outbox_items(
 
 #[derive(Deserialize)]
 pub struct CollectionQuery {
+    is_follower: Option<String>,
     page: Option<String>,
 }
 
@@ -646,6 +647,15 @@ pub async fn get_followers(
     uri: Uri,
     headers: HeaderMap,
 ) -> Result<impl IntoResponse, ApiError> {
+    if let Some(actor) = query.is_follower.as_deref() {
+        let account = super::local_actor_account(&state, &path, &uri).await?;
+        ensure_available(&state, &account).await?;
+        if !crate::private_forums::is_private(&state.pool, account.id).await? {
+            return Err(ApiError::NotFound);
+        }
+        return crate::private_forums::check_follower(&state, account.id, &uri, &headers, actor)
+            .await;
+    }
     follow_collection(
         state,
         path,
@@ -655,6 +665,7 @@ pub async fn get_followers(
         FollowCollection::Followers,
     )
     .await
+    .map(IntoResponse::into_response)
 }
 
 /// `GET /users/{username}/following`.

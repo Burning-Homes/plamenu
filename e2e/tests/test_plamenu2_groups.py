@@ -315,3 +315,116 @@ def test_group_rename_and_deletion_reach_the_members(
             ),
             desc="the Delete(Group) to retire the group for its members",
         )
+
+
+@pytest.mark.federation(direction="both")
+def test_private_group_removal_and_revocation(
+    plamenu2, plamenu_user, plamenu_api, plamenu2_user, plamenu2_api, cli, marker
+):
+    """Approved users on a member server can read. A ban withdraws that access."""
+    from plamenu_e2e.private_forums import approve, thread, web
+
+    name = unique("closed")
+    cli.group_add(name, owner=plamenu_user.username, private=True)
+    local = plamenu_api.lookup(name)["id"]
+    remote = interop.resolve_group(plamenu2_api, f"{name}@{plamenu_user.domain}")["id"]
+    acct = f"{plamenu2_user.username}@{plamenu2_user.domain}"
+    assert plamenu2_api.follow(remote)["requested"]
+    session = web(plamenu_user)
+    requester = wait_for(lambda: plamenu_api.lookup(acct), desc="private join request")
+    wait_for(lambda: approve(session, local, requester["id"]), desc="group approval")
+    wait_for(
+        lambda: plamenu2_api.relationship(remote)["following"], desc="accepted edge"
+    )
+
+    root = plamenu_api.post_status(
+        marker, title="Secret", group_id=local, visibility="private"
+    )
+    received = wait_for(
+        lambda: thread(plamenu2_api, remote, marker), desc="private thread"
+    )
+    assert received["uri"] == root["uri"]
+    outsider = plamenu2.login(plamenu2.account())
+    assert not outsider.account_statuses(remote)
+    assert outsider.get_status_or_none(received["id"]) is None
+    reply = plamenu2_api.post_status(
+        marker + " reply", visibility="private", in_reply_to_id=received["id"]
+    )
+    copy = wait_for(
+        lambda: thread(plamenu_api, local, marker + " reply"), desc="member response"
+    )
+    assert copy["in_reply_to_id"] == root["id"]
+    cli.group_remove(name, copy["id"])
+    wait_for(
+        lambda: plamenu2_api.get_status_or_none(reply["id"]) is None,
+        desc="private removal",
+    )
+    cli.group_ban(name, acct)
+    wait_for(
+        lambda: not plamenu2_api.relationship(remote)["following"],
+        desc="membership revoked",
+    )
+    assert not plamenu2_api.account_statuses(remote)
+    assert plamenu2_api.get_status_or_none(received["id"]) is None
+
+
+@pytest.mark.federation(direction="both")
+def test_public_approval_group_stays_public(
+    plamenu_user, plamenu_api, plamenu2_api, cli, marker
+):
+    name = unique("screened")
+    cli.group_add(name, owner=plamenu_user.username, approval=True)
+    group = interop.resolve_group(plamenu2_api, f"{name}@{plamenu_user.domain}")
+    assert group["locked"]
+    post = plamenu_api.post_status(
+        marker, group_id=plamenu_api.lookup(name)["id"], title="Public"
+    )
+    copy = plamenu2_api.resolve_status(post["uri"])
+    assert copy and copy["visibility"] == "public"
+    assert marker in copy["content"]
+
+
+@pytest.mark.federation(direction="both")
+def test_private_post_fetch_consults_the_forum_host(
+    plamenu_user, plamenu_api, plamenu2_user, plamenu2_api, cli, marker, alice
+):
+    """A third server needs a current member on the host to fetch from the author."""
+    from plamenu_e2e.apsign import signed_ap_get
+    from plamenu_e2e.private_forums import approve, thread, web
+
+    name = unique("limited")
+    cli.group_add(name, owner=plamenu_user.username, private=True)
+    local = plamenu_api.lookup(name)
+    remote = interop.resolve_group(plamenu2_api, f"{name}@{plamenu_user.domain}")["id"]
+    session = web(plamenu_user)
+    plamenu2_api.follow(remote)
+    author = wait_for(
+        lambda: plamenu_api.lookup(plamenu2_user.acct), desc="private join request"
+    )
+    wait_for(
+        lambda: approve(session, local["id"], author["id"]), desc="approve the author"
+    )
+    wait_for(
+        lambda: plamenu2_api.relationship(remote)["following"], desc="accepted author"
+    )
+    post = plamenu2_api.post_status(
+        marker, group_id=remote, title="Members only", visibility="private"
+    )
+    wait_for(
+        lambda: thread(plamenu_api, local["id"], marker),
+        desc="the group received the post",
+    )
+    assert signed_ap_get(post["uri"]).status_code == 404
+    group = alice.search(local["uri"], resolve=True, type="accounts")["accounts"][0]
+    alice.follow(group["id"])
+    viewer = wait_for(
+        lambda: plamenu_api.lookup("alice@mastodon.local"), desc="signing account"
+    )
+    wait_for(
+        lambda: approve(session, local["id"], viewer["id"]), desc="approve the reader"
+    )
+    granted = signed_ap_get(post["uri"])
+    assert granted.status_code == 200, granted.text[:180]
+    assert marker in granted.json()["content"]
+    cli.group_ban(name, "alice@mastodon.local")
+    assert signed_ap_get(post["uri"]).status_code == 404

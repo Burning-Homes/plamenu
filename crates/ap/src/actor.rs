@@ -383,6 +383,13 @@ pub struct Actor {
     /// Lemmy publishes it on communities).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sensitive: Option<bool>,
+    /// Distinguish a public approval queue from a private discussion.
+    #[serde(
+        rename = "plamenu:privateGroup",
+        default,
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub private_group: Option<bool>,
     /// Catodon's members-only hint supplements Lemmy's moderator flag.
     #[serde(
         rename = "catodon:postingRequiresFollowing",
@@ -668,6 +675,7 @@ impl Actor {
             posting_restricted_to_mods: params.group.map(|g| g.posting_restricted_to_mods),
             sensitive: params.group.map(|g| g.sensitive),
             posting_policy: params.group.map(|g| g.posting_policy.to_owned()),
+            private_group: None,
             posting_requires_following: params.group.map(|g| g.posting_policy == "members"),
             id: urls.id,
         }
@@ -828,6 +836,8 @@ pub struct RemoteActor {
     /// Locked account; absent on actors that never lock.
     #[serde(default)]
     pub manually_approves_followers: bool,
+    #[serde(default, rename = "plamenu:privateGroup")]
+    pub private_group: Option<Value>,
     /// A public Catodon forum may approve joins while keeping posts public.
     #[serde(default, rename = "catodon:approvesFollowers")]
     pub forum_approves_followers: Option<Value>,

@@ -28,9 +28,10 @@ JS
 }
 
 case "${1:-up}" in
+  seed) seed ;;
   up) compose up -d --build --wait && seed ;;
   down) compose down ;;
   status) compose ps ;;
   logs) shift; compose logs -f "$@" ;;
-  *) echo 'usage: peer {up|down|status|logs}' >&2; exit 2 ;;
+  *) echo 'usage: peer {up|seed|down|status|logs}' >&2; exit 2 ;;
 esac

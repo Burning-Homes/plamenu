@@ -2149,13 +2149,19 @@ groups-name-hint = Буквы, цифры и подчёркивания; име�
 groups-display-name-label = Отображаемое имя
 groups-display-name-placeholder = например, «Походы и тропы»
 groups-membership-label = Членство
+groups-membership-private = Закрытая группа — для чтения и публикации нужно одобрение
+groups-private-notice = Читать и отвечать могут только одобренные участники. Их серверы получают копии. Профиль группы остаётся общедоступным.
+groups-private-open = Закрытое обсуждение
+groups-private-title = Заголовок темы
+groups-private-body = Сообщение
+groups-private-reply = Ответить
 groups-membership-open = Открытое — вступить может любой
 groups-membership-approval = По одобрению — модераторы одобряют заявки на вступление
 groups-posting-label = Кто может публиковать
 groups-posting-anyone = Все — любой незаблокированный пользователь, вступать не обязательно
 groups-posting-members = Участники — те, кто вступил в группу
 groups-posting-mods = Только модераторы — сообщество для объявлений
-groups-posting-hint = Ответы всегда открыты. «Участники» действует на этом сервере — остальные серверы видят это так же, как «Все».
+groups-posting-hint = В закрытой группе отвечать могут только участники. В открытой группе отвечать могут все.
 groups-new-post = Новая публикация
 
 # The group moderation console (owner/moderator gated).

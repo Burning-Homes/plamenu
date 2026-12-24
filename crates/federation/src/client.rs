@@ -861,6 +861,24 @@ impl FederationClient {
         self.fetch_object_as(uri, None).await
     }
 
+    /// Query a private community's followers endpoint with a signed GET.
+    /// Lemmy answers 200 with an empty body and Catodon returns an empty
+    /// object. A generic public collection, redirect or error is not a grant.
+    pub async fn forum_membership(&self, uri: &str) -> Result<bool, FederationError> {
+        let url = self.checked(uri)?;
+        if self.fetch_signer.is_none() {
+            return Ok(false);
+        }
+        let response = self.send_signed_get_as(&url, ACTIVITY_JSON, None).await?;
+        if response.status() != reqwest::StatusCode::OK {
+            return Ok(false);
+        }
+        let body = limited_bytes(response, 64, &url).await?;
+        Ok(body.is_empty()
+            || serde_json::from_slice::<Value>(&body)
+                .is_ok_and(|v| v.as_object().is_some_and(serde_json::Map::is_empty)))
+    }
+
     /// Fetches an object with a request-scoped local signer.
     pub async fn fetch_object_as(
         &self,

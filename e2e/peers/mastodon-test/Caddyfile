@@ -184,3 +184,9 @@ pixelfed.local {
 	tls internal
 	reverse_proxy pixelfed-web:8080
 }
+
+# Opt-in Lemmy 1.0 private-community lab, separate from the 0.19 peer.
+lemmy1.local {
+	tls internal
+	reverse_proxy lemmy1-web:8536
+}

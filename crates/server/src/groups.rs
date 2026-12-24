@@ -148,6 +148,21 @@ pub async fn create_group(
     state: &AppState,
     params: CreateGroupParams<'_>,
 ) -> Result<(Account, Group), CreateFailure> {
+    create_with_privacy(state, params, false).await
+}
+
+/// Privacy is fixed at creation. A public group's past deliveries cannot be revoked.
+pub async fn create_with_privacy(
+    state: &AppState,
+    mut params: CreateGroupParams<'_>,
+    private: bool,
+) -> Result<(Account, Group), CreateFailure> {
+    if private {
+        params.membership_policy = MembershipPolicy::Approval;
+        if params.posting_policy == PostingPolicy::Anyone {
+            params.posting_policy = PostingPolicy::Members;
+        }
+    }
     let name = params.name.trim();
     if name.is_empty() {
         return Err(CreateInvalid::NameBlank.into());
@@ -195,7 +210,7 @@ pub async fn create_group(
         .begin()
         .await
         .map_err(plamenu_db::DbError::from)?;
-    let (account, group) = group::create_immutable_tx(
+    let (mut account, group) = group::create_immutable_tx(
         &mut tx,
         NewLocalGroup {
             account: NewLocalAccount {
@@ -215,6 +230,16 @@ pub async fn create_group(
         plamenu_db::DbError::UsernameTaken => CreateFailure::from(CreateInvalid::NameTaken),
         other => other.into(),
     })?;
+    if private {
+        let uri = crate::entities::account_uri(&state.config.domain, &account);
+        crate::private_forums::register(&mut *tx, account.id, &uri).await?;
+        account.hide_collections = true;
+        sqlx::query("UPDATE accounts SET hide_collections=true WHERE id=$1")
+            .bind(account.id)
+            .execute(&mut *tx)
+            .await
+            .map_err(plamenu_db::DbError::from)?;
+    }
     crate::key_store::provision_account_tx(
         &mut tx,
         keyring,
@@ -225,13 +250,12 @@ pub async fn create_group(
     )
     .await
     .map_err(|error| CreateFailure::Api(ApiError::Internal(Box::new(error))))?;
+    follow::create(&mut *tx, params.created_by, account.id, None).await?;
     tx.commit()
         .await
         .map_err(plamenu_db::DbError::from)
         .map_err(CreateFailure::from)?;
-    // The creator joins their own group, like Lemmy subscribes a community's
-    // creator — local edge, no Accept round-trip.
-    plamenu_db::follow::create(&state.pool, params.created_by, account.id, None).await?;
+
     tracing::info!(group = %account.username, created_by = params.created_by, "local group created");
     Ok((account, group))
 }
@@ -303,6 +327,9 @@ pub async fn resolve_compose_targets(
         let group_account = account::find_by_id(&state.pool, group_id)
             .await?
             .ok_or(ApiError::NotFound)?;
+        if crate::private_forums::is_private(&state.pool, group_id).await? {
+            return Err(invalid("Use the private forum composer for this group"));
+        }
         if submission.visibility != "public" {
             return Err(invalid("Group posts must be public"));
         }
@@ -548,6 +575,9 @@ pub async fn announce_wrapped_conn(
     group_account: &Account,
     inner: &Value,
 ) -> Result<(), ApiError> {
+    if crate::private_forums::is_private(&mut *conn, group_account.id).await? {
+        return crate::private_forums::announce_control(state, conn, group_account, inner).await;
+    }
     let wrapper = activity::group_announce(
         &state.config.domain,
         &group_account.username,
@@ -1064,7 +1094,7 @@ pub async fn apply_ban(
 
 /// Connection-scoped delivery for an enclosing mutation transaction.
 pub async fn apply_ban_conn(
-    _state: &AppState,
+    state: &AppState,
     conn: &mut plamenu_db::PgConnection,
     group_account_id: i64,
     target_id: i64,
@@ -1078,6 +1108,7 @@ pub async fn apply_ban_conn(
         expires,
     )
     .await?;
+    crate::private_forums::notify_revocation(state, conn, group_account_id, target_id).await?;
     follow::delete(&mut *conn, target_id, group_account_id).await?;
     // A pending join request is withdrawn by the ban too.
     notification::clear_kind_from(&mut *conn, group_account_id, target_id, "follow_request")
@@ -1547,6 +1578,13 @@ pub async fn update_settings(
     settings: GroupSettings<'_>,
 ) -> Result<(), ApiError> {
     let approval = settings.policy == MembershipPolicy::Approval;
+    if (!approval || settings.posting_policy == PostingPolicy::Anyone)
+        && crate::private_forums::is_private(&state.pool, group_account.id).await?
+    {
+        return Err(invalid(
+            "Private groups require approval and member-only posting",
+        ));
+    }
     // Uploads are processed before anything is written, so a rejected image
     // leaves the group's settings as they were.
     let images = crate::profile::PreparedProfileImages::prepare(

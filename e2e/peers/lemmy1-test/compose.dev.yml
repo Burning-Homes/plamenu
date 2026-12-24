@@ -1,0 +1,48 @@
+name: plamenu-lemmy1-test
+services:
+  db:
+    image: postgres:18-alpine@sha256:96d56f7f57c6aacd1fcb908bc83b345ec5f83231ee486dd66a1baadce274db88
+    environment:
+      POSTGRES_USER: lemmy
+      POSTGRES_PASSWORD: lemmy
+      POSTGRES_DB: lemmy
+    networks:
+      private:
+        aliases: [lemmy1-db]
+    volumes:
+      - pgdata:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "lemmy"]
+      interval: 3s
+      retries: 30
+  lemmy:
+    image: dessalines/lemmy:1.0.0-beta.3@sha256:5c2623f223c2c2a9b8ed3fc84a79c2307dfa0330b1f341d3433477aae116bd1a
+    networks:
+      private: {}
+      shared:
+        aliases: [lemmy1-web]
+    volumes:
+      - ./lemmy.hjson:/config/config.hjson:ro
+      - ${LEMMY1_SOURCE}/target/debug/lemmy_server:/usr/local/bin/lemmy_server:ro
+      - ${LEMMY1_CA_BUNDLE:-../mastodon-test/ca-bundle.crt}:/etc/ssl/certs/ca-certificates.crt:ro
+    environment:
+      LEMMY_TEST_FAST_FEDERATION: "1"
+      SSL_CERT_FILE: /etc/ssl/certs/ca-certificates.crt
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8536/api/v4/site"]
+      interval: 5s
+      retries: 45
+networks:
+  private:
+    ipam:
+      config:
+        - subnet: ${LEMMY1_SUBNET:-10.248.193.0/24}
+  shared:
+    external: true
+    name: ${LEMMY1_NETWORK:-mastodon-test_internal}
+
+volumes:
+  pgdata:

@@ -685,6 +685,12 @@ async fn attempt(
     if let Some(outcome) = check_admission(state, delivery_job, host.as_deref()).await? {
         return Ok(outcome);
     }
+    if !crate::private_forums::deliverable(state, delivery_job)
+        .await
+        .map_err(DeliveryFailure::local)?
+    {
+        return Ok(AttemptOutcome::Skipped);
+    }
     if expired(delivery_job) {
         return Ok(AttemptOutcome::Skipped);
     }

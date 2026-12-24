@@ -1,0 +1,14 @@
+{
+  setup: {
+    admin_username: "frank"
+    admin_password: "lemmy-frank-pass-123"
+    site_name: "Lemmy 1.0 Test"
+  }
+  hostname: "lemmy1.local"
+  bind: "0.0.0.0"
+  port: 8536
+  tls_enabled: true
+  database: {
+    connection: "postgres://lemmy:lemmy@lemmy1-db:5432/lemmy"
+  }
+}

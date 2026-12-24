@@ -96,6 +96,7 @@ pub mod parent_fetch;
 pub mod poll_expiry;
 pub mod polls;
 mod post_collections;
+pub mod private_forums;
 pub mod profile;
 pub mod quote_verify;
 pub mod rate_limit;
