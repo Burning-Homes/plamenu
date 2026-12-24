@@ -2905,6 +2905,69 @@ async fn follow_lists_render(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn follow_list_search_stays_with_the_profile_and_filters_before_paging(pool: PgPool) {
+    let alice = seed_alice(&pool).await;
+    let bob = create_local_account(&pool, "bob", "Bob").await;
+    // The 20 newest edges do not match. A client-side filter would miss
+    // all 21 visible results, and a search of Alice's own follows would
+    // return only the account outside Bob's list.
+    sqlx::query(
+        "INSERT INTO accounts(id,username,display_name,public_key,domain)
+         SELECT n,'reader'||n,CASE WHEN n<=21 OR n>41 THEN 'Arts & Crafts' ELSE 'Cooking' END,
+                '',CASE WHEN n=1 THEN 'makers.example' END
+         FROM generate_series(1,43) n",
+    )
+    .execute(&pool)
+    .await
+    .unwrap();
+    sqlx::query(
+        "INSERT INTO follows(id,account_id,target_account_id,pending)
+         SELECT n, CASE WHEN n=43 THEN $1::bigint ELSE $2::bigint END,n,n=42
+         FROM generate_series(1,43) n",
+    )
+    .bind(alice.id)
+    .bind(bob.id)
+    .execute(&pool)
+    .await
+    .unwrap();
+    let app = common::test_app(pool);
+    let cookie = login(&app).await;
+    let first = get(&app, "/@bob/following?q=ARTs+%26+crafts", Some(&cookie)).await;
+    assert_eq!(first.status, StatusCode::OK);
+    assert!(first.body.contains("Search following"));
+    assert!(first.body.contains(r#"action="/@bob/following""#));
+    assert!(
+        first
+            .body
+            .contains(r#"href="/@bob/followers?q=ARTs+%26+crafts""#)
+    );
+    assert_eq!(first.body.matches(r#"class="account-card""#).count(), 20);
+    assert!(first.body.contains("/@reader21\""));
+    assert!(!first.body.contains("/@reader42\"") && !first.body.contains("/@reader43\""));
+    let next = "/@bob/following?q=ARTs+%26+crafts&offset=20";
+    assert!(first.body.contains(&next.replace('&', "&amp;")));
+    let last = get(&app, next, Some(&cookie)).await;
+    assert_eq!(last.body.matches(r#"class="account-card""#).count(), 1);
+    assert!(last.body.contains("/@reader1@makers.example"));
+    assert!(!last.body.contains("pager__more"));
+    let own = get(&app, "/@alice/following?q=arts", Some(&cookie)).await;
+    assert!(own.body.contains("/@reader43\""));
+    assert_eq!(own.body.matches(r#"class="account-card""#).count(), 1);
+    for q in ["%40READER1%40makers.example", "makers.example"] {
+        let remote = get(&app, &format!("/@bob/following?q={q}"), None).await;
+        assert_eq!(remote.body.matches(r#"class="account-card""#).count(), 1);
+        assert!(remote.body.contains("/@reader1@makers.example"));
+    }
+    let local = get(&app, "/@bob/following?q=%40reader20%40plamenu.test", None).await;
+    assert_eq!(local.body.matches(r#"class="account-card""#).count(), 1);
+    assert!(local.body.contains("/@reader20\""));
+    let missing = get(&app, "/@bob/following?q=%25", None).await;
+    assert!(missing.body.contains("No results for"));
+    assert!(missing.body.contains("Clear search"));
+    assert!(!missing.body.contains("account-list"));
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn hidden_follow_lists_stay_private_on_web(pool: PgPool) {
     let alice = seed_alice(&pool).await;
     let bob = create_local_account(&pool, "bob", "Bob").await;
@@ -2941,6 +3004,13 @@ async fn hidden_follow_lists_stay_private_on_web(pool: PgPool) {
     assert_eq!(other.status, StatusCode::OK);
     assert!(!other.body.contains("account-list"));
     assert!(other.body.contains("chosen to hide"));
+
+    let hidden = get(&app, "/@bob/following?q=alice", Some(&cookie)).await;
+    assert!(hidden.body.contains("chosen to hide"));
+    assert!(!hidden.body.contains("follow-list-search"));
+    assert!(!hidden.body.contains("account-list"));
+    let matching = get(&app, "/@alice/following?q=bob", Some(&cookie)).await;
+    assert!(matching.body.contains("/@bob\""));
 
     // The owner still sees their own lists.
     let own = get(&app, "/@alice/followers", Some(&cookie)).await;
@@ -2992,6 +3062,11 @@ async fn hidden_member_filtered_from_other_accounts_lists_on_web(pool: PgPool) {
         !third.body.contains("/@dave\""),
         "hidden follower leaked to a third party"
     );
+
+    let filtered = get(&app, "/@carol/followers?q=dave", Some(&erin_cookie)).await;
+    assert!(filtered.body.contains("Search followers"));
+    assert_eq!(count_cards(&filtered.body), 0);
+    assert!(filtered.body.contains("No results for"));
 
     // Exception 1: dave viewing carol's followers still sees himself — exactly
     // one card more than the third party does (both signed in, so any nav

@@ -800,6 +800,14 @@ pub async fn following_of_window(
     }
 }
 
+/// Search only the display name and handle on a visible follow edge.
+/// The local domain makes fully qualified local handles searchable too.
+#[derive(Clone, Copy)]
+pub struct ListSearch<'a> {
+    pub term: &'a str,
+    pub local_domain: &'a str,
+}
+
 /// Follower account ids of `target_account_id` for an offset/limit page —
 /// the `ActivityPub` collection pages, which are page-numbered, not keyset.
 ///
@@ -814,6 +822,18 @@ pub async fn followers_page(
     limit: i64,
     viewer: Option<i64>,
 ) -> Result<Vec<i64>, DbError> {
+    followers_page_matching(pool, target_account_id, offset, limit, viewer, None).await
+}
+
+/// As [`followers_page`], with literal case-insensitive matching before pagination.
+pub async fn followers_page_matching(
+    pool: &PgPool,
+    target_account_id: i64,
+    offset: i64,
+    limit: i64,
+    viewer: Option<i64>,
+    search: Option<ListSearch<'_>>,
+) -> Result<Vec<i64>, DbError> {
     let ids = sqlx::query_scalar!(
         r#"
         SELECT f.account_id AS "account_id!"
@@ -822,6 +842,9 @@ pub async fn followers_page(
         WHERE f.target_account_id = $1 AND NOT f.pending
           AND a.suspended_at IS NULL
           AND (NOT a.hide_collections OR a.id = $4 OR $1 = $4)
+          AND ($5::text IS NULL OR strpos(lower(a.display_name),lower($5)) > 0
+               OR (a.handle_state <> 'invalidated' AND
+                   strpos(lower(a.username || '@' || coalesce(a.domain, $6)), lower($5)) > 0))
         ORDER BY f.id DESC
         OFFSET $2 LIMIT $3
         "#,
@@ -829,6 +852,8 @@ pub async fn followers_page(
         offset,
         limit,
         viewer,
+        search.map(|s| s.term),
+        search.map(|s| s.local_domain),
     )
     .fetch_all(pool)
     .await?;
@@ -848,6 +873,18 @@ pub async fn following_page(
     limit: i64,
     viewer: Option<i64>,
 ) -> Result<Vec<i64>, DbError> {
+    following_page_matching(pool, account_id, offset, limit, viewer, None).await
+}
+
+/// As [`following_page`], with literal case-insensitive matching before pagination.
+pub async fn following_page_matching(
+    pool: &PgPool,
+    account_id: i64,
+    offset: i64,
+    limit: i64,
+    viewer: Option<i64>,
+    search: Option<ListSearch<'_>>,
+) -> Result<Vec<i64>, DbError> {
     let ids = sqlx::query_scalar!(
         r#"
         SELECT f.target_account_id AS "target_account_id!"
@@ -856,6 +893,9 @@ pub async fn following_page(
         WHERE f.account_id = $1 AND NOT f.pending
           AND a.suspended_at IS NULL
           AND (NOT a.hide_collections OR a.id = $4 OR $1 = $4)
+          AND ($5::text IS NULL OR strpos(lower(a.display_name),lower($5)) > 0
+               OR (a.handle_state <> 'invalidated' AND
+                   strpos(lower(a.username || '@' || coalesce(a.domain, $6)), lower($5)) > 0))
         ORDER BY f.id DESC
         OFFSET $2 LIMIT $3
         "#,
@@ -863,6 +903,8 @@ pub async fn following_page(
         offset,
         limit,
         viewer,
+        search.map(|s| s.term),
+        search.map(|s| s.local_domain),
     )
     .fetch_all(pool)
     .await?;

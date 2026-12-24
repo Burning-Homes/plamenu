@@ -434,7 +434,7 @@
         !document.body.dataset.viewer || !enabled("shortcut") || event.target.isContentEditable ||
         event.target.closest("input,textarea,select,button,[role=textbox],[contenteditable],dialog,[data-compose],video,audio") ||
         document.querySelector("dialog[open], [data-drawer][open]")) return;
-    const input = [...document.querySelectorAll(".find-form input[name=q]")].find(el => el.getClientRects().length);
+    const input = [...document.querySelectorAll(".find-form input[name=q], .follow-list-search input[name=q]")].find(el => el.getClientRects().length);
     if (input) {
       event.preventDefault();
       input.focus();

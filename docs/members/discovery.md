@@ -38,6 +38,14 @@ relevance considers a limited set of candidates. If you see the limit notice,
 narrow the search or switch to a date order. A partial result notice means
 you can retry or choose a single category.
 
+### Search a profile’s connections
+
+Open **Following** or **Followers** on your own profile or someone else’s.
+Enter a display name, handle or server name and press **Enter**. This checks
+the whole visible list known to your server, keeping the most recent follows
+first. The words stay in place when you switch lists. Choose **Clear search**
+to see the full list again. Hidden lists stay private.
+
 ## Refine a search
 
 Open **Filters**. The first few controls depend on the category. Expand a

@@ -2795,6 +2795,7 @@ fn account_note_form(
 /// followers/following lists, `max_id` the profile's media section.
 #[derive(Deserialize)]
 pub struct ListPage {
+    q: Option<String>,
     offset: Option<i64>,
     max_id: Option<i64>,
     /// `?translate=1` on a thread permalink renders the focus post translated
@@ -2808,6 +2809,102 @@ enum FollowList {
     Following,
 }
 
+impl FollowList {
+    async fn ids(
+        &self,
+        state: &AppState,
+        owner: i64,
+        viewer: Option<i64>,
+        offset: i64,
+        query: &str,
+        locale: Locale,
+    ) -> Result<Vec<i64>, ApiError> {
+        // Match what the reader sees on a card, including a pasted, fully
+        // qualified handle. This never sends a lookup to the remote server.
+        if query.chars().count() > 512 || query.contains('\0') {
+            return Err(ApiError::BadRequest(locale.plain("search-problem-toolong")));
+        }
+        let term = follow_list_term(query, state);
+        let search = (!query.is_empty()).then_some(follow::ListSearch {
+            term: &term,
+            // A short name should not match every local account just
+            // because the instance domain contains the same letters.
+            local_domain: if term.contains('@') || state.config.is_local_domain(&term) {
+                &state.config.account_domain
+            } else {
+                ""
+            },
+        });
+        let db = &state.pool;
+        let count = LIMIT + 1;
+        let ids = match self {
+            Self::Followers => {
+                follow::followers_page_matching(db, owner, offset, count, viewer, search).await?
+            }
+            Self::Following => {
+                follow::following_page_matching(db, owner, offset, count, viewer, search).await?
+            }
+        };
+        Ok(ids)
+    }
+}
+
+fn follow_list_term(query: &str, state: &AppState) -> String {
+    let term = query
+        .strip_prefix(['@', '!'])
+        .filter(|s| !s.is_empty())
+        .unwrap_or(query);
+    if let Ok(acct) = term.parse::<plamenu_ap::acct::Acct>() {
+        if state.config.is_local_domain(acct.domain()) {
+            return format!("{}@{}", acct.username(), state.config.account_domain);
+        }
+        return acct.to_string();
+    }
+    term.to_owned()
+}
+
+fn follow_list_link(base: &str, query: &str, offset: Option<i64>) -> String {
+    let mut params = url::form_urlencoded::Serializer::new(String::new());
+    if !query.is_empty() {
+        params.append_pair("q", query);
+    }
+    if let Some(n) = offset {
+        params.append_pair("offset", &n.to_string());
+    }
+    let params = params.finish();
+    if params.is_empty() {
+        base.to_owned()
+    } else {
+        format!("{base}?{params}")
+    }
+}
+
+fn follow_list_form(l: Locale, path: &str, followers: bool, query: &str) -> Html {
+    let label = l.text(if followers {
+        "profile-search-followers"
+    } else {
+        "profile-search-following"
+    });
+    html! {
+        form.search.find-bar.follow-list-search method="get" action=(path) role="search" aria-label=(&label) {
+            label.find-input {
+                (view::icon("search"))
+                span.visually-hidden { (&label) }
+                input type="search" name="q" value=(query) placeholder=(&label) maxlength="512" autocomplete="off";
+            }
+            button type="submit" aria-label=(l.text("page-search")) {
+                (view::icon("search"))
+                span { (l.text("page-search")) }
+            }
+            @if !query.is_empty() {
+                a.button.button--quiet href=(path) title=(l.text("discovery-search-clear")) aria-label=(l.text("discovery-search-clear")) {
+                    span aria-hidden="true" { "×" }
+                }
+            }
+        }
+    }
+}
+
 /// `GET /@handle/followers` and `/@handle/following` — the account's follow
 /// lists as a paged grid of account cards. Shares the `/{handle}/{segment}`
 /// route with the thread view, dispatched on the segment.
@@ -2818,7 +2915,7 @@ async fn account_list(
     handle: &str,
     uri: &Uri,
     kind: FollowList,
-    offset: Option<i64>,
+    page: &ListPage,
 ) -> Result<Response, ApiError> {
     let account = match resolve_profile_handle(state, handle, uri).await? {
         ProfileHandleResolution::Account(account) => *account,
@@ -2827,64 +2924,71 @@ async fn account_list(
             return Ok(not_found(state, session.as_ref(), request_locale).await);
         }
     };
-    let offset = offset.unwrap_or(0).max(0);
+    let offset = page.offset.unwrap_or(0).max(0);
+    let locale = session.as_ref().map_or(request_locale, |user| user.locale);
     // `hide_collections` keeps the lists to the owner, same rule as
     // `GET /api/v1/accounts/{id}/followers|following`.
-    let is_owner = session
-        .as_ref()
-        .is_some_and(|u| u.current.account.id == account.id);
     let viewer_id = session.as_ref().map(|u| u.current.account.id);
-    let hidden = account.hide_collections && !is_owner;
-    let ids = if hidden {
+    let hidden = account.hide_collections && viewer_id != Some(account.id);
+    let query = if hidden {
+        ""
+    } else {
+        page.q.as_deref().unwrap_or_default().trim()
+    };
+    let mut ids = if hidden {
         Vec::new()
     } else {
-        // `viewer_id` lets members who hid their own social graph stay visible
-        // to themselves and to this list's owner, while dropping out for anyone
-        // else browsing the list.
-        match kind {
-            FollowList::Followers => {
-                follow::followers_page(&state.pool, account.id, offset, LIMIT, viewer_id).await?
-            }
-            FollowList::Following => {
-                follow::following_page(&state.pool, account.id, offset, LIMIT, viewer_id).await?
-            }
-        }
+        kind.ids(state, account.id, viewer_id, offset, query, locale)
+            .await?
     };
+    let more = i64::try_from(ids.len()).is_ok_and(|n| n > LIMIT);
+    if more {
+        ids.pop();
+    }
     let accounts =
         render_accounts_by_ids(&state.pool, &state.config.domain, &ids, viewer_id).await?;
-
     let account_value =
         account_json(&state.pool, &state.config.domain, &account, viewer_id).await?;
     let profile = view::Account(&account_value);
-    let acct = profile.acct().to_owned();
-    let locale = session.as_ref().map_or(request_locale, |user| user.locale);
-    let mut name_args = FluentArgs::new();
-    name_args.set("name", profile.name());
+    let mut args = FluentArgs::new();
+    args.set("name", profile.name());
+    args.set("query", query);
     let (title, active_followers) = match kind {
-        FollowList::Followers => (locale.text_with("profile-followers-of", &name_args), true),
-        FollowList::Following => (locale.text_with("profile-follows", &name_args), false),
+        FollowList::Followers => (locale.text_with("profile-followers-of", &args), true),
+        FollowList::Following => (locale.text_with("profile-follows", &args), false),
     };
-    let full = ids.len() >= usize::try_from(LIMIT).unwrap_or(usize::MAX);
+    let path = profile.profile_path();
+    let followers = format!("{path}/followers");
+    let following = format!("{path}/following");
     let base = if active_followers {
-        format!("/@{acct}/followers")
+        &followers
     } else {
-        format!("/@{acct}/following")
+        &following
     };
     let body = html! {
         section.column {
             header.profile__back {
-                a href=(profile.profile_path()) { "← " (profile.name()) }
+                a href=(&path) { "← " (profile.name()) }
             }
-            (view::tab_strip(&locale.text("profile-follow-lists"), &[
-                view::Tab::new(&format!("/@{acct}/followers"),
-                    &locale.text("profile-followers"), active_followers),
-                view::Tab::new(&format!("/@{acct}/following"),
-                    &locale.text("profile-following"), !active_followers),
-            ]))
+            div.follow-list-tools {
+                (view::tab_strip(&locale.text("profile-follow-lists"), &[
+                    view::Tab::new(&follow_list_link(&followers, query, None),
+                        &locale.text("profile-followers"), active_followers),
+                    view::Tab::new(&follow_list_link(&following, query, None),
+                        &locale.text("profile-following"), !active_followers),
+                ]))
+                @if !hidden { (follow_list_form(locale, base, active_followers, query)) }
+            }
             @if hidden {
                 p.empty { (locale.text("profile-follow-list-hidden")) }
             } @else if accounts.is_empty() {
-                p.empty { (locale.text("profile-nobody-yet")) }
+                p.empty {
+                    @if query.is_empty() {
+                        (locale.text("profile-nobody-yet"))
+                    } @else {
+                        (locale.text_with("page-search-empty", &args))
+                    }
+                }
             } @else {
                 div.account-list data-paged {
                     @for found in &accounts {
@@ -2892,9 +2996,9 @@ async fn account_list(
                     }
                 }
             }
-            @if full {
+            @if more {
                 nav.pager {
-                    a.pager__more href=(format!("{base}?offset={}", offset + LIMIT)) {
+                    a.pager__more href=(follow_list_link(base, query, Some(offset.saturating_add(LIMIT)))) {
                         (locale.text("page-load-more"))
                     }
                 }
@@ -2934,7 +3038,7 @@ pub async fn thread(
                 &handle,
                 &uri,
                 FollowList::Followers,
-                page.offset,
+                &page,
             )
             .await;
         }
@@ -2946,7 +3050,7 @@ pub async fn thread(
                 &handle,
                 &uri,
                 FollowList::Following,
-                page.offset,
+                &page,
             )
             .await;
         }

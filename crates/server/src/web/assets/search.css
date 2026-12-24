@@ -25,6 +25,28 @@
   align-items: stretch;
   & > button { padding-inline: var(--space-5); }
 }
+.follow-list-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  & .nav-select { margin: 0; padding: 0; border: 0; }
+}
+.follow-list-search {
+  container: follow-search / inline-size;
+  flex: 1 1 25rem;
+  min-inline-size: 0;
+  & input { min-inline-size: 0; }
+  & .button--quiet { padding-inline: var(--space-3); font-size: var(--text-lg); }
+  & > button { padding-inline: var(--space-3); }
+  & > button svg { display: none; }
+}
+@container follow-search (max-width: 24rem) {
+  .follow-list-search > button { inline-size: 3rem; padding-inline: 0; }
+  .follow-list-search > button svg { display: block; margin-inline: auto; }
+  .follow-list-search > button span, .follow-list-search .find-input > svg { display: none; }
+  .follow-list-search .find-input > input { padding-inline: var(--space-3); }
+}
 .find-input {
   position: relative;
   display: flex;
