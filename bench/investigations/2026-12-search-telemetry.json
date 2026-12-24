@@ -1,0 +1,21 @@
+{
+  "method": "Separate local debug-level run, 3 x 334 requests per case after warmup. Includes login and pager setup, warm-up and all matching modes. The pool measurement includes the beginning of the transaction. Connections in use is an instantaneous snapshot at admission, not a continuous pool trace.",
+  "all": {
+    "queue_us": {"n": 3010, "p50": 1.0, "p95": 2, "max": 17},
+    "begin_pool_us": {"n": 3010, "p50": 86.0, "p95": 142, "max": 314},
+    "connections_in_use": {"n": 3010, "p50": 1.0, "p95": 2, "max": 6},
+    "retrieval_posts_us": {"n": 1, "p50": 29936, "p95": 29936, "max": 29936},
+    "settings_matching_us": {"n": 5015, "p50": 118, "p95": 141, "max": 1476},
+    "retrieval_all_us": {"n": 2006, "p50": 64408.5, "p95": 70872, "max": 131218},
+    "retrieval_settings_us": {"n": 2006, "p50": 1.0, "p95": 2, "max": 7},
+    "retrieval_all_suggestion_us": {"n": 1003, "p50": 1737, "p95": 2068, "max": 4173}
+  },
+  "counts": {"limited": 1003},
+  "measured_settings_only_us": {
+    "mixed": {"n": 1002, "p50": 119.0, "p95": 142, "max": 208},
+    "common": {"n": 1002, "p50": 122.0, "p95": 152, "max": 223},
+    "setting": {"n": 1002, "p50": 110.0, "p95": 127, "max": 196},
+    "setting-miss": {"n": 1002, "p50": 97.0, "p95": 109, "max": 173},
+    "suggest": {"n": 1002, "p50": 125.0, "p95": 146, "max": 254}
+  }
+}

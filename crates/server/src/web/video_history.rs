@@ -60,9 +60,9 @@ pub async fn settings(State(state): State<AppState>, user: WebUser) -> Result<Re
         p {(l.text("video-history-privacy"))}
         form.settings-form method="post" action="/web/videos/settings" {
             input type="hidden" name="csrf" value=(user.csrf);
-            label.settings-toggle {input type="checkbox" name="p2p_enabled" value="1" checked[prefs.p2p_enabled] aria-describedby="video-p2p-hint"; span.settings-toggle__label {(l.text("status-p2p-enabled"))}}
+            label.settings-toggle id="setting-p2p-enabled" {input type="checkbox" name="p2p_enabled" value="1" checked[prefs.p2p_enabled] aria-describedby="video-p2p-hint"; span.settings-toggle__label {(l.text("status-p2p-enabled"))}}
             p.settings-field__hint id="video-p2p-hint" {(l.text("status-p2p-explanation")) " " (l.text("video-p2p-settings-hint"))}
-            label.settings-toggle {input type="checkbox" name="history_enabled" value="1" checked[enabled] aria-describedby="history-disable-hint"; span.settings-toggle__label {(l.text("video-history-enable"))}}
+            label.settings-toggle id="setting-history-enabled" {input type="checkbox" name="history_enabled" value="1" checked[enabled] aria-describedby="history-disable-hint"; span.settings-toggle__label {(l.text("video-history-enable"))}}
             p.settings-field__hint id="history-disable-hint" {(l.text("video-history-disable-hint"))}
             button type="submit" {(l.text("video-history-save-settings"))}
         }

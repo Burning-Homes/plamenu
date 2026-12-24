@@ -25,12 +25,25 @@ pub async fn search(
         "SELECT e.id,e.kind FROM discovery_entries e JOIN discovery_sources s ON s.id=e.source_id
          LEFT JOIN discovery_actor_labels a ON a.uri=e.actor_uri
          WHERE e.kind=ANY($1) AND e.state='active' AND e.valid_until>now() AND s.enabled
-         AND (e.canonical_uri=$2 OR to_tsvector('simple',coalesce(e.title,'') || ' ' || coalesce(e.summary,'')) @@ plainto_tsquery('simple',$2)
+         AND ($2='' OR e.canonical_uri=$2 OR to_tsvector('simple',coalesce(e.title,'') || ' ' || coalesce(e.summary,'')) @@ plainto_tsquery('simple',$2)
            OR a.username ILIKE '%' || $2 || '%'
            OR a.username || '@' || split_part(split_part(a.uri,'://',2),'/',1)=ltrim($2,'@!')
            OR EXISTS(SELECT 1 FROM discovery_topics t WHERE t.entry_id=e.id AND t.topic=lower(ltrim($2,'#'))))
          ORDER BY (e.canonical_uri=$2) DESC,e.id DESC LIMIT 200")
         .bind(kinds).bind(term).fetch_all(&state.pool).await.map_err(plamenu_db::DbError::from)?;
+    eligible(state, viewer, &candidates, kinds, limit, offset).await
+}
+
+/// Recheck an ordered set of hints against the current viewer, source,
+/// consent and moderation policy. Web and API retrieval order can differ.
+pub(crate) async fn eligible(
+    state: &AppState,
+    viewer: i64,
+    candidates: &[(i64, String)],
+    kinds: &[&str],
+    limit: usize,
+    offset: i64,
+) -> Result<Vec<db::Entry>, ApiError> {
     if candidates.is_empty() {
         return Ok(Vec::new());
     }

@@ -1096,3 +1096,78 @@ async fn saved_post_journey_scans_in_batches_and_only_invalidates_visited_entrie
         "denied"
     );
 }
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn web_search_filters_and_seeks_cached_hints_before_the_policy_window(pool: PgPool) {
+    use std::collections::BTreeSet;
+
+    let f = fixture(pool.clone()).await;
+    let member = session(&f.state).await;
+    let actor = format!("{ORIGIN}/users/author");
+    sqlx::query("UPDATE discovery_sources SET enabled=true, canonical_uri=origin||'/actor', verified_at=now(), valid_until=now()+interval '1 day' WHERE id=$1")
+        .bind(f.source).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO discovery_entries(id,canonical_uri,source_id,kind,actor_uri,policy_revision,discoverable,indexable,visibility,title,summary,verified_at,valid_until)
+        VALUES(501,$1,$2,'profile',$1,1,'allow','allow','public','Author','Profile summary',now(),now()+interval '1 day')")
+        .bind(&actor).bind(f.source).execute(&pool).await.unwrap();
+    sqlx::query("INSERT INTO discovery_entries(id,canonical_uri,source_id,kind,actor_uri,policy_revision,discoverable,indexable,visibility,title,summary,language,published_at,verified_at,valid_until)
+        SELECT n,$1||'/posts/'||n,$2,'post',$1,1,'allow','allow','public',CASE WHEN n=1 THEN 'Orchid' ELSE 'Post '||n END,
+        CASE WHEN n=2 THEN 'Orchid nightly' WHEN n=3 THEN 'Iris flower' ELSE 'An orchid' END,
+        CASE WHEN n<86 THEN 'en' ELSE 'ru' END,now()-make_interval(days=>310-n),now(),now()+interval '1 day'
+        FROM generate_series(1,310) n")
+        .bind(&actor).bind(f.source).execute(&pool).await.unwrap();
+
+    let requests = f.peer.requests.lock().unwrap().len();
+    let (_, _, all) = request(&f.state, &member, "GET", "/search?q=orchid", &[]).await;
+    assert!(
+        all.contains("/web/discover/1/open"),
+        "an old exact title should beat new summary matches"
+    );
+    let (_, _, first) = request(
+        &f.state,
+        &member,
+        "GET",
+        "/search?scope=posts&q=orchid+source:discover+sort:oldest",
+        &[],
+    )
+    .await;
+    assert!(
+        first.find("/web/discover/1/open").unwrap() < first.find("/web/discover/2/open").unwrap()
+    );
+    let mut path=Some("/search?scope=posts&q=(orchid+OR+iris)+-nightly+language:en+source:discover+server:posts-test.onion".to_string());
+    let mut seen = BTreeSet::new();
+    let item = regex::Regex::new(r"/web/discover/(\d+)/open").unwrap();
+    let more = regex::Regex::new(r#"href="(/search\?[^"]*cursor=[^"]+)""#).unwrap();
+    while let Some(href) = path.take() {
+        let (status, _, body) = request(&f.state, &member, "GET", &href, &[]).await;
+        assert_eq!(status, StatusCode::OK);
+        assert!(!body.contains("data-incomplete") && !body.contains("settings__error"));
+        let before = seen.len();
+        for hit in item.captures_iter(&body) {
+            let id = hit[1].parse::<i64>().unwrap();
+            assert!(seen.insert(id), "duplicate hint {id}");
+        }
+        assert!(seen.len() > before);
+        path = more.captures(&body).map(|c| c[1].replace("&amp;", "&"));
+    }
+    assert_eq!(seen, (1..=85).filter(|n| *n != 2).collect());
+    assert_eq!(
+        requests,
+        f.peer.requests.lock().unwrap().len(),
+        "a keyword must stay local"
+    );
+
+    sqlx::query("UPDATE discovery_sources SET enabled=false WHERE id=$1")
+        .bind(f.source)
+        .execute(&pool)
+        .await
+        .unwrap();
+    let (_, _, disabled) = request(
+        &f.state,
+        &member,
+        "GET",
+        "/search?scope=posts&q=orchid+source:discover",
+        &[],
+    )
+    .await;
+    assert!(!disabled.contains("/web/discover/1/open"));
+}

@@ -72,14 +72,14 @@ pub async fn index(
             form.admin-history__card method="post" action="/web/admin/remote-history" {
                 input type="hidden" name="csrf" value=(admin.user.csrf);
                 h3 { (admin.user.locale.text("staff-hydration-policy")) }
-                label.admin-check {
+                label.admin-check id="setting-enabled" {
                     input type="checkbox" name="enabled" value="1" checked[settings.enabled];
                     span { strong { (admin.user.locale.text("staff-enable-remote-history-hydration")) } }
                 }
                 p.settings-field__hint {
                     (admin.user.locale.text("staff-the-kill-switch-stops-new-claims-immediately-queued-jobs-remain"))
                 }
-                label {
+                label id="setting-retention-days" {
                     (admin.user.locale.text("staff-cold-history-retention"))
                     span.admin-history__number {
                         input type="number" name="retention_days" min="1" max="3650"
@@ -90,7 +90,7 @@ pub async fn index(
                         (admin.user.locale.text("staff-posts-involved-in-local-interactions-and-conversations-are-preserved"))
                     }
                 }
-                label.admin-check {
+                label.admin-check id="setting-bare-iri-enabled" {
                     input type="checkbox" name="bare_iri_enabled" value="1"
                         checked[settings.bare_iri_enabled];
                     span { strong { (admin.user.locale.text("staff-resolve-bare-item-iris")) } }

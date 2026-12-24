@@ -50,7 +50,7 @@ fn sessions_section(
     let current = user.current.token_id;
     html! {
         section.settings-form__group {
-            h3 { (locale.text("security-sessions-title")) }
+            h3 id="setting-session-list" { (locale.text("security-sessions-title")) }
             p.settings-field__hint { (locale.text("security-sessions-hint")) }
             (view::data_table(&html! {
                 thead {
@@ -108,7 +108,7 @@ fn apps_section(
 ) -> Html {
     html! {
         section.settings-form__group {
-            h3 { (locale.text("security-apps-title")) }
+            h3 id="setting-authorized-apps" { (locale.text("security-apps-title")) }
             p.settings-field__hint { (locale.text("security-apps-hint")) }
             @if apps.is_empty() {
                 p.settings__saved role="status" { (locale.text("security-apps-empty")) }
@@ -175,7 +175,7 @@ pub(super) fn scopes_badges(scopes: &str) -> Html {
 fn history_section(history: &[LoginActivity], clock: &ViewerClock, locale: Locale) -> Html {
     html! {
         section.settings-form__group {
-            h3 { (locale.text("security-history-title")) }
+            h3 id="setting-auth-history" { (locale.text("security-history-title")) }
             p.settings-field__hint { (locale.text("security-history-hint")) }
             @if history.is_empty() {
                 p.settings__saved role="status" { (locale.text("security-history-empty")) }

@@ -10,13 +10,15 @@ use axum::{
 use maud::html;
 use plamenu_db::notification_delivery::{self, Preference};
 pub(crate) fn label(l: Locale, kind: &str) -> String {
-    if let Some(event) = kind.strip_prefix("plamenu:actor.") {
-        return l.text(&format!("actor-notification-kind-{event}"));
-    }
+    l.text(message_key(kind))
+}
+
+/// The form and the search directory share a single vocabulary.
+pub(super) fn message_key(kind: &str) -> &'static str {
     if let Some((_, key, _)) = settings::PUSH_ALERTS.iter().find(|(k, _, _)| *k == kind) {
-        return l.text(key);
+        return key;
     }
-    l.text(match kind {
+    match kind {
         "severed_relationships" => "notification-delivery-severed",
         "moderation_warning" => "notification-delivery-moderation",
         "annual_report" => "notification-delivery-annual",
@@ -25,7 +27,7 @@ pub(crate) fn label(l: Locale, kind: &str) -> String {
         "added_to_collection" => "notification-delivery-collection-added",
         "collection_update" => "notification-delivery-collection-update",
         _ => "page-notifications",
-    })
+    }
 }
 pub async fn page(State(state): State<AppState>, user: WebUser) -> Result<Response, ApiError> {
     user.current.require_scope("read:notifications")?;
@@ -39,7 +41,7 @@ pub async fn page(State(state): State<AppState>, user: WebUser) -> Result<Respon
         p{a href="/settings/push"{(l.text("settings-push-title"))}" · " a href="/notifications/inbox"{(l.text("page-notifications"))}}
         form.settings-form method="post" action="/web/settings/notification-delivery" {
             input type="hidden" name="csrf" value=(user.csrf);
-            @for p in preferences {fieldset {
+            @for p in preferences {fieldset id=(super::search::anchor(&p.kind)) {
                 legend{(label(l,&p.kind))}
                 @for (channel,key,checked) in [("in_app","notification-delivery-in-app",p.in_app),("email","notification-delivery-email",p.email),("email_digest","notification-delivery-digest",p.email_digest)] {
                     label {input type="checkbox" name=(format!("{channel}:{}",p.kind)) value="true" checked[checked]; " "(l.text(key))}

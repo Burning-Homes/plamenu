@@ -369,6 +369,9 @@ impl Drop for InflightGuard {
 
 #[derive(Clone)]
 pub struct AppState {
+    /// Reserve pool capacity for interactively reading and writing while
+    /// expensive full-text queries run. No search holds a permit during HTTP.
+    pub(crate) search_capacity: Arc<tokio::sync::Semaphore>,
     pub pool: PgPool,
     pub config: Arc<Config>,
     pub federation: Arc<dyn FederationApi>,
@@ -482,6 +485,9 @@ impl AppState {
             None
         };
         Ok(Self {
+            search_capacity: Arc::new(tokio::sync::Semaphore::new(
+                (pool.options().get_max_connections() as usize / 3).clamp(1, 6),
+            )),
             pool,
             config: Arc::new(config),
             federation,

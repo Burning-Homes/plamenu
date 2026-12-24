@@ -15,7 +15,8 @@ use maud::{Html, html};
 
 const APP_CSS: &str = concat!(
     include_str!("assets/palette.css"),
-    include_str!("assets/app.css")
+    include_str!("assets/app.css"),
+    include_str!("assets/search.css")
 );
 const BROWSER_RUNTIME: &str = include_str!("assets/fluent-runtime.min.js");
 const BROWSER_EN: &str = include_str!("locales/en-US/browser.ftl");
@@ -49,7 +50,11 @@ pub async fn browser_messages(
         .into_response()
 }
 
-const APP_JS: &str = include_str!("assets/app.js");
+const APP_JS: &str = concat!(
+    include_str!("assets/search.js"),
+    "\n",
+    include_str!("assets/app.js")
+);
 /// ALTCHA widget v3.2.3, pinned and vendored from the official npm package.
 /// Kept separate because only the sign-up page needs its Web Component and
 /// workers; ordinary browsing should not download CAPTCHA code.

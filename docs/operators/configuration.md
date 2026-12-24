@@ -95,6 +95,13 @@ Configure the relay, restart Plamenu, and test delivery before allowing those
 workflows. Keep relay credentials out of version control and limit the sender's
 permissions at the provider.
 
+## Web search
+
+Use the optional `[web_search]` table to limit the new interface to a group
+of local usernames, disable suggestions or live refresh, or turn off expensive
+previews. See [Search controls and operations](search.md) for a rollout example,
+migration checks and fallback behavior.
+
 ## Optional services
 
 | Section or key | Configure when… |

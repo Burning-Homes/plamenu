@@ -47,7 +47,8 @@ fn parse(raw: &str) -> Query<'_> {
     result
 }
 
-fn property(value: &str) -> &'static str {
+#[must_use]
+pub fn property(value: &str) -> &'static str {
     match value {
         "image" => {
             "EXISTS(SELECT 1 FROM media_attachments m WHERE m.status_id=c.id AND m.kind='image')"
@@ -138,7 +139,16 @@ fn filter(sql: &mut QueryBuilder<Postgres>, key: &str, value: &str, domains: &[&
     }
 }
 
-const LIBRARY: &str = r"(
+/// Shared by both the compatibility API and the first-party search. The
+/// aliases c (post), a (author) and i (request) have the same meaning in both.
+pub const VISIBLE: &str = r"AND NOT account_hidden(i.viewer,c.account_id)
+        AND (c.visibility IN ('public','unlisted') OR c.account_id=i.viewer
+            OR (c.visibility='local' AND (a.domain IS NULL OR a.portable))
+            OR (c.visibility='private' AND EXISTS (SELECT 1 FROM follows f WHERE f.account_id=i.viewer
+                AND f.target_account_id=c.account_id AND NOT f.pending))
+            OR EXISTS (SELECT 1 FROM status_mentions m WHERE m.status_id=c.id AND m.account_id=i.viewer))";
+
+pub const LIBRARY: &str = r"(
     c.account_id=i.viewer
     OR EXISTS(SELECT 1 FROM status_mentions m WHERE m.account_id=i.viewer AND m.status_id=c.id)
     OR EXISTS(SELECT 1 FROM favourites f WHERE f.account_id=i.viewer AND f.status_id=c.id)
@@ -149,30 +159,31 @@ const LIBRARY: &str = r"(
     OR EXISTS(SELECT 1 FROM polls p JOIN poll_votes v ON v.poll_id=p.id
               WHERE p.status_id=c.id AND v.account_id=i.viewer)
 )";
-const PUBLIC: &str = "(c.visibility='public' AND a.indexable)";
+pub const PUBLIC: &str = "(c.visibility='public' AND a.indexable)";
 
 // The auxiliary index scans only seed candidates. Recheck the complete
 // document so words can be in different fields and exclusions apply to all.
-const MATCHES: &str = r"
-, matches AS (
+pub const BODY_MATCHES: &str = r"
     SELECT s.id FROM statuses s, input i
     WHERE s.reblog_of_id IS NULL AND s.deleted_at IS NULL -- STUBFILTER
       AND s.ingest_provenance <> 'history'
       AND to_tsvector('simple',s.content) @@ i.query
-    UNION
+";
+pub const AUXILIARY_MATCHES: &str = r"
+    UNION ALL
     SELECT s.id FROM statuses s,input i
     WHERE s.reblog_of_id IS NULL AND s.deleted_at IS NULL -- STUBFILTER
       AND s.ingest_provenance <> 'history' AND (s.title IS NOT NULL OR s.spoiler_text <> '')
       AND to_tsvector('simple',coalesce(s.title,'') || ' ' || s.spoiler_text) @@ i.seed
-    UNION
+    UNION ALL
     SELECT m.status_id FROM media_attachments m,input i
     WHERE m.status_id IS NOT NULL AND m.description IS NOT NULL
       AND to_tsvector('simple',m.description) @@ i.seed
-    UNION
+    UNION ALL
     SELECT p.status_id FROM polls p,input i
     WHERE to_tsvector('simple',poll_search_text(p.options)) @@ i.seed
-)";
-const DOCUMENT: &str = r" AND i.query @@ to_tsvector('simple',concat_ws(' ',c.spoiler_text,c.title,c.content,
+) indexed_documents ORDER BY id DESC)";
+pub const DOCUMENT: &str = r" AND i.query @@ to_tsvector('simple',concat_ws(' ',c.spoiler_text,c.title,c.content,
         (SELECT poll_search_text(p.options) FROM polls p WHERE p.status_id=c.id),
         (SELECT string_agg(m.description,' ' ORDER BY m.id) FROM media_attachments m WHERE m.status_id=c.id)))";
 
@@ -192,12 +203,33 @@ pub(super) async fn run(
     sql.push_bind(p.viewer).push("::bigint viewer, websearch_to_tsquery('simple',")
         .push_bind(text.clone()).push(") query, (SELECT string_agg(quote_literal(word),' | ')::tsquery FROM unnest(tsvector_to_array(to_tsvector('simple',")
         .push_bind(text).push("))) AS words(word)) seed)");
+    // DISTINCT ON streams keys from the one descending sort. Hashing the
+    // full union and then sorting it again spills on common search terms.
+    // The lateral lookups keep that order through both eligibility checks,
+    // so a page can stop early without moving the existing candidate bound.
     if words {
-        sql.push(MATCHES);
+        sql.push(", matches AS (SELECT DISTINCT ON (id) id FROM (")
+            .push(BODY_MATCHES)
+            .push(AUXILIARY_MATCHES);
     }
-    sql.push(", candidates AS MATERIALIZED (SELECT c.id FROM statuses c JOIN accounts a ON a.id=c.account_id ");
-    if words {
-        sql.push(" JOIN matches hits ON hits.id=c.id ");
+    let stream = words
+        && p.account_id.is_none()
+        && parsed.filters.is_empty()
+        && parsed.scope != Some("library");
+    sql.push(", candidates AS NOT MATERIALIZED (");
+    if stream {
+        sql.push(
+            "SELECT hits.id FROM matches hits
+            JOIN LATERAL (SELECT id,deleted_at,reblog_of_id,ingest_provenance,visibility,account_id
+                FROM statuses WHERE id=hits.id OFFSET 0) c ON true
+            JOIN LATERAL (SELECT id,portable,domain,indexable,deleted_at,suspended_at
+                FROM accounts WHERE id=c.account_id OFFSET 0) a ON true",
+        );
+    } else {
+        sql.push("SELECT c.id FROM statuses c JOIN accounts a ON a.id=c.account_id ");
+        if words {
+            sql.push(" JOIN matches hits ON hits.id=c.id ");
+        }
     }
     sql.push(
         " CROSS JOIN input i WHERE c.reblog_of_id IS NULL AND c.deleted_at IS NULL -- STUBFILTER
@@ -228,19 +260,14 @@ pub(super) async fn run(
     if parsed.scope != Some("public") {
         sql.push(LIBRARY);
     }
-    sql.push(") ORDER BY c.id DESC LIMIT ").push_bind(SEARCH_CANDIDATES).push(")
-        SELECT c.id,c.uri,c.account_id,c.content,c.created_at,c.updated_at,c.visibility,
+    sql.push(if stream { ") ORDER BY hits.id DESC LIMIT " } else { ") ORDER BY c.id DESC LIMIT " })
+        .push_bind(SEARCH_CANDIDATES).push(")
+        SELECT result.* FROM candidates hit JOIN LATERAL (SELECT c.id,c.uri,c.account_id,c.content,c.created_at,c.updated_at,c.visibility,
                c.in_reply_to_id,c.reblog_of_id,c.edited_at,c.spoiler_text,c.sensitive,
                c.language,c.url,c.quote_approval_policy,c.application_id,c.title,c.object_type,c.external_url
-        FROM candidates hit JOIN statuses c ON c.id=hit.id
-        JOIN accounts a ON a.id=c.account_id CROSS JOIN input i
-        WHERE c.deleted_at IS NULL -- STUBFILTER
-        AND NOT account_hidden(i.viewer,c.account_id)
-        AND (c.visibility IN ('public','unlisted') OR c.account_id=i.viewer
-            OR (c.visibility='local' AND (a.domain IS NULL OR a.portable))
-            OR (c.visibility='private' AND EXISTS (SELECT 1 FROM follows f WHERE f.account_id=i.viewer
-                AND f.target_account_id=c.account_id AND NOT f.pending))
-            OR EXISTS (SELECT 1 FROM status_mentions m WHERE m.status_id=c.id AND m.account_id=i.viewer))");
+        FROM statuses c JOIN accounts a ON a.id=c.account_id CROSS JOIN input i
+        WHERE c.id=hit.id AND c.deleted_at IS NULL -- STUBFILTER
+        ").push(VISIBLE);
     // Evaluate domain silences only on the bounded window. Suppressed
     // authors can still be found through an explicit library relationship.
     match parsed.scope {
@@ -257,7 +284,7 @@ pub(super) async fn run(
     if words {
         sql.push(DOCUMENT);
     }
-    sql.push(" ORDER BY c.id DESC LIMIT ")
+    sql.push(" LIMIT 1) result ON true ORDER BY hit.id DESC LIMIT ")
         .push_bind(p.limit)
         .push(" OFFSET ")
         .push_bind(p.offset);

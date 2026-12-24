@@ -3,6 +3,10 @@
 **Apps** hosts shared Webxdc sessions: small packaged applications whose
 participants exchange updates. A saved app and a running session are separate.
 
+Use [Search → Apps](discovery.md) to find a package by name, description or
+category. Choose **My sessions** to look for a session by name. Session
+updates and app data are excluded from search.
+
 1. Open **Apps → Create session**.
 2. Choose a personal or instance app, or upload a `.xdc` package.
 3. Give the session a name and description. Under **Advanced settings**, choose

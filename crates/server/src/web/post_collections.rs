@@ -436,6 +436,7 @@ pub async fn show(
             @else if !c.local && user.is_some(){a href=(format!("{path}?refresh=1")){(l.text("pc-refresh"))}}
         }
         (collection_header(&c, &owner, &state.config.domain, l))
+        @if user.is_some(){(super::search::Context::Posts(c.id).link(l))}
         @if q.error.is_some(){p.form-error role="alert"{(l.text("pc-error"))}}
         div.pc-list data-error=(l.text("pc-change-error")) {
             span.visually-hidden role="status" {}

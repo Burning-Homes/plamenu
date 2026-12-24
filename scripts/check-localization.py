@@ -45,7 +45,7 @@ MAUD_SENTENCE = re.compile(
 
 def presentation_bypasses() -> list[str]:
     problems = []
-    for script in ("app.js", "live-broadcast.js", "chat/client.js", "chat/standalone.js",
+    for script in ("app.js", "search.js", "live-broadcast.js", "chat/client.js", "chat/standalone.js",
                    "webxdc-host.js", "music-embed.js", "music-embed-frame.js"):
         path = WEB / "assets" / script
         source = path.read_text()

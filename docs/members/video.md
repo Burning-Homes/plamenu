@@ -4,6 +4,10 @@
 settings. Following a channel subscribes to that channel, separately from its
 owner's personal posts. Anonymous browsing depends on server policy.
 
+For a short captioned recording, open [Search](discovery.md) and choose
+**Videos → Filters**. You can set a duration range, pick a channel and specify
+a caption language. **Published by** refers to the publishing account.
+
 ## Watch privately
 
 Start playback explicitly. Use captions, chapters, written alternatives and

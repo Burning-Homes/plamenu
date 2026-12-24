@@ -1,0 +1,465 @@
+{
+  "description": "Fixed work with two Home readers, two writers and zero or two searchers, plus separate admission and lock tests. No paced load or smaller host run. Individual times are in milliseconds.",
+  "fixed_work_raw_ms": [
+    {
+      "fanout": 1850,
+      "home": {
+        "failures": [],
+        "ms": [132.388, 150.275, 138.413, 149.657, 128.129, 128.421, 135.702, 120.214, 113.573, 111.509, 123.261, 123.779, 113.061, 124.24, 112.838, 112.147, 138.369, 148.229, 148.279, 128.586, 133.717, 140.576, 135.038, 107.952, 124.894, 120.156, 116.502, 123.924, 119.697, 122.401, 111.459, 111.748]
+      },
+      "ok": true,
+      "pair": 0,
+      "post": {
+        "failures": [],
+        "ms": [119.245, 131.282, 117.163, 114.72, 107.412, 113.864, 105.959, 109.362, 122.556, 130.531, 111.35, 114.245, 115.544, 113.489, 105.919, 111.377]
+      },
+      "search": {"failures": [], "ms": []},
+      "searchers": 0,
+      "seconds": 2.031675463,
+      "workers": 4
+    },
+    {
+      "fanout": 1850,
+      "home": {
+        "failures": [],
+        "ms": [165.134, 152.48, 160.677, 169.602, 132.33, 158.831, 134.888, 134.8, 115.018, 116.638, 104.404, 118.601, 117.647, 113.123, 108.308, 89.739, 163.981, 150.529, 161.646, 161.53, 144.266, 155.632, 135.22, 134.774, 116.321, 114.035, 114.963, 116.065, 114.021, 112.929, 102.795, 90.97]
+      },
+      "ok": true,
+      "pair": 0,
+      "post": {
+        "failures": [],
+        "ms": [116.506, 112.174, 123.966, 117.575, 120.267, 127.947, 111.533, 116.343, 117.29, 120.995, 126.026, 118.1, 111.842, 123.721, 112.309, 112.175]
+      },
+      "search": {
+        "failures": [],
+        "ms": [11.509, 173.813, 17.018, 96.263, 84.322, 6.527, 175.545, 12.635, 80.398, 77.848, 7.238, 154.579, 13.69, 88.11, 50.028, 6.46, 184.262, 20.309, 90.947, 87.728, 8.639, 153.799, 13.703, 97.567, 79.53, 9.533, 150.1, 17.342, 87.795, 49.078, 6.326, 135.464]
+      },
+      "searchers": 2,
+      "seconds": 2.0923536,
+      "workers": 4
+    },
+    {
+      "fanout": 1850,
+      "home": {
+        "failures": [],
+        "ms": [151.207, 138.981, 124.212, 126.86, 144.085, 140.218, 134.149, 120.053, 109.388, 102.963, 95.05, 110.571, 84.869, 109.408, 104.754, 95.498, 162.893, 139.19, 140.948, 127.17, 124.707, 129.339, 133.789, 106.68, 113.51, 98.331, 95.572, 86.758, 91.038, 94.499, 87.153, 97.052]
+      },
+      "ok": true,
+      "pair": 1,
+      "post": {
+        "failures": [],
+        "ms": [120.217, 123.097, 110.121, 116.999, 109.505, 116.803, 114.734, 104.737, 120.031, 107.91, 113.935, 121.795, 110.738, 117.306, 119.998, 117.704]
+      },
+      "search": {
+        "failures": [],
+        "ms": [8.607, 166.205, 11.568, 64.195, 57.317, 5.897, 148.449, 15.239, 86.628, 80.646, 3.284, 145.767, 12.021, 82.796, 69.813, 8.852, 152.79, 16.431, 84.024, 77.081, 9.433, 169.682, 13.183, 82.001, 57.766, 7.767, 129.477, 12.662, 78.332, 48.388, 5.995, 136.86]
+      },
+      "searchers": 2,
+      "seconds": 1.892392878,
+      "workers": 4
+    },
+    {
+      "fanout": 1850,
+      "home": {
+        "failures": [],
+        "ms": [128.114, 122.025, 117.225, 113.016, 101.796, 129.362, 115.509, 106.389, 84.39, 85.926, 112.564, 103.495, 84.446, 86.665, 88.278, 95.7, 129.937, 122.819, 113.368, 103.586, 113.494, 107.711, 137.56, 114.915, 103.501, 85.277, 93.807, 88.317, 90.691, 87.18, 96.846, 89.803]
+      },
+      "ok": true,
+      "pair": 1,
+      "post": {
+        "failures": [],
+        "ms": [103.849, 116.505, 108.098, 113.166, 100.597, 110.103, 144.319, 98.163, 104.381, 106.215, 107.705, 117.613, 110.516, 105.204, 137.032, 108.174]
+      },
+      "search": {"failures": [], "ms": []},
+      "searchers": 0,
+      "seconds": 1.678963128,
+      "workers": 4
+    },
+    {
+      "fanout": 1850,
+      "home": {
+        "failures": [],
+        "ms": [141.318, 98.91, 104.956, 93.989, 103.864, 116.004, 120.157, 107.074, 89.187, 88.273, 86.739, 86.592, 103.21, 84.918, 96.062, 94.024, 140.17, 101.359, 102.295, 94.126, 105.106, 117.165, 117.603, 110.193, 87.623, 86.62, 96.136, 88.183, 90.183, 85.133, 88.592, 91.992]
+      },
+      "ok": true,
+      "pair": 2,
+      "post": {
+        "failures": [],
+        "ms": [107.393, 104.356, 101.569, 105.449, 105.045, 106.476, 108.539, 95.258, 107.629, 102.825, 105.297, 103.263, 104.389, 95.707, 102.443, 108.369]
+      },
+      "search": {"failures": [], "ms": []},
+      "searchers": 0,
+      "seconds": 1.615365226,
+      "workers": 4
+    },
+    {
+      "fanout": 1850,
+      "home": {
+        "failures": [],
+        "ms": [150.882, 123.935, 118.238, 129.264, 109.995, 120.454, 131.058, 113.486, 97.977, 84.92, 99.5, 87.397, 84.599, 97.083, 85.48, 86.696, 149.591, 126.637, 119.169, 115.219, 121.462, 130.129, 121.622, 112.304, 96.268, 86.681, 90.662, 87.775, 105.781, 97.569, 85.023, 90.864]
+      },
+      "ok": true,
+      "pair": 2,
+      "post": {
+        "failures": [],
+        "ms": [116.739, 97.981, 113.853, 111.577, 112.972, 109.059, 101.131, 101.695, 116.565, 115.065, 97.313, 104.541, 116.762, 117.153, 97.193, 103.872]
+      },
+      "search": {
+        "failures": [],
+        "ms": [7.76, 156.585, 14.426, 89.83, 51.662, 6.363, 144.948, 8.643, 79.677, 50.695, 6.047, 147.829, 8.244, 83.126, 50.944, 2.908, 165.119, 11.363, 91.109, 48.192, 2.792, 151.754, 8.415, 81.322, 46.532, 2.376, 170.839, 7.248, 70.699, 23.327, 7.576, 133.115]
+      },
+      "searchers": 2,
+      "seconds": 1.7368947000000001,
+      "workers": 4
+    }
+  ],
+  "pressure": {
+    "readers": 5,
+    "disconnect": [
+      {
+        "observed": true,
+        "drained": true,
+        "post_close_ms": 347.63,
+        "recovery": {
+          "posts": {
+            "n": 1,
+            "outcomes": {"ok": 1},
+            "p50_ms": 61.69,
+            "p95_ms": 61.69,
+            "max_ms": 61.69,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 65232,
+            "median_items": 20,
+            "small_sample": true,
+            "ok_p95_ms": 61.69
+          }
+        },
+        "passed": true
+      },
+      {
+        "observed": true,
+        "drained": true,
+        "post_close_ms": 355.95,
+        "recovery": {
+          "posts": {
+            "n": 1,
+            "outcomes": {"ok": 1},
+            "p50_ms": 43.65,
+            "p95_ms": 43.65,
+            "max_ms": 43.65,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 65232,
+            "median_items": 20,
+            "small_sample": true,
+            "ok_p95_ms": 43.65
+          }
+        },
+        "passed": true
+      },
+      {
+        "observed": true,
+        "drained": true,
+        "post_close_ms": 355.65,
+        "recovery": {
+          "posts": {
+            "n": 1,
+            "outcomes": {"ok": 1},
+            "p50_ms": 40.44,
+            "p95_ms": 40.44,
+            "max_ms": 40.44,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 65232,
+            "median_items": 20,
+            "small_sample": true,
+            "ok_p95_ms": 40.44
+          }
+        },
+        "passed": true
+      }
+    ],
+    "pressure": [
+      {
+        "observed": true,
+        "independent": {
+          "setting": {
+            "n": 1,
+            "outcomes": {"ok": 1},
+            "p50_ms": 8.29,
+            "p95_ms": 8.29,
+            "max_ms": 8.29,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 35174,
+            "median_items": 1,
+            "small_sample": true,
+            "ok_p95_ms": 8.29
+          }
+        },
+        "queued": {
+          "posts": {
+            "n": 1,
+            "outcomes": {"partial": 1},
+            "p50_ms": 175.96,
+            "p95_ms": 175.96,
+            "max_ms": 175.96,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 48363,
+            "median_items": 0,
+            "small_sample": true
+          }
+        },
+        "admitted": {
+          "miss": {
+            "n": 5,
+            "outcomes": {"partial": 5},
+            "p50_ms": 366.38,
+            "p95_ms": 371.1,
+            "max_ms": 371.1,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 49466,
+            "median_items": 0,
+            "small_sample": true
+          }
+        },
+        "recovery": {
+          "home": {
+            "n": 1,
+            "outcomes": {"ok": 1},
+            "p50_ms": 424.94,
+            "p95_ms": 424.94,
+            "max_ms": 424.94,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 227283,
+            "median_items": 0,
+            "small_sample": true,
+            "ok_p95_ms": 424.94
+          },
+          "mixed": {
+            "n": 1,
+            "outcomes": {"ok": 1},
+            "p50_ms": 89.1,
+            "p95_ms": 89.1,
+            "max_ms": 89.1,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 42548,
+            "median_items": 11,
+            "small_sample": true,
+            "ok_p95_ms": 89.1
+          },
+          "posts": {
+            "n": 1,
+            "outcomes": {"ok": 1},
+            "p50_ms": 48.15,
+            "p95_ms": 48.15,
+            "max_ms": 48.15,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 65232,
+            "median_items": 20,
+            "small_sample": true,
+            "ok_p95_ms": 48.15
+          },
+          "suggest": {
+            "n": 1,
+            "outcomes": {"ok": 1},
+            "p50_ms": 9.61,
+            "p95_ms": 9.61,
+            "max_ms": 9.61,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 961,
+            "median_items": 0,
+            "small_sample": true,
+            "ok_p95_ms": 9.61
+          }
+        },
+        "passed": true
+      },
+      {
+        "observed": true,
+        "independent": {
+          "setting": {
+            "n": 1,
+            "outcomes": {"ok": 1},
+            "p50_ms": 6.44,
+            "p95_ms": 6.44,
+            "max_ms": 6.44,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 35174,
+            "median_items": 1,
+            "small_sample": true,
+            "ok_p95_ms": 6.44
+          }
+        },
+        "queued": {
+          "posts": {
+            "n": 1,
+            "outcomes": {"partial": 1},
+            "p50_ms": 167.83,
+            "p95_ms": 167.83,
+            "max_ms": 167.83,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 48363,
+            "median_items": 0,
+            "small_sample": true
+          }
+        },
+        "admitted": {
+          "miss": {
+            "n": 5,
+            "outcomes": {"partial": 5},
+            "p50_ms": 359.16,
+            "p95_ms": 363.44,
+            "max_ms": 363.44,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 49466,
+            "median_items": 0,
+            "small_sample": true
+          }
+        },
+        "recovery": {
+          "home": {
+            "n": 1,
+            "outcomes": {"ok": 1},
+            "p50_ms": 155.9,
+            "p95_ms": 155.9,
+            "max_ms": 155.9,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 227283,
+            "median_items": 0,
+            "small_sample": true,
+            "ok_p95_ms": 155.9
+          },
+          "mixed": {
+            "n": 1,
+            "outcomes": {"ok": 1},
+            "p50_ms": 85.02,
+            "p95_ms": 85.02,
+            "max_ms": 85.02,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 42548,
+            "median_items": 11,
+            "small_sample": true,
+            "ok_p95_ms": 85.02
+          },
+          "posts": {
+            "n": 1,
+            "outcomes": {"ok": 1},
+            "p50_ms": 27.96,
+            "p95_ms": 27.96,
+            "max_ms": 27.96,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 65232,
+            "median_items": 20,
+            "small_sample": true,
+            "ok_p95_ms": 27.96
+          },
+          "suggest": {
+            "n": 1,
+            "outcomes": {"ok": 1},
+            "p50_ms": 8.45,
+            "p95_ms": 8.45,
+            "max_ms": 8.45,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 961,
+            "median_items": 0,
+            "small_sample": true,
+            "ok_p95_ms": 8.45
+          }
+        },
+        "passed": true
+      },
+      {
+        "observed": true,
+        "independent": {
+          "setting": {
+            "n": 1,
+            "outcomes": {"ok": 1},
+            "p50_ms": 5.75,
+            "p95_ms": 5.75,
+            "max_ms": 5.75,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 35174,
+            "median_items": 1,
+            "small_sample": true,
+            "ok_p95_ms": 5.75
+          }
+        },
+        "queued": {
+          "posts": {
+            "n": 1,
+            "outcomes": {"partial": 1},
+            "p50_ms": 167.99,
+            "p95_ms": 167.99,
+            "max_ms": 167.99,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 48363,
+            "median_items": 0,
+            "small_sample": true
+          }
+        },
+        "admitted": {
+          "miss": {
+            "n": 5,
+            "outcomes": {"partial": 5},
+            "p50_ms": 358.72,
+            "p95_ms": 358.93,
+            "max_ms": 358.93,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 49466,
+            "median_items": 0,
+            "small_sample": true
+          }
+        },
+        "recovery": {
+          "home": {
+            "n": 1,
+            "outcomes": {"ok": 1},
+            "p50_ms": 131.23,
+            "p95_ms": 131.23,
+            "max_ms": 131.23,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 227283,
+            "median_items": 0,
+            "small_sample": true,
+            "ok_p95_ms": 131.23
+          },
+          "mixed": {
+            "n": 1,
+            "outcomes": {"ok": 1},
+            "p50_ms": 79.87,
+            "p95_ms": 79.87,
+            "max_ms": 79.87,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 42548,
+            "median_items": 11,
+            "small_sample": true,
+            "ok_p95_ms": 79.87
+          },
+          "posts": {
+            "n": 1,
+            "outcomes": {"ok": 1},
+            "p50_ms": 26.41,
+            "p95_ms": 26.41,
+            "max_ms": 26.41,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 65232,
+            "median_items": 20,
+            "small_sample": true,
+            "ok_p95_ms": 26.41
+          },
+          "suggest": {
+            "n": 1,
+            "outcomes": {"ok": 1},
+            "p50_ms": 12.34,
+            "p95_ms": 12.34,
+            "max_ms": 12.34,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 961,
+            "median_items": 0,
+            "small_sample": true,
+            "ok_p95_ms": 12.34
+          }
+        },
+        "passed": true
+      }
+    ]
+  }
+}

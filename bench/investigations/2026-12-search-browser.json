@@ -1,0 +1,438 @@
+{
+  "description": "First = expected actionable element with layout in the DOM. Check the percentage in the viewport separately. Complete = assertions on the list plus two frames when JavaScript is enabled. Each item is a repeated synthetic trial. Stopped during the third Home column round. Only timed trials enter percentiles. Failed interactions appear separately. See the report for interpretation.",
+  "runs": [{"chrome": "159.0.8154.112", "latency_ms": 30, "rounds": 3, "samples_per_round": 334, "observed": 27298, "failures": 758, "reasons": {"interaction": 758}}],
+  "failures_by_case": {
+    "column/control/miss/interaction": 190,
+    "column/control/filtered/interaction": 190,
+    "column/control/mixed/interaction": 189,
+    "column/control/common/interaction": 189
+  },
+  "profiles": {
+    "desktop": {
+      "mixed": {
+        "control": {
+          "first_ms": {"n": 1002, "p50": 280.0, "p95": 360, "max": 778},
+          "complete_ms": {"n": 1002, "p50": 309.0, "p95": 403, "max": 825},
+          "first_by_round_p95_ms": [565, 587, 307],
+          "in_view_pct": 100.0,
+          "median": {"hits": 20.0, "nodes": 2185.0, "width": 608.0, "requests": 40.0, "images": 33.0, "bytes": 222562.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 4,
+          "max_shift": 0
+        },
+        "candidate": {
+          "first_ms": {"n": 1002, "p50": 134.0, "p95": 147, "max": 273},
+          "complete_ms": {"n": 1002, "p50": 160.0, "p95": 179, "max": 321},
+          "first_by_round_p95_ms": [150, 148, 146],
+          "in_view_pct": 100.0,
+          "median": {"hits": 11.0, "nodes": 336.0, "width": 608.0, "requests": 17.0, "images": 9.0, "bytes": 48135.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 0,
+          "max_shift": 0
+        },
+        "p95_delta_ms": -213,
+        "p95_delta_pct": -59.2
+      },
+      "common": {
+        "control": {
+          "first_ms": {"n": 1002, "p50": 250.5, "p95": 280, "max": 1462},
+          "complete_ms": {"n": 1002, "p50": 277.0, "p95": 313, "max": 1504},
+          "first_by_round_p95_ms": [288, 1153, 272],
+          "in_view_pct": 100.0,
+          "median": {"hits": 20.0, "nodes": 2099.0, "width": 608.0, "requests": 21.0, "images": 14.0, "bytes": 206798.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 2,
+          "max_shift": 0
+        },
+        "candidate": {
+          "first_ms": {"n": 1002, "p50": 188.0, "p95": 209, "max": 379},
+          "complete_ms": {"n": 1002, "p50": 214.0, "p95": 243, "max": 415},
+          "first_by_round_p95_ms": [222, 207, 206],
+          "in_view_pct": 100.0,
+          "median": {"hits": 12.0, "nodes": 472.0, "width": 608.0, "requests": 16.0, "images": 8.0, "bytes": 55586.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 0,
+          "max_shift": 0
+        },
+        "p95_delta_ms": -71,
+        "p95_delta_pct": -25.4
+      },
+      "miss": {
+        "control": {
+          "first_ms": {"n": 1002, "p50": 85.0, "p95": 104, "max": 159},
+          "complete_ms": {"n": 1002, "p50": 112.0, "p95": 133, "max": 186},
+          "first_by_round_p95_ms": [106, 116, 97],
+          "in_view_pct": 100.0,
+          "median": {"hits": 0.0, "nodes": 17.0, "width": 608.0, "requests": 8.0, "images": 1.0, "bytes": 30135.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 0,
+          "max_shift": 0
+        },
+        "candidate": {
+          "first_ms": {"n": 1002, "p50": 130.0, "p95": 143, "max": 218},
+          "complete_ms": {"n": 1002, "p50": 157.0, "p95": 174, "max": 239},
+          "first_by_round_p95_ms": [146, 143, 143],
+          "in_view_pct": 100.0,
+          "median": {"hits": 0.0, "nodes": 178.0, "width": 608.0, "requests": 9.0, "images": 1.0, "bytes": 39756.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 0,
+          "max_shift": 0
+        },
+        "p95_delta_ms": 39,
+        "p95_delta_pct": 37.5
+      },
+      "filtered": {
+        "control": {
+          "first_ms": {"n": 1002, "p50": 247.0, "p95": 275, "max": 593},
+          "complete_ms": {"n": 1002, "p50": 277.0, "p95": 307, "max": 623},
+          "first_by_round_p95_ms": [270, 277, 281],
+          "in_view_pct": 100.0,
+          "median": {"hits": 20.0, "nodes": 2039.0, "width": 608.0, "requests": 20.0, "images": 13.0, "bytes": 212829.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 1,
+          "max_shift": 0
+        },
+        "candidate": {
+          "first_ms": {"n": 1002, "p50": 140.0, "p95": 153, "max": 221},
+          "complete_ms": {"n": 1002, "p50": 165.0, "p95": 183, "max": 295},
+          "first_by_round_p95_ms": [153, 154, 153],
+          "in_view_pct": 100.0,
+          "median": {"hits": 20.0, "nodes": 873.0, "width": 608.0, "requests": 29.0, "images": 21.0, "bytes": 72064.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 0,
+          "max_shift": 0.00079
+        },
+        "p95_delta_ms": -122,
+        "p95_delta_pct": -44.4
+      },
+      "setting": {
+        "candidate": {
+          "first_ms": {"n": 1002, "p50": 132.0, "p95": 147, "max": 184},
+          "complete_ms": {"n": 1002, "p50": 158.0, "p95": 177, "max": 214},
+          "first_by_round_p95_ms": [149, 147, 143],
+          "in_view_pct": 100.0,
+          "median": {"hits": 1.0, "nodes": 194.0, "width": 608.0, "requests": 9.0, "images": 1.0, "bytes": 41174.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 0,
+          "max_shift": 0
+        }
+      },
+      "suggestion": {
+        "candidate": {
+          "first_ms": {"n": 1002, "p50": 184.0, "p95": 192, "max": 217},
+          "complete_ms": {"n": 1002, "p50": 216.0, "p95": 225, "max": 249},
+          "first_by_round_p95_ms": [193, 192, 193],
+          "in_view_pct": 100.0,
+          "median": {"hits": 0.0, "nodes": 215.0, "width": 608.0, "requests": 1.0, "images": 0.0, "bytes": 1823.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 0,
+          "max_shift": 0
+        }
+      }
+    },
+    "phone": {
+      "mixed": {
+        "control": {
+          "first_ms": {"n": 1002, "p50": 275.5, "p95": 570, "max": 866},
+          "complete_ms": {"n": 1002, "p50": 305.0, "p95": 615, "max": 910},
+          "first_by_round_p95_ms": [568, 571, 568],
+          "in_view_pct": 100.0,
+          "median": {"hits": 20.0, "nodes": 2185.0, "width": 305.0, "requests": 37.0, "images": 30.0, "bytes": 222562.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 2,
+          "max_shift": 0
+        },
+        "candidate": {
+          "first_ms": {"n": 1002, "p50": 131.0, "p95": 147, "max": 211},
+          "complete_ms": {"n": 1002, "p50": 160.0, "p95": 179, "max": 277},
+          "first_by_round_p95_ms": [148, 146, 147],
+          "in_view_pct": 100.0,
+          "median": {"hits": 11.0, "nodes": 336.0, "width": 305.0, "requests": 16.0, "images": 8.0, "bytes": 48135.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 1,
+          "max_shift": 0
+        },
+        "p95_delta_ms": -423,
+        "p95_delta_pct": -74.2
+      },
+      "common": {
+        "control": {
+          "first_ms": {"n": 1002, "p50": 248.0, "p95": 1124, "max": 1826},
+          "complete_ms": {"n": 1002, "p50": 277.0, "p95": 1169, "max": 1874},
+          "first_by_round_p95_ms": [1141, 1119, 1119],
+          "in_view_pct": 0.0,
+          "median": {"hits": 20.0, "nodes": 2099.0, "width": 305.0, "requests": 13.0, "images": 6.0, "bytes": 206798.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 0,
+          "max_shift": 0
+        },
+        "candidate": {
+          "first_ms": {"n": 1002, "p50": 184.0, "p95": 202, "max": 359},
+          "complete_ms": {"n": 1002, "p50": 212.0, "p95": 232, "max": 401},
+          "first_by_round_p95_ms": [200, 204, 201],
+          "in_view_pct": 100.0,
+          "median": {"hits": 12.0, "nodes": 472.0, "width": 305.0, "requests": 15.0, "images": 7.0, "bytes": 55586.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 0,
+          "max_shift": 0
+        },
+        "p95_delta_ms": -922,
+        "p95_delta_pct": -82.0
+      },
+      "miss": {
+        "control": {
+          "first_ms": {"n": 1002, "p50": 87.0, "p95": 113, "max": 153},
+          "complete_ms": {"n": 1002, "p50": 112.0, "p95": 156, "max": 188},
+          "first_by_round_p95_ms": [113, 115, 109],
+          "in_view_pct": 100.0,
+          "median": {"hits": 0.0, "nodes": 17.0, "width": 305.0, "requests": 7.0, "images": 0.0, "bytes": 30135.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 0,
+          "max_shift": 0
+        },
+        "candidate": {
+          "first_ms": {"n": 1002, "p50": 127.0, "p95": 143, "max": 182},
+          "complete_ms": {"n": 1002, "p50": 155.0, "p95": 169, "max": 228},
+          "first_by_round_p95_ms": [144, 143, 142],
+          "in_view_pct": 100.0,
+          "median": {"hits": 0.0, "nodes": 178.0, "width": 305.0, "requests": 8.0, "images": 0.0, "bytes": 39756.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 0,
+          "max_shift": 0
+        },
+        "p95_delta_ms": 30,
+        "p95_delta_pct": 26.5
+      },
+      "filtered": {
+        "control": {
+          "first_ms": {"n": 1002, "p50": 231.5, "p95": 269, "max": 551},
+          "complete_ms": {"n": 1002, "p50": 276.0, "p95": 297, "max": 584},
+          "first_by_round_p95_ms": [272, 265, 265],
+          "in_view_pct": 100.0,
+          "median": {"hits": 20.0, "nodes": 2039.0, "width": 305.0, "requests": 17.0, "images": 10.0, "bytes": 212829.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 3,
+          "max_shift": 0
+        },
+        "candidate": {
+          "first_ms": {"n": 1002, "p50": 135.0, "p95": 153, "max": 232},
+          "complete_ms": {"n": 1002, "p50": 163.0, "p95": 184, "max": 261},
+          "first_by_round_p95_ms": [154, 154, 152],
+          "in_view_pct": 100.0,
+          "median": {"hits": 20.0, "nodes": 873.0, "width": 305.0, "requests": 25.0, "images": 17.0, "bytes": 72064.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 1,
+          "max_shift": 0.03572
+        },
+        "p95_delta_ms": -116,
+        "p95_delta_pct": -43.1
+      },
+      "setting": {
+        "candidate": {
+          "first_ms": {"n": 1002, "p50": 128.0, "p95": 143, "max": 183},
+          "complete_ms": {"n": 1002, "p50": 157.0, "p95": 170, "max": 227},
+          "first_by_round_p95_ms": [143, 143, 144],
+          "in_view_pct": 100.0,
+          "median": {"hits": 1.0, "nodes": 194.0, "width": 305.0, "requests": 8.0, "images": 0.0, "bytes": 41174.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 1,
+          "max_shift": 0
+        }
+      },
+      "suggestion": {
+        "candidate": {
+          "first_ms": {"n": 1002, "p50": 186.0, "p95": 192, "max": 216},
+          "complete_ms": {"n": 1002, "p50": 218.0, "p95": 225, "max": 249},
+          "first_by_round_p95_ms": [192, 192, 192],
+          "in_view_pct": 100.0,
+          "median": {"hits": 0.0, "nodes": 215.0, "width": 305.0, "requests": 1.0, "images": 0.0, "bytes": 1823.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 0,
+          "max_shift": 0
+        }
+      }
+    },
+    "column": {
+      "mixed": {
+        "control": {
+          "first_ms": {"n": 813, "p50": 256, "p95": 612, "max": 1568},
+          "complete_ms": {"n": 813, "p50": 291, "p95": 645, "max": 1606},
+          "first_by_round_p95_ms": [617, 605, 622],
+          "in_view_pct": 100.0,
+          "median": {"hits": 20, "nodes": 2189, "width": 368, "requests": 32, "images": 31, "bytes": 217614},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 809,
+          "max_shift": 0.01003
+        },
+        "candidate": {
+          "first_ms": {"n": 668, "p50": 127.0, "p95": 159, "max": 238},
+          "complete_ms": {"n": 668, "p50": 161.0, "p95": 192, "max": 270},
+          "first_by_round_p95_ms": [159, 159],
+          "in_view_pct": 100.0,
+          "median": {"hits": 11.0, "nodes": 343.0, "width": 368.0, "requests": 10.0, "images": 8.0, "bytes": 43187.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 4,
+          "max_shift": 0.00267
+        },
+        "p95_delta_ms": -453,
+        "p95_delta_pct": -74.0
+      },
+      "common": {
+        "control": {
+          "first_ms": {"n": 813, "p50": 232, "p95": 1179, "max": 2696},
+          "complete_ms": {"n": 813, "p50": 268, "p95": 1217, "max": 2727},
+          "first_by_round_p95_ms": [1190, 1151, 1198],
+          "in_view_pct": 100.0,
+          "median": {"hits": 20, "nodes": 2103, "width": 368, "requests": 10, "images": 9, "bytes": 201850},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 630,
+          "max_shift": 0.01002
+        },
+        "candidate": {
+          "first_ms": {"n": 668, "p50": 183.0, "p95": 234, "max": 385},
+          "complete_ms": {"n": 668, "p50": 219.0, "p95": 263, "max": 419},
+          "first_by_round_p95_ms": [223, 239],
+          "in_view_pct": 100.0,
+          "median": {"hits": 12.0, "nodes": 479.0, "width": 368.0, "requests": 7.0, "images": 5.0, "bytes": 50638.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 2,
+          "max_shift": 0.00267
+        },
+        "p95_delta_ms": -945,
+        "p95_delta_pct": -80.2
+      },
+      "miss": {
+        "control": {
+          "first_ms": {"n": 812, "p50": 75.0, "p95": 122, "max": 185},
+          "complete_ms": {"n": 812, "p50": 106.0, "p95": 155, "max": 211},
+          "first_by_round_p95_ms": [121, 119, 130],
+          "in_view_pct": 100.0,
+          "median": {"hits": 0.0, "nodes": 21.0, "width": 368.0, "requests": 1.0, "images": 0.0, "bytes": 25187.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 4,
+          "max_shift": 0.00267
+        },
+        "candidate": {
+          "first_ms": {"n": 668, "p50": 122.0, "p95": 150, "max": 210},
+          "complete_ms": {"n": 668, "p50": 156.0, "p95": 185, "max": 246},
+          "first_by_round_p95_ms": [148, 154],
+          "in_view_pct": 100.0,
+          "median": {"hits": 0.0, "nodes": 185.0, "width": 368.0, "requests": 2.0, "images": 0.0, "bytes": 34808.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 0,
+          "max_shift": 0.00267
+        },
+        "p95_delta_ms": 28,
+        "p95_delta_pct": 23.0
+      },
+      "filtered": {
+        "control": {
+          "first_ms": {"n": 812, "p50": 109.0, "p95": 247, "max": 551},
+          "complete_ms": {"n": 812, "p50": 144.0, "p95": 279, "max": 586},
+          "first_by_round_p95_ms": [252, 241, 255],
+          "in_view_pct": 100.0,
+          "median": {"hits": 20.0, "nodes": 2043.0, "width": 368.0, "requests": 12.0, "images": 11.0, "bytes": 207881.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 698,
+          "max_shift": 0.00267
+        },
+        "candidate": {
+          "first_ms": {"n": 668, "p50": 127.0, "p95": 138, "max": 190},
+          "complete_ms": {"n": 668, "p50": 158.0, "p95": 173, "max": 230},
+          "first_by_round_p95_ms": [140, 136],
+          "in_view_pct": 100.0,
+          "median": {"hits": 20.0, "nodes": 880.0, "width": 368.0, "requests": 22.0, "images": 20.0, "bytes": 67116.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 37,
+          "max_shift": 0.00267
+        },
+        "p95_delta_ms": -109,
+        "p95_delta_pct": -44.1
+      },
+      "setting": {
+        "candidate": {
+          "first_ms": {"n": 668, "p50": 131.0, "p95": 152, "max": 185},
+          "complete_ms": {"n": 668, "p50": 160.0, "p95": 185, "max": 222},
+          "first_by_round_p95_ms": [161, 146],
+          "in_view_pct": 100.0,
+          "median": {"hits": 1.0, "nodes": 201.0, "width": 368.0, "requests": 2.0, "images": 0.0, "bytes": 36226.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 1,
+          "max_shift": 0
+        }
+      },
+      "suggestion": {
+        "candidate": {
+          "first_ms": {"n": 668, "p50": 204.0, "p95": 215, "max": 258},
+          "complete_ms": {"n": 668, "p50": 226.0, "p95": 245, "max": 294},
+          "first_by_round_p95_ms": [215, 214],
+          "in_view_pct": 100.0,
+          "median": {"hits": 0.0, "nodes": 222.0, "width": 368.0, "requests": 1.0, "images": 0.0, "bytes": 1823.0},
+          "errors": 0,
+          "overflows": 0,
+          "media_requests": 0,
+          "long_tasks": 0,
+          "max_shift": 0.00267
+        }
+      }
+    }
+  }
+}

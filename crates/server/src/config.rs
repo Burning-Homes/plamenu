@@ -166,6 +166,14 @@ encryption_secret_version = 1
 # limited debugging on an instance whose operators accept that collection.
 # csp_reporting = false
 
+# First-party Search. Leave accounts empty to enable it for all members.
+# [web_search]
+# enabled = true
+# accounts = []
+# suggestions = true
+# live_refresh = true
+# disabled_previews = []  # e.g. ["audio", "collections", "apps", "discover"]
+
 # Optional paired native disks; leave absent for the normal installation.
 # See the native media storage guide before enabling on an existing instance.
 # [media_mirror]
@@ -331,6 +339,40 @@ pub enum ConfigError {
     },
 }
 
+/// First-party web rollout and load controls. Client APIs never consult
+/// these options. A list of accounts limits the full UI to a local cohort.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct WebSearchConfig {
+    pub enabled: bool,
+    pub accounts: Vec<String>,
+    pub suggestions: bool,
+    pub live_refresh: bool,
+    pub disabled_previews: Vec<String>,
+}
+impl Default for WebSearchConfig {
+    fn default() -> Self {
+        Self {
+            enabled: true,
+            accounts: Vec::new(),
+            suggestions: true,
+            live_refresh: true,
+            disabled_previews: Vec::new(),
+        }
+    }
+}
+impl WebSearchConfig {
+    pub(crate) fn available(&self, username: Option<&str>) -> bool {
+        self.enabled
+            && (self.accounts.is_empty()
+                || username
+                    .is_some_and(|name| self.accounts.iter().any(|v| v.eq_ignore_ascii_case(name))))
+    }
+    pub(crate) fn preview(&self, name: &str) -> bool {
+        !self.disabled_previews.iter().any(|v| v == name)
+    }
+}
+
 #[derive(Clone)]
 #[allow(clippy::struct_excessive_bools)]
 pub struct Config {
@@ -352,6 +394,7 @@ pub struct Config {
     /// Operator kill switch. Channels still opt in individually; no tracking IDs.
     pub video_analytics: bool,
     pub announcement_reactions: bool,
+    pub web_search: WebSearchConfig,
     pub ignored_server_checks: Vec<String>,
     pub opt_in_server_recommendation: bool,
     pub opt_in_server_directory: bool,
@@ -719,6 +762,7 @@ impl std::fmt::Debug for Config {
             .field("native_video", &self.native_video)
             .field("music", &self.music)
             .field("notifications", &self.notifications)
+            .field("web_search", &self.web_search)
             .field("music_local_roots", &self.music_local_roots)
             .field("video_offload", &self.video_offload)
             .field("ffmpeg_path", &self.ffmpeg_path)
@@ -837,6 +881,7 @@ struct FileConfig {
     video_redundancy: Option<VideoRedundancyConfig>,
     video_analytics: Option<bool>,
     announcement_reactions: Option<bool>,
+    web_search: Option<WebSearchConfig>,
     ignored_server_checks: Option<Vec<String>>,
     opt_in_server_recommendation: Option<bool>,
     opt_in_server_directory: Option<bool>,
@@ -1324,6 +1369,7 @@ impl Config {
                 .transpose()?,
             video_analytics: file.video_analytics.unwrap_or(true),
             announcement_reactions: file.announcement_reactions.unwrap_or(true),
+            web_search: file.web_search.unwrap_or_default(),
             ignored_server_checks: file.ignored_server_checks.unwrap_or_default(),
             opt_in_server_recommendation: file.opt_in_server_recommendation.unwrap_or(false),
             opt_in_server_directory: file.opt_in_server_directory.unwrap_or(false),

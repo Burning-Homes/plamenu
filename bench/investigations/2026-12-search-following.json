@@ -1,0 +1,1186 @@
+{
+  "method": "Repeat direct GET of Posts / Following for bench_dense. Alternating before/after orders AB, BA, AB. New session and first request separate at each restart. 334 following requests per arm per pair, against each of two data sizes (candidate and large). Both versions use schema 236. Compare ordered hashes of up to eight pages with and without a received order, for the sparse and dense accounts in the first pair. Timed attempts require twenty cards. The forced plan samples are separate. See docs/SEARCH_BENCHMARKS.md.",
+  "tuned": "Unbounded read of followed originals, before this change.",
+  "polished": "Prototype limiting by newest IDs before excluding boosts. Rejected.",
+  "indexed": "Following read after excluding boosts and stubs before selecting the newest IDs in both probes.",
+  "polished_comparison": {
+    "combined": {
+      "candidate/tuned": {
+        "n": 1002,
+        "outcomes": {"ok": 1002},
+        "p50_ms": 58.68,
+        "p95_ms": 79.39,
+        "max_ms": 119.38,
+        "queue_p95_ms": 0.0,
+        "median_bytes": 73846.0,
+        "median_items": 20.0,
+        "small_sample": false,
+        "ok_p95_ms": 79.39,
+        "pg_cpu_ms_per_attempt": 81.602,
+        "app_cpu_ms_per_attempt": 3.842
+      },
+      "candidate/polished": {
+        "n": 1002,
+        "outcomes": {"ok": 1002},
+        "p50_ms": 75.72,
+        "p95_ms": 95.29,
+        "max_ms": 151.25,
+        "queue_p95_ms": 0.0,
+        "median_bytes": 73846.0,
+        "median_items": 20.0,
+        "small_sample": false,
+        "ok_p95_ms": 95.29,
+        "pg_cpu_ms_per_attempt": 104.559,
+        "app_cpu_ms_per_attempt": 4.261
+      },
+      "large/tuned": {
+        "n": 1002,
+        "outcomes": {"ok": 1002},
+        "p50_ms": 53.37,
+        "p95_ms": 89.14,
+        "max_ms": 118.59,
+        "queue_p95_ms": 0.0,
+        "median_bytes": 73846.0,
+        "median_items": 20.0,
+        "small_sample": false,
+        "ok_p95_ms": 89.14,
+        "pg_cpu_ms_per_attempt": 76.244,
+        "app_cpu_ms_per_attempt": 3.323
+      },
+      "large/polished": {
+        "n": 1002,
+        "outcomes": {"ok": 1002},
+        "p50_ms": 70.94,
+        "p95_ms": 97.42,
+        "max_ms": 130.72,
+        "queue_p95_ms": 0.0,
+        "median_bytes": 73846.0,
+        "median_items": 20.0,
+        "small_sample": false,
+        "ok_p95_ms": 97.42,
+        "pg_cpu_ms_per_attempt": 94.268,
+        "app_cpu_ms_per_attempt": 3.533
+      }
+    },
+    "runs": [
+      {
+        "seed": "candidate",
+        "build": "tuned",
+        "pair": 0,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 910.84,
+          "p95_ms": 910.84,
+          "max_ms": 910.84,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 910.84
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 59.34,
+            "p95_ms": 81.6,
+            "max_ms": 119.38,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 81.6
+          }
+        },
+        "verification": {
+          "sparse-default": {"count": 160, "distinct": 160, "sha256": "b4262e631a480050db796e35bdb01f4a84d581f1f273ad99f62b9582bb163b20"},
+          "sparse-received": {"count": 160, "distinct": 160, "sha256": "b4262e631a480050db796e35bdb01f4a84d581f1f273ad99f62b9582bb163b20"},
+          "dense-default": {"count": 160, "distinct": 160, "sha256": "7df41d6b24061c10016b794a0e35c7c1cc5bf73a4a363c7011578aaadbd14b8d"},
+          "dense-received": {"count": 160, "distinct": 160, "sha256": "7df41d6b24061c10016b794a0e35c7c1cc5bf73a4a363c7011578aaadbd14b8d"}
+        },
+        "metrics": {"pg_cpu_ms": 27618.692, "app_cpu_ms": 1280.0}
+      },
+      {
+        "seed": "candidate",
+        "build": "polished",
+        "pair": 0,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 588.08,
+          "p95_ms": 588.08,
+          "max_ms": 588.08,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 588.08
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 74.98,
+            "p95_ms": 97.43,
+            "max_ms": 151.25,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 97.43
+          }
+        },
+        "verification": {
+          "sparse-default": {"count": 160, "distinct": 160, "sha256": "b4262e631a480050db796e35bdb01f4a84d581f1f273ad99f62b9582bb163b20"},
+          "sparse-received": {"count": 160, "distinct": 160, "sha256": "b4262e631a480050db796e35bdb01f4a84d581f1f273ad99f62b9582bb163b20"},
+          "dense-default": {"count": 160, "distinct": 160, "sha256": "7df41d6b24061c10016b794a0e35c7c1cc5bf73a4a363c7011578aaadbd14b8d"},
+          "dense-received": {"count": 160, "distinct": 160, "sha256": "7df41d6b24061c10016b794a0e35c7c1cc5bf73a4a363c7011578aaadbd14b8d"}
+        },
+        "metrics": {"pg_cpu_ms": 34402.385, "app_cpu_ms": 1400.0}
+      },
+      {
+        "seed": "candidate",
+        "build": "polished",
+        "pair": 1,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 158.91,
+          "p95_ms": 158.91,
+          "max_ms": 158.91,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 158.91
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 77.74,
+            "p95_ms": 94.02,
+            "max_ms": 105.54,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 94.02
+          }
+        },
+        "verification": {},
+        "metrics": {"pg_cpu_ms": 35684.312, "app_cpu_ms": 1460.0}
+      },
+      {
+        "seed": "candidate",
+        "build": "tuned",
+        "pair": 1,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 126.71,
+          "p95_ms": 126.71,
+          "max_ms": 126.71,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 126.71
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 59.0,
+            "p95_ms": 78.68,
+            "max_ms": 105.66,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 78.68
+          }
+        },
+        "verification": {},
+        "metrics": {"pg_cpu_ms": 27760.871, "app_cpu_ms": 1320.0}
+      },
+      {
+        "seed": "candidate",
+        "build": "tuned",
+        "pair": 2,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 206.09,
+          "p95_ms": 206.09,
+          "max_ms": 206.09,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 206.09
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 57.06,
+            "p95_ms": 77.56,
+            "max_ms": 115.93,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 77.56
+          }
+        },
+        "verification": {},
+        "metrics": {"pg_cpu_ms": 26385.674, "app_cpu_ms": 1250.0}
+      },
+      {
+        "seed": "candidate",
+        "build": "polished",
+        "pair": 2,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 294.52,
+          "p95_ms": 294.52,
+          "max_ms": 294.52,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 294.52
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 74.59,
+            "p95_ms": 95.32,
+            "max_ms": 113.2,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 95.32
+          }
+        },
+        "verification": {},
+        "metrics": {"pg_cpu_ms": 34681.11, "app_cpu_ms": 1410.0}
+      },
+      {
+        "seed": "large",
+        "build": "tuned",
+        "pair": 0,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 1428.77,
+          "p95_ms": 1428.77,
+          "max_ms": 1428.77,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 1428.77
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 54.14,
+            "p95_ms": 88.27,
+            "max_ms": 118.59,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 88.27
+          }
+        },
+        "verification": {
+          "sparse-default": {"count": 160, "distinct": 160, "sha256": "b4262e631a480050db796e35bdb01f4a84d581f1f273ad99f62b9582bb163b20"},
+          "sparse-received": {"count": 160, "distinct": 160, "sha256": "b4262e631a480050db796e35bdb01f4a84d581f1f273ad99f62b9582bb163b20"},
+          "dense-default": {"count": 160, "distinct": 160, "sha256": "7df41d6b24061c10016b794a0e35c7c1cc5bf73a4a363c7011578aaadbd14b8d"},
+          "dense-received": {"count": 160, "distinct": 160, "sha256": "7df41d6b24061c10016b794a0e35c7c1cc5bf73a4a363c7011578aaadbd14b8d"}
+        },
+        "metrics": {"pg_cpu_ms": 25454.807, "app_cpu_ms": 1170.0}
+      },
+      {
+        "seed": "large",
+        "build": "polished",
+        "pair": 0,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 136.32,
+          "p95_ms": 136.32,
+          "max_ms": 136.32,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 136.32
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 71.67,
+            "p95_ms": 96.54,
+            "max_ms": 127.16,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 96.54
+          }
+        },
+        "verification": {
+          "sparse-default": {"count": 160, "distinct": 160, "sha256": "b4262e631a480050db796e35bdb01f4a84d581f1f273ad99f62b9582bb163b20"},
+          "sparse-received": {"count": 160, "distinct": 160, "sha256": "b4262e631a480050db796e35bdb01f4a84d581f1f273ad99f62b9582bb163b20"},
+          "dense-default": {"count": 160, "distinct": 160, "sha256": "7df41d6b24061c10016b794a0e35c7c1cc5bf73a4a363c7011578aaadbd14b8d"},
+          "dense-received": {"count": 160, "distinct": 160, "sha256": "7df41d6b24061c10016b794a0e35c7c1cc5bf73a4a363c7011578aaadbd14b8d"}
+        },
+        "metrics": {"pg_cpu_ms": 31446.678, "app_cpu_ms": 1150.0}
+      },
+      {
+        "seed": "large",
+        "build": "polished",
+        "pair": 1,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 133.9,
+          "p95_ms": 133.9,
+          "max_ms": 133.9,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 133.9
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 69.56,
+            "p95_ms": 97.16,
+            "max_ms": 113.9,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 97.16
+          }
+        },
+        "verification": {},
+        "metrics": {"pg_cpu_ms": 30686.041, "app_cpu_ms": 1160.0}
+      },
+      {
+        "seed": "large",
+        "build": "tuned",
+        "pair": 1,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 143.81,
+          "p95_ms": 143.81,
+          "max_ms": 143.81,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 143.81
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 52.99,
+            "p95_ms": 88.33,
+            "max_ms": 112.47,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 88.33
+          }
+        },
+        "verification": {},
+        "metrics": {"pg_cpu_ms": 25423.17, "app_cpu_ms": 1070.0}
+      },
+      {
+        "seed": "large",
+        "build": "tuned",
+        "pair": 2,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 124.73,
+          "p95_ms": 124.73,
+          "max_ms": 124.73,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 124.73
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 53.19,
+            "p95_ms": 92.56,
+            "max_ms": 101.92,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 92.56
+          }
+        },
+        "verification": {},
+        "metrics": {"pg_cpu_ms": 25518.468, "app_cpu_ms": 1090.0}
+      },
+      {
+        "seed": "large",
+        "build": "polished",
+        "pair": 2,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 152.39,
+          "p95_ms": 152.39,
+          "max_ms": 152.39,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 152.39
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 71.89,
+            "p95_ms": 98.83,
+            "max_ms": 130.72,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 98.83
+          }
+        },
+        "verification": {},
+        "metrics": {"pg_cpu_ms": 32323.359, "app_cpu_ms": 1230.0}
+      }
+    ],
+    "invalid": 0,
+    "instrumented": {
+      "candidate/custom/dense": {
+        "outcome": "ok",
+        "hits": 20,
+        "plans": [
+          {
+            "elapsed_ms": 10.861,
+            "provider": "post",
+            "returned": 1.0,
+            "buffers": {"Shared Hit Blocks": 4205, "Shared Read Blocks": 1117, "Temp Read Blocks": 0, "Temp Written Blocks": 0},
+            "sorts": ["quicksort", "top-N heapsort"],
+            "indexes": ["accounts_pkey", "follows_account_id_target_account_id_key", "idx_follows_target_accepted_page", "idx_statuses_account", "statuses_pkey"],
+            "scan_output": {"statuses": 3359, "follows_account_id_target_account_id_key": 1521, "follows": 1502, "accounts": 1},
+            "removed": {"Rows Removed by Index Recheck": 0, "Rows Removed by Filter": 85}
+          }
+        ]
+      },
+      "candidate/generic/dense": {
+        "outcome": "ok",
+        "hits": 20,
+        "plans": [
+          {
+            "elapsed_ms": 24.54,
+            "provider": "post",
+            "returned": 1.0,
+            "buffers": {"Shared Hit Blocks": 11222, "Shared Read Blocks": 2577, "Temp Read Blocks": 0, "Temp Written Blocks": 0},
+            "sorts": ["quicksort", "top-N heapsort"],
+            "indexes": ["accounts_pkey", "follows_account_id_target_account_id_key", "idx_statuses_account", "statuses_pkey"],
+            "scan_output": {"statuses": 3359, "follows": 3002, "accounts": 1470},
+            "removed": {"Rows Removed by Index Recheck": 0, "Rows Removed by Filter": 104, "Rows Removed by Join Filter": 0}
+          },
+          {
+            "elapsed_ms": 74.356,
+            "provider": "post",
+            "returned": 21.0,
+            "buffers": {"Shared Hit Blocks": 34823, "Shared Read Blocks": 9713, "Temp Read Blocks": 273, "Temp Written Blocks": 274},
+            "sorts": ["external merge", "quicksort"],
+            "indexes": [
+              "accounts_pkey",
+              "favourites_account_id_status_id_key",
+              "follows_account_id_target_account_id_key",
+              "idx_poll_votes_account",
+              "idx_statuses_account",
+              "idx_statuses_account_sort_at",
+              "polls_pkey",
+              "status_mentions_pkey",
+              "statuses_pkey"
+            ],
+            "scan_output": {
+              "statuses": 79538,
+              "favourites": 3000,
+              "bookmarks": 2000,
+              "accounts": 1522,
+              "follows": 1501,
+              "poll_votes": 434,
+              "idx_poll_votes_account": 434,
+              "polls": 434,
+              "status_mentions": 0
+            },
+            "removed": {"Rows Removed by Index Recheck": 0, "Rows Removed by Filter": 7525}
+          }
+        ]
+      },
+      "large/custom/dense": {
+        "outcome": "ok",
+        "hits": 20,
+        "plans": [
+          {
+            "elapsed_ms": 11.041,
+            "provider": "post",
+            "returned": 1.0,
+            "buffers": {"Shared Hit Blocks": 4529, "Shared Read Blocks": 1357, "Temp Read Blocks": 0, "Temp Written Blocks": 0},
+            "sorts": ["quicksort", "top-N heapsort"],
+            "indexes": ["accounts_pkey", "follows_account_id_target_account_id_key", "idx_follows_target_accepted_page", "idx_statuses_account", "statuses_pkey"],
+            "scan_output": {"statuses": 3359, "follows_account_id_target_account_id_key": 1521, "follows": 1502, "accounts": 1},
+            "removed": {"Rows Removed by Index Recheck": 0, "Rows Removed by Filter": 85}
+          },
+          {
+            "elapsed_ms": 111.608,
+            "provider": "post",
+            "returned": 21.0,
+            "buffers": {"Shared Hit Blocks": 24442, "Shared Read Blocks": 10490, "Temp Read Blocks": 273, "Temp Written Blocks": 274},
+            "sorts": ["external merge", "quicksort"],
+            "indexes": [
+              "accounts_pkey",
+              "favourites_account_id_status_id_key",
+              "follows_account_id_target_account_id_key",
+              "idx_status_mentions_account",
+              "idx_statuses_account",
+              "idx_statuses_account_sort_at",
+              "statuses_pkey"
+            ],
+            "scan_output": {
+              "statuses": 79538,
+              "accounts": 61326,
+              "favourites": 3000,
+              "bookmarks": 2000,
+              "follows": 1501,
+              "polls": 1298,
+              "status_mentions": 752,
+              "idx_status_mentions_account": 752,
+              "poll_votes": 434,
+              "idx_statuses_account_sort_at": 50
+            },
+            "removed": {"Rows Removed by Index Recheck": 0, "Rows Removed by Filter": 8184}
+          }
+        ]
+      },
+      "large/generic/dense": {
+        "outcome": "ok",
+        "hits": 20,
+        "plans": [
+          {
+            "elapsed_ms": 23.22,
+            "provider": "post",
+            "returned": 1.0,
+            "buffers": {"Shared Hit Blocks": 11725, "Shared Read Blocks": 2703, "Temp Read Blocks": 0, "Temp Written Blocks": 0},
+            "sorts": ["quicksort", "top-N heapsort"],
+            "indexes": ["accounts_pkey", "follows_account_id_target_account_id_key", "idx_statuses_account", "statuses_pkey"],
+            "scan_output": {"statuses": 3359, "follows": 3002, "accounts": 1470},
+            "removed": {"Rows Removed by Index Recheck": 0, "Rows Removed by Filter": 104, "Rows Removed by Join Filter": 0}
+          },
+          {
+            "elapsed_ms": 65.543,
+            "provider": "post",
+            "returned": 21.0,
+            "buffers": {"Shared Hit Blocks": 27110, "Shared Read Blocks": 8906, "Temp Read Blocks": 273, "Temp Written Blocks": 274},
+            "sorts": ["external merge", "quicksort"],
+            "indexes": [
+              "accounts_pkey",
+              "favourites_account_id_status_id_key",
+              "follows_account_id_target_account_id_key",
+              "idx_poll_votes_account",
+              "idx_status_mentions_account",
+              "idx_statuses_account",
+              "idx_statuses_account_sort_at",
+              "polls_pkey",
+              "statuses_pkey"
+            ],
+            "scan_output": {
+              "statuses": 79538,
+              "favourites": 3000,
+              "bookmarks": 2000,
+              "accounts": 1522,
+              "follows": 1501,
+              "status_mentions": 752,
+              "idx_status_mentions_account": 752,
+              "poll_votes": 434,
+              "idx_poll_votes_account": 434,
+              "polls": 434
+            },
+            "removed": {"Rows Removed by Index Recheck": 0, "Rows Removed by Filter": 7525}
+          }
+        ]
+      }
+    }
+  },
+  "indexed_comparison": {
+    "combined": {
+      "candidate/tuned": {
+        "n": 1002,
+        "outcomes": {"ok": 1002},
+        "p50_ms": 53.59,
+        "p95_ms": 64.8,
+        "max_ms": 91.15,
+        "queue_p95_ms": 0.0,
+        "median_bytes": 73846.0,
+        "median_items": 20.0,
+        "small_sample": false,
+        "ok_p95_ms": 64.8,
+        "pg_cpu_ms_per_attempt": 54.804,
+        "app_cpu_ms_per_attempt": 2.495
+      },
+      "candidate/indexed": {
+        "n": 1002,
+        "outcomes": {"ok": 1002},
+        "p50_ms": 12.73,
+        "p95_ms": 23.27,
+        "max_ms": 48.73,
+        "queue_p95_ms": 0.0,
+        "median_bytes": 73846.0,
+        "median_items": 20.0,
+        "small_sample": false,
+        "ok_p95_ms": 23.27,
+        "pg_cpu_ms_per_attempt": 13.661,
+        "app_cpu_ms_per_attempt": 2.265
+      },
+      "large/tuned": {
+        "n": 1002,
+        "outcomes": {"ok": 1002},
+        "p50_ms": 50.47,
+        "p95_ms": 80.66,
+        "max_ms": 105.51,
+        "queue_p95_ms": 0.0,
+        "median_bytes": 73846.0,
+        "median_items": 20.0,
+        "small_sample": false,
+        "ok_p95_ms": 80.66,
+        "pg_cpu_ms_per_attempt": 55.88,
+        "app_cpu_ms_per_attempt": 2.495
+      },
+      "large/indexed": {
+        "n": 1002,
+        "outcomes": {"ok": 1002},
+        "p50_ms": 12.86,
+        "p95_ms": 23.96,
+        "max_ms": 51.32,
+        "queue_p95_ms": 0.0,
+        "median_bytes": 73846.0,
+        "median_items": 20.0,
+        "small_sample": false,
+        "ok_p95_ms": 23.96,
+        "pg_cpu_ms_per_attempt": 13.838,
+        "app_cpu_ms_per_attempt": 2.275
+      }
+    },
+    "runs": [
+      {
+        "seed": "candidate",
+        "build": "tuned",
+        "pair": 0,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 1088.9,
+          "p95_ms": 1088.9,
+          "max_ms": 1088.9,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 1088.9
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 53.42,
+            "p95_ms": 64.89,
+            "max_ms": 89.84,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 64.89
+          }
+        },
+        "verification": {
+          "sparse-default": {"count": 160, "distinct": 160, "sha256": "b4262e631a480050db796e35bdb01f4a84d581f1f273ad99f62b9582bb163b20"},
+          "sparse-received": {"count": 160, "distinct": 160, "sha256": "b4262e631a480050db796e35bdb01f4a84d581f1f273ad99f62b9582bb163b20"},
+          "dense-default": {"count": 160, "distinct": 160, "sha256": "7df41d6b24061c10016b794a0e35c7c1cc5bf73a4a363c7011578aaadbd14b8d"},
+          "dense-received": {"count": 160, "distinct": 160, "sha256": "7df41d6b24061c10016b794a0e35c7c1cc5bf73a4a363c7011578aaadbd14b8d"}
+        },
+        "metrics": {"pg_cpu_ms": 18293.369, "app_cpu_ms": 830.0}
+      },
+      {
+        "seed": "candidate",
+        "build": "indexed",
+        "pair": 0,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 60.87,
+          "p95_ms": 60.87,
+          "max_ms": 60.87,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 60.87
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 12.7,
+            "p95_ms": 22.74,
+            "max_ms": 48.73,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 22.74
+          }
+        },
+        "verification": {
+          "sparse-default": {"count": 160, "distinct": 160, "sha256": "b4262e631a480050db796e35bdb01f4a84d581f1f273ad99f62b9582bb163b20"},
+          "sparse-received": {"count": 160, "distinct": 160, "sha256": "b4262e631a480050db796e35bdb01f4a84d581f1f273ad99f62b9582bb163b20"},
+          "dense-default": {"count": 160, "distinct": 160, "sha256": "7df41d6b24061c10016b794a0e35c7c1cc5bf73a4a363c7011578aaadbd14b8d"},
+          "dense-received": {"count": 160, "distinct": 160, "sha256": "7df41d6b24061c10016b794a0e35c7c1cc5bf73a4a363c7011578aaadbd14b8d"}
+        },
+        "metrics": {"pg_cpu_ms": 4541.642, "app_cpu_ms": 750.0}
+      },
+      {
+        "seed": "candidate",
+        "build": "indexed",
+        "pair": 1,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 61.39,
+          "p95_ms": 61.39,
+          "max_ms": 61.39,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 61.39
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 12.81,
+            "p95_ms": 25.05,
+            "max_ms": 48.53,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 25.05
+          }
+        },
+        "verification": {},
+        "metrics": {"pg_cpu_ms": 4597.625, "app_cpu_ms": 770.0}
+      },
+      {
+        "seed": "candidate",
+        "build": "tuned",
+        "pair": 1,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 117.26,
+          "p95_ms": 117.26,
+          "max_ms": 117.26,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 117.26
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 54.3,
+            "p95_ms": 64.93,
+            "max_ms": 91.15,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 64.93
+          }
+        },
+        "verification": {},
+        "metrics": {"pg_cpu_ms": 18386.082, "app_cpu_ms": 830.0}
+      },
+      {
+        "seed": "candidate",
+        "build": "tuned",
+        "pair": 2,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 126.74,
+          "p95_ms": 126.74,
+          "max_ms": 126.74,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 126.74
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 53.23,
+            "p95_ms": 64.8,
+            "max_ms": 90.2,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 64.8
+          }
+        },
+        "verification": {},
+        "metrics": {"pg_cpu_ms": 18234.286, "app_cpu_ms": 840.0}
+      },
+      {
+        "seed": "candidate",
+        "build": "indexed",
+        "pair": 2,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 60.56,
+          "p95_ms": 60.56,
+          "max_ms": 60.56,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 60.56
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 12.67,
+            "p95_ms": 23.1,
+            "max_ms": 47.84,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 23.1
+          }
+        },
+        "verification": {},
+        "metrics": {"pg_cpu_ms": 4548.915, "app_cpu_ms": 750.0}
+      },
+      {
+        "seed": "large",
+        "build": "tuned",
+        "pair": 0,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 1293.63,
+          "p95_ms": 1293.63,
+          "max_ms": 1293.63,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 1293.63
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 50.17,
+            "p95_ms": 80.11,
+            "max_ms": 99.15,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 80.11
+          }
+        },
+        "verification": {
+          "sparse-default": {"count": 160, "distinct": 160, "sha256": "b4262e631a480050db796e35bdb01f4a84d581f1f273ad99f62b9582bb163b20"},
+          "sparse-received": {"count": 160, "distinct": 160, "sha256": "b4262e631a480050db796e35bdb01f4a84d581f1f273ad99f62b9582bb163b20"},
+          "dense-default": {"count": 160, "distinct": 160, "sha256": "7df41d6b24061c10016b794a0e35c7c1cc5bf73a4a363c7011578aaadbd14b8d"},
+          "dense-received": {"count": 160, "distinct": 160, "sha256": "7df41d6b24061c10016b794a0e35c7c1cc5bf73a4a363c7011578aaadbd14b8d"}
+        },
+        "metrics": {"pg_cpu_ms": 18529.966, "app_cpu_ms": 820.0}
+      },
+      {
+        "seed": "large",
+        "build": "indexed",
+        "pair": 0,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 60.43,
+          "p95_ms": 60.43,
+          "max_ms": 60.43,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 60.43
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 12.76,
+            "p95_ms": 23.08,
+            "max_ms": 51.32,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 23.08
+          }
+        },
+        "verification": {
+          "sparse-default": {"count": 160, "distinct": 160, "sha256": "b4262e631a480050db796e35bdb01f4a84d581f1f273ad99f62b9582bb163b20"},
+          "sparse-received": {"count": 160, "distinct": 160, "sha256": "b4262e631a480050db796e35bdb01f4a84d581f1f273ad99f62b9582bb163b20"},
+          "dense-default": {"count": 160, "distinct": 160, "sha256": "7df41d6b24061c10016b794a0e35c7c1cc5bf73a4a363c7011578aaadbd14b8d"},
+          "dense-received": {"count": 160, "distinct": 160, "sha256": "7df41d6b24061c10016b794a0e35c7c1cc5bf73a4a363c7011578aaadbd14b8d"}
+        },
+        "metrics": {"pg_cpu_ms": 4582.69, "app_cpu_ms": 760.0}
+      },
+      {
+        "seed": "large",
+        "build": "indexed",
+        "pair": 1,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 62.0,
+          "p95_ms": 62.0,
+          "max_ms": 62.0,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 62.0
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 12.95,
+            "p95_ms": 24.02,
+            "max_ms": 48.98,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 24.02
+          }
+        },
+        "verification": {},
+        "metrics": {"pg_cpu_ms": 4651.705, "app_cpu_ms": 760.0}
+      },
+      {
+        "seed": "large",
+        "build": "tuned",
+        "pair": 1,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 1128.67,
+          "p95_ms": 1128.67,
+          "max_ms": 1128.67,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 1128.67
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 51.04,
+            "p95_ms": 81.65,
+            "max_ms": 105.51,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 81.65
+          }
+        },
+        "verification": {},
+        "metrics": {"pg_cpu_ms": 18895.422, "app_cpu_ms": 850.0}
+      },
+      {
+        "seed": "large",
+        "build": "tuned",
+        "pair": 2,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 160.69,
+          "p95_ms": 160.69,
+          "max_ms": 160.69,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 160.69
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 50.49,
+            "p95_ms": 79.61,
+            "max_ms": 100.84,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 79.61
+          }
+        },
+        "verification": {},
+        "metrics": {"pg_cpu_ms": 18566.158, "app_cpu_ms": 830.0}
+      },
+      {
+        "seed": "large",
+        "build": "indexed",
+        "pair": 2,
+        "first": {
+          "n": 1,
+          "outcomes": {"ok": 1},
+          "p50_ms": 62.92,
+          "p95_ms": 62.92,
+          "max_ms": 62.92,
+          "queue_p95_ms": 0.0,
+          "median_bytes": 73846,
+          "median_items": 20,
+          "small_sample": true,
+          "ok_p95_ms": 62.92
+        },
+        "observed": {
+          "dense": {
+            "n": 334,
+            "outcomes": {"ok": 334},
+            "p50_ms": 12.87,
+            "p95_ms": 23.97,
+            "max_ms": 50.14,
+            "queue_p95_ms": 0.0,
+            "median_bytes": 73846.0,
+            "median_items": 20.0,
+            "small_sample": true,
+            "ok_p95_ms": 23.97
+          }
+        },
+        "verification": {},
+        "metrics": {"pg_cpu_ms": 4631.118, "app_cpu_ms": 760.0}
+      }
+    ],
+    "invalid": 0,
+    "instrumented": {
+      "candidate/custom/dense": {
+        "outcome": "ok",
+        "hits": 20,
+        "plans": [
+          {
+            "elapsed_ms": 340.233,
+            "provider": "post",
+            "returned": 21.0,
+            "buffers": {"Shared Hit Blocks": 8198, "Shared Read Blocks": 2472, "Temp Read Blocks": 0, "Temp Written Blocks": 0},
+            "sorts": ["quicksort", "top-N heapsort"],
+            "indexes": ["accounts_pkey", "follows_account_id_target_account_id_key", "idx_statuses_account", "statuses_pkey"],
+            "scan_output": {"statuses": 2536, "follows_account_id_target_account_id_key": 1521, "follows": 1501, "accounts": 21},
+            "removed": {"Rows Removed by Index Recheck": 0, "Rows Removed by Filter": 3022}
+          }
+        ]
+      },
+      "candidate/generic/dense": {
+        "outcome": "ok",
+        "hits": 20,
+        "plans": [
+          {
+            "elapsed_ms": 15.663,
+            "provider": "post",
+            "returned": 21.0,
+            "buffers": {"Shared Hit Blocks": 8891, "Shared Read Blocks": 2477, "Temp Read Blocks": 0, "Temp Written Blocks": 0},
+            "sorts": ["quicksort", "top-N heapsort"],
+            "indexes": ["accounts_pkey", "follows_account_id_target_account_id_key", "idx_statuses_account", "statuses_pkey"],
+            "scan_output": {"statuses": 2536, "follows": 1501, "accounts": 21},
+            "removed": {"Rows Removed by Index Recheck": 0, "Rows Removed by Filter": 3022}
+          }
+        ]
+      },
+      "large/custom/dense": {
+        "outcome": "ok",
+        "hits": 20,
+        "plans": [
+          {
+            "elapsed_ms": 28.868,
+            "provider": "post",
+            "returned": 21.0,
+            "buffers": {"Shared Hit Blocks": 8190, "Shared Read Blocks": 2474, "Temp Read Blocks": 0, "Temp Written Blocks": 0},
+            "sorts": ["quicksort", "top-N heapsort"],
+            "indexes": ["accounts_pkey", "follows_account_id_target_account_id_key", "idx_statuses_account", "statuses_pkey"],
+            "scan_output": {"statuses": 2536, "follows_account_id_target_account_id_key": 1521, "follows": 1501, "accounts": 21},
+            "removed": {"Rows Removed by Index Recheck": 0, "Rows Removed by Filter": 3022}
+          }
+        ]
+      },
+      "large/generic/dense": {
+        "outcome": "ok",
+        "hits": 20,
+        "plans": [
+          {
+            "elapsed_ms": 14.996,
+            "provider": "post",
+            "returned": 21.0,
+            "buffers": {"Shared Hit Blocks": 8887, "Shared Read Blocks": 2478, "Temp Read Blocks": 0, "Temp Written Blocks": 0},
+            "sorts": ["quicksort", "top-N heapsort"],
+            "indexes": ["accounts_pkey", "follows_account_id_target_account_id_key", "idx_statuses_account", "statuses_pkey"],
+            "scan_output": {"statuses": 2536, "follows": 1501, "accounts": 21},
+            "removed": {"Rows Removed by Index Recheck": 0, "Rows Removed by Filter": 3022}
+          }
+        ]
+      }
+    }
+  }
+}

@@ -4,6 +4,10 @@
 #[path = "web/bookmark_folders.rs"]
 mod bookmark_folders;
 mod common;
+#[path = "web/search_ranking.rs"]
+mod search_ranking;
+#[path = "web/universal_search.rs"]
+mod universal_search;
 
 use axum::Router;
 use axum::body::Body;
@@ -1887,25 +1891,30 @@ async fn unknown_profile_is_a_styled_404(pool: PgPool) {
     assert!(resp.body.contains("Not found"));
 }
 
+fn shared_lemmy_handle() -> (RemoteUser, RemoteUser) {
+    let mut person = RemoteUser::new("lemmy.test", "collision");
+    let mut group = RemoteUser::new("lemmy.test", "collision");
+    "Group".clone_into(&mut group.actor.kind);
+    for (user, path, label) in [
+        (&mut person, "u", "Collision Person"),
+        (&mut group, "c", "Collision Community"),
+    ] {
+        let uri = format!("https://lemmy.test/{path}/collision");
+        user.actor.name = Some(label.to_owned());
+        user.actor.inbox = format!("{uri}/inbox");
+        user.actor.public_key.id = format!("{uri}#main-key");
+        user.actor.public_key.owner.clone_from(&uri);
+        user.actor.id = uri;
+    }
+    (person, group)
+}
+
 /// A remote Lemmy handle served as both a Person (`/u/collision`) and a Group
 /// (`/c/collision`): `/@collision@host` renders the person, `/!collision@host`
 /// the group. They are different pages.
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn person_and_group_handles_route_separately(pool: PgPool) {
-    let mut person = RemoteUser::new("lemmy.test", "collision");
-    person.actor.name = Some("Collision Person".to_owned());
-    person.actor.id = "https://lemmy.test/u/collision".to_owned();
-    person.actor.inbox = "https://lemmy.test/u/collision/inbox".to_owned();
-    person.actor.public_key.id = "https://lemmy.test/u/collision#main-key".to_owned();
-    person.actor.public_key.owner = "https://lemmy.test/u/collision".to_owned();
-
-    let mut group = RemoteUser::new("lemmy.test", "collision");
-    group.actor.kind = "Group".to_owned();
-    group.actor.name = Some("Collision Community".to_owned());
-    group.actor.id = "https://lemmy.test/c/collision".to_owned();
-    group.actor.inbox = "https://lemmy.test/c/collision/inbox".to_owned();
-    group.actor.public_key.id = "https://lemmy.test/c/collision#main-key".to_owned();
-    group.actor.public_key.owner = "https://lemmy.test/c/collision".to_owned();
+    let (person, group) = shared_lemmy_handle();
 
     remote::store_remote_actor(&pool, &person.actor)
         .await

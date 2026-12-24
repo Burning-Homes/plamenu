@@ -276,11 +276,11 @@ impl SectionCtx<'_> {
 
 fn branding_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Html {
     html! {
-        label {
+        label id="setting-site-title" {
             (locale.text("staff-server-name"))
             input type="text" name="site_title" value=(settings.site_title) required;
         }
-        label {
+        label id="setting-site-short-description" {
             (locale.text("staff-short-description"))
             textarea name="site_short_description" rows="2"
                 maxlength=(DESCRIPTION_LIMIT) { (settings.site_short_description) }
@@ -288,20 +288,20 @@ fn branding_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings
                 (locale.text("staff-one-sentence-shown-in-link-previews-and-the-instance-api")) " " (DESCRIPTION_LIMIT) " " (locale.text("staff-characters"))
             }
         }
-        label {
+        label id="setting-site-extended-description" {
             (locale.text("staff-extended-description"))
             textarea name="site_extended_description" rows="8" {
                 (settings.site_extended_description)
             }
             span.settings-field__hint { (locale.text("staff-markdown-the-server-s-public-about-page")) }
         }
-        label {
+        label id="setting-site-contact-username" {
             (locale.text("staff-contact-username"))
             input type="text" name="site_contact_username"
                 value=(settings.site_contact_username);
             span.settings-field__hint { (locale.text("staff-a-local-account-published-as-the-server-contact")) }
         }
-        label {
+        label id="setting-site-contact-email" {
             (locale.text("staff-contact-e-mail"))
             input type="email" name="site_contact_email"
                 value=(settings.site_contact_email);
@@ -312,7 +312,7 @@ fn branding_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings
 
 fn landing_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Html {
     html! {
-        label {
+        label id="setting-landing-page" {
             span.admin-check {
                 input type="checkbox" name="landing_page" value="1"
                     checked[settings.landing_page];
@@ -322,7 +322,7 @@ fn landing_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings)
                 (locale.text("staff-off-signed-out-visitors-go-straight-to-the-sign-in"))
             }
         }
-        label.admin-form__nested data-show-when="landing_page" {
+        label.admin-form__nested id="setting-landing-show-stats" data-show-when="landing_page" {
             span.admin-check {
                 input type="checkbox" name="landing_show_stats" value="1"
                     checked[settings.landing_show_stats];
@@ -340,7 +340,7 @@ fn landing_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings)
 fn registrations_fields(settings: &InstanceSettings, clock: &ViewerClock) -> Html {
     let mode = settings.registrations_mode();
     html! {
-        label {
+        label id="setting-registrations-mode" {
             (clock.locale().text("staff-who-may-sign-up"))
             select name="registrations_mode" {
                 option value="none" selected[mode == RegistrationsMode::None] {
@@ -364,7 +364,7 @@ fn registrations_fields(settings: &InstanceSettings, clock: &ViewerClock) -> Htm
                 }
             }
         }
-        label data-show-when="registrations_mode!=none" {
+        label id="setting-min-age" data-show-when="registrations_mode!=none" {
             (clock.locale().text("staff-minimum-sign-up-age"))
             input type="number" name="min_age" min="0" max="120" step="1"
                 value=(settings.min_age);
@@ -379,7 +379,7 @@ fn registrations_fields(settings: &InstanceSettings, clock: &ViewerClock) -> Htm
 fn groups_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Html {
     let policy = settings.group_creation_policy();
     html! {
-        label {
+        label id="setting-group-creation-policy" {
             (locale.text("staff-who-may-create-groups"))
             select name="group_creation_policy" {
                 option value="everyone" selected[policy == GroupCreationPolicy::Everyone] {
@@ -419,7 +419,7 @@ fn webxdc_fields(locale: crate::web::i18n::Locale, limits: plamenu_db::webxdc::L
         p.settings-field__hint { (locale.text("staff-sizes-are-in-mib-package-limits-apply-to-uploads-and")) }
         p { a href="/admin/webxdc" { (locale.text("staff-manage-sessions-and-storage")) } }
         div.admin-form__grid {
-            label {
+            label id="setting-webxdc-personal-apps" {
                 (locale.text("staff-personal-apps-per-member"))
                 input type="number" name="webxdc_personal_apps" min="0" max="10000"
                     step="1" value=(limits.personal_apps) required;
@@ -433,7 +433,7 @@ fn webxdc_fields(locale: crate::web::i18n::Locale, limits: plamenu_db::webxdc::L
                 ("webxdc_account_mb", &locale.text("staff-storage-per-local-account"), limits.account_mb, 1_048_576),
                 ("webxdc_total_mb", &locale.text("staff-total-server-storage"), limits.total_mb, 1_048_576),
             ] {
-                label { (label) input type="number" name=(name) min="1" max=(max) step="1" value=(value) required; }
+                label id=(crate::web::search::anchor(name)) { (label) input type="number" name=(name) min="1" max=(max) step="1" value=(value) required; }
             }
         }
         p.settings-field__hint { (locale.text("staff-session-storage-counts-the-original-package-expanded-files-and-durable")) }
@@ -446,7 +446,7 @@ fn custom_emoji_fields(
 ) -> Html {
     html! {
         div.admin-form__grid {
-            label {
+            label id="setting-personal-emoji-limit" {
                 (locale.text("staff-personal-emoji-per-member"))
                 input type="number" name="personal_emoji_limit" min="0" step="1"
                     value=(settings.personal_limit) required;
@@ -454,7 +454,7 @@ fn custom_emoji_fields(
                     (locale.text("staff-how-many-personal-custom-emoji-one-member-may-keep-0"))
                 }
             }
-            label {
+            label id="setting-custom-emoji-max-file-size-kb" {
                 (locale.text("staff-largest-custom-emoji-file-kib"))
                 input type="number" name="custom_emoji_max_file_size_kb" min="1" max="16384"
                     step="1" value=(settings.max_file_size_kb) required;
@@ -474,7 +474,7 @@ fn custom_emoji_fields(
 /// its own thing with them.
 fn timeline_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Html {
     html! {
-        label {
+        label id="setting-boost-collapse" {
             span.admin-check {
                 input type="checkbox" name="boost_collapse" value="1"
                     checked[settings.boost_collapse];
@@ -484,7 +484,7 @@ fn timeline_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings
                 (locale.text("staff-home-and-list-timelines-in-this-server-s-own-web"))
             }
         }
-        label.admin-form__nested data-show-when="boost_collapse" {
+        label.admin-form__nested id="setting-boost-collapse-lookback" data-show-when="boost_collapse" {
             (locale.text("staff-look-back-this-many-posts"))
             input type="number" name="boost_collapse_lookback"
                 value=(settings.boost_collapse_lookback) min="0" max="500" step="1" required;
@@ -497,7 +497,7 @@ fn timeline_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings
 
 fn discovery_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Html {
     html! {
-        label {
+        label id="setting-peers-api-enabled" {
             span.admin-check {
                 input type="checkbox" name="peers_api_enabled" value="1"
                     checked[settings.peers_api_enabled];
@@ -505,7 +505,7 @@ fn discovery_fields(locale: crate::web::i18n::Locale, settings: &InstanceSetting
             }
             span.settings-field__hint { (locale.text("staff-serves-api-v1-instance-peers-and-api-v1-peers-search")) }
         }
-        label {
+        label id="setting-activity-api-enabled" {
             span.admin-check {
                 input type="checkbox" name="activity_api_enabled" value="1"
                     checked[settings.activity_api_enabled];
@@ -515,7 +515,7 @@ fn discovery_fields(locale: crate::web::i18n::Locale, settings: &InstanceSetting
                 (locale.text("staff-serves-api-v1-instance-activity-posts-sign-ins-and-sign"))
             }
         }
-        label {
+        label id="setting-profile-directory" {
             span.admin-check {
                 input type="checkbox" name="profile_directory" value="1"
                     checked[settings.profile_directory];
@@ -525,7 +525,7 @@ fn discovery_fields(locale: crate::web::i18n::Locale, settings: &InstanceSetting
                 (locale.text("staff-serves-api-v1-directory-profiles-that-opted-in-to-discovery"))
             }
         }
-        label {
+        label id="setting-trends-enabled" {
             span.admin-check {
                 input type="checkbox" name="trends_enabled" value="1"
                     checked[settings.trends_enabled];
@@ -535,7 +535,7 @@ fn discovery_fields(locale: crate::web::i18n::Locale, settings: &InstanceSetting
                 (locale.text("staff-serves-api-v1-trends-tags-hashtags-gaining-traction"))
             }
         }
-        label.admin-form__nested data-show-when="trends_enabled" {
+        label.admin-form__nested id="setting-trendable-by-default" data-show-when="trends_enabled" {
             span.admin-check {
                 input type="checkbox" name="trendable_by_default" value="1"
                     checked[settings.trendable_by_default];
@@ -545,7 +545,7 @@ fn discovery_fields(locale: crate::web::i18n::Locale, settings: &InstanceSetting
                 (locale.text("staff-otherwise-a-moderator-approves-each-hashtag-before-it-may-trend"))
             }
         }
-        label {
+        label id="setting-public-timeline-replies" {
             span.admin-check {
                 input type="checkbox" name="public_timeline_replies" value="1"
                     checked[settings.public_timeline_replies];
@@ -572,35 +572,35 @@ fn anonymous_access_fields(locale: crate::web::i18n::Locale, settings: &Instance
         p.settings-field__hint {
             (locale.text("staff-profiles-and-individual-public-posts-are-always-visible-to-signed"))
         }
-        label {
+        label id="setting-timeline-preview-federated" {
             span.admin-check {
                 input type="checkbox" name="timeline_preview_federated" value="1"
                     checked[settings.timeline_preview_federated];
                 " " (locale.text("staff-federated-timeline"))
             }
         }
-        label {
+        label id="setting-timeline-preview-local" {
             span.admin-check {
                 input type="checkbox" name="timeline_preview_local" value="1"
                     checked[settings.timeline_preview_local];
                 " " (locale.text("staff-local-timeline"))
             }
         }
-        label {
+        label id="setting-timeline-preview-tag" {
             span.admin-check {
                 input type="checkbox" name="timeline_preview_tag" value="1"
                     checked[settings.timeline_preview_tag];
                 " " (locale.text("staff-hashtag-timelines"))
             }
         }
-        label {
+        label id="setting-public-search" {
             span.admin-check {
                 input type="checkbox" name="public_search" value="1"
                     checked[settings.public_search];
                 " " (locale.text("staff-search"))
             }
         }
-        label data-show-when="trends_enabled" {
+        label id="setting-anon-trends" data-show-when="trends_enabled" {
             span.admin-check {
                 input type="checkbox" name="anon_trends" value="1"
                     checked[settings.anon_trends];
@@ -610,7 +610,7 @@ fn anonymous_access_fields(locale: crate::web::i18n::Locale, settings: &Instance
                 (locale.text("staff-web-only-the-trends-api-is-public-whenever-trends-are"))
             }
         }
-        label data-show-when="profile_directory" {
+        label id="setting-anon-directory" data-show-when="profile_directory" {
             span.admin-check {
                 input type="checkbox" name="anon_directory" value="1"
                     checked[settings.anon_directory];
@@ -620,7 +620,7 @@ fn anonymous_access_fields(locale: crate::web::i18n::Locale, settings: &Instance
                 (locale.text("staff-web-only-the-directory-api-is-public-whenever-the-profile"))
             }
         }
-        label.admin-form__nested data-show-when="anon_directory" {
+        label.admin-form__nested id="setting-anon-directory-federated" data-show-when="anon_directory" {
             span.admin-check {
                 input type="checkbox" name="anon_directory_federated" value="1"
                     checked[settings.anon_directory_federated];
@@ -630,7 +630,7 @@ fn anonymous_access_fields(locale: crate::web::i18n::Locale, settings: &Instance
                 (locale.text("staff-off-signed-out-visitors-see-only-this-server-s-accounts"))
             }
         }
-        label {
+        label id="setting-anon-groups" {
             span.admin-check {
                 input type="checkbox" name="anon_groups" value="1"
                     checked[settings.anon_groups];
@@ -664,7 +664,7 @@ fn federation_fields(
             settings.authorized_fetch_unsigned_profile,
             config.authorized_fetch_unsigned_profile,
             &locale.text("staff-answer-an-unsigned-actor-fetch-with-the-full-profile-instead"), when_secure))
-        label {
+        label id="setting-emit-integrity-proofs" {
             span.admin-check {
                 input type="checkbox" name="emit_integrity_proofs" value="1"
                     checked[settings.emit_integrity_proofs];
@@ -674,7 +674,7 @@ fn federation_fields(
                 (locale.text("staff-an-ed25519-proof-travels-with-the-activity-so-receivers-and"))
             }
         }
-        label {
+        label id="setting-emit-rfc9421" {
             span.admin-check {
                 input type="checkbox" name="emit_rfc9421" value="1"
                     checked[settings.emit_rfc9421];
@@ -714,14 +714,14 @@ fn image_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -
     let cached = settings.media_cached_image_processing.as_str();
     html! {
         h4.admin-section__label { (locale.text("staff-renditions")) }
-        label {
+        label id="setting-media-full-processing" {
             (locale.text("staff-uploaded-image-originals"))
             (full_processing_select(locale, "media_full_processing", full, &locale.text("staff-keep-as-uploaded")))
             span.settings-field__hint {
                 (locale.text("staff-keep-as-uploaded-preserves-format-and-quality-stripping-only-exif"))
             }
         }
-        label {
+        label id="setting-media-remote-full-processing" {
             (locale.text("staff-incoming-image-originals"))
             (full_processing_select(locale, "media_remote_full_processing", remote_full,
                 &locale.text("staff-keep-as-they-arrived")))
@@ -729,7 +729,7 @@ fn image_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -
                 (locale.text("staff-the-same-choice-for-full-size-images-arriving-in-other"))
             }
         }
-        label {
+        label id="setting-media-preview-processing" {
             (locale.text("staff-preview-thumbnails"))
             select name="media_preview_processing" {
                 option value="avif" selected[preview == "avif"] { (locale.text("staff-avif-smallest")) }
@@ -739,7 +739,7 @@ fn image_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -
                 (locale.text("staff-the-downscaled-preview-shown-in-timelines-local-and-remote-alike"))
             }
         }
-        label {
+        label id="setting-media-cached-image-processing" {
             (locale.text("staff-incoming-emoji-avatar-link-card-images"))
             select name="media_cached_image_processing" {
                 option value="avif" selected[cached == "avif"] { (locale.text("staff-re-encode-to-avif-smallest")) }
@@ -754,12 +754,12 @@ fn image_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -
 
         h4.admin-section__label { (locale.text("staff-encoder-settings")) }
         div.admin-form__grid {
-            label data-show-when=(WHEN_AVIF) {
+            label id="setting-media-avif-quality" data-show-when=(WHEN_AVIF) {
                 (locale.text("staff-avif-quality-1-100"))
                 input type="number" name="media_avif_quality" min="1" max="100" step="1"
                     value=(settings.media_avif_quality);
             }
-            label data-show-when=(WHEN_AVIF_FULL) {
+            label id="setting-media-avif-speed-full" data-show-when=(WHEN_AVIF_FULL) {
                 (locale.text("staff-avif-speed-originals-1-10"))
                 input type="number" name="media_avif_speed_full" min="1" max="10" step="1"
                     value=(settings.media_avif_speed_full);
@@ -767,7 +767,7 @@ fn image_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -
                     (locale.text("staff-higher-is-faster-but-larger-originals-may-encode-while-a"))
                 }
             }
-            label data-show-when=(WHEN_AVIF_PREVIEW) {
+            label id="setting-media-avif-speed-preview" data-show-when=(WHEN_AVIF_PREVIEW) {
                 (locale.text("staff-avif-speed-previews-1-10"))
                 input type="number" name="media_avif_speed_preview" min="1" max="10" step="1"
                     value=(settings.media_avif_speed_preview);
@@ -775,12 +775,12 @@ fn image_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -
                     (locale.text("staff-off-the-hot-path-can-afford-a-denser-slower-setting"))
                 }
             }
-            label data-show-when=(WHEN_JPEG) {
+            label id="setting-media-jpeg-quality" data-show-when=(WHEN_JPEG) {
                 (locale.text("staff-jpeg-quality-1-100"))
                 input type="number" name="media_jpeg_quality" min="1" max="100" step="1"
                     value=(settings.media_jpeg_quality);
             }
-            label data-show-when=(WHEN_JXL) {
+            label id="setting-media-jxl-distance" data-show-when=(WHEN_JXL) {
                 (locale.text("staff-jpeg-xl-distance-0-15"))
                 input type="number" name="media_jxl_distance" min="0" max="15" step="0.1"
                     value=(settings.media_jxl_distance);
@@ -788,13 +788,13 @@ fn image_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -
                     (locale.text("staff-1-0-is-visually-lossless-0-mathematically-lossless-needs-an"))
                 }
             }
-            label data-show-when=(WHEN_JXL) {
+            label id="setting-media-jxl-effort" data-show-when=(WHEN_JXL) {
                 (locale.text("staff-jpeg-xl-effort-1-9"))
                 input type="number" name="media_jxl_effort" min="1" max="9" step="1"
                     value=(settings.media_jxl_effort);
                 span.settings-field__hint { (locale.text("staff-higher-is-denser-but-slower")) }
             }
-            label data-show-when=(WHEN_REENCODE) {
+            label id="setting-media-max-edge" data-show-when=(WHEN_REENCODE) {
                 (locale.text("staff-re-encoded-size-cap-px-longest-edge"))
                 input type="number" name="media_max_edge" min="320" max="8192" step="1"
                     value=(settings.media_max_edge);
@@ -802,7 +802,7 @@ fn image_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -
                     (locale.text("staff-keep-as-uploaded-images-are-never-resized"))
                 }
             }
-            label {
+            label id="setting-media-max-image-mb" {
                 (locale.text("staff-largest-image-upload-mib"))
                 input type="number" name="media_max_image_mb" min="1" max="16" step="1"
                     value=(settings.media_max_image_mb);
@@ -810,7 +810,7 @@ fn image_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -
         }
 
         h4.admin-section__label { (locale.text("staff-animated-gifs")) }
-        label {
+        label id="setting-media-local-gif-handling" {
             (locale.text("staff-uploaded-gifs"))
             select name="media_local_gif_handling" {
                 option value="gifv" selected[settings.media_local_gif_handling == "gifv"] {
@@ -824,7 +824,7 @@ fn image_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -
                 (locale.text("staff-the-looping-video-is-much-smaller-but-h-264-cannot"))
             }
         }
-        label {
+        label id="setting-media-remote-gif-handling" {
             (locale.text("staff-incoming-gifs"))
             select name="media_remote_gif_handling" {
                 option value="keep" selected[settings.media_remote_gif_handling == "keep"] {
@@ -881,7 +881,7 @@ fn video_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -
         p.settings-field__hint {
             (locale.text("staff-applies-to-uploads-that-need-re-encoding-already-compatible-files"))
         }
-        label {
+        label id="setting-media-video-preset" {
             (locale.text("staff-x264-preset"))
             select name="media_video_preset" {
                 @for preset in PRESETS {
@@ -894,7 +894,7 @@ fn video_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -
                 (locale.text("staff-slower-presets-fit-more-quality-into-the-same-bitrate-at"))
             }
         }
-        label {
+        label id="setting-media-video-rate-mode" {
             (locale.text("staff-rate-control"))
             select name="media_video_rate_mode" {
                 option value="abr" selected[settings.media_video_rate_mode == "abr"] {
@@ -909,18 +909,18 @@ fn video_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -
             }
         }
         div.admin-form__grid {
-            label data-show-when="media_video_rate_mode=crf" {
+            label id="setting-media-video-crf" data-show-when="media_video_rate_mode=crf" {
                 (locale.text("staff-crf-0-51-lower-is-better"))
                 input type="number" name="media_video_crf" min="0" max="51" step="1"
                     value=(settings.media_video_crf);
             }
-            label {
+            label id="setting-media-audio-bitrate-kbps" {
                 (locale.text("staff-audio-bitrate-kbps"))
                 input type="number" name="media_audio_bitrate_kbps" min="32" max="320" step="1"
                     value=(settings.media_audio_bitrate_kbps);
                 span.settings-field__hint { (locale.text("staff-aac-for-transcoded-sound-tracks")) }
             }
-            label {
+            label id="setting-media-max-av-mb" {
                 (locale.text("staff-largest-video-audio-upload-mib"))
                 input type="number" name="media_max_av_mb" min="1" max="99" step="1"
                     value=(settings.media_max_av_mb);
@@ -928,7 +928,7 @@ fn video_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -
                     (locale.text("staff-also-the-size-the-bitrate-budget-squeezes-long-videos-into"))
                 }
             }
-            label {
+            label id="setting-media-gifv-max-seconds" {
                 (locale.text("staff-soundless-video-treated-as-a-gif-up-to-s"))
                 input type="number" name="media_gifv_max_seconds" min="1" max="3600" step="1"
                     value=(settings.media_gifv_max_seconds);
@@ -936,7 +936,7 @@ fn video_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -
                     (locale.text("staff-shorter-soundless-videos-autoplay-and-loop-mastodon-s-gifv-longer"))
                 }
             }
-            label {
+            label id="setting-media-processing-concurrency" {
                 (locale.text("staff-concurrent-heavy-media-jobs"))
                 input type="number" name="media_processing_concurrency" min="0" max="64" step="1"
                     value=(settings.media_processing_concurrency);
@@ -954,7 +954,7 @@ fn retention_fields(locale: crate::web::i18n::Locale, settings: &InstanceSetting
             (locale.text("staff-only-cached-copies-of-other-servers-content-are-evicted-posts"))
         }
         h4.admin-section__label { (locale.text("staff-remote-video")) }
-        label {
+        label id="setting-remote-video-max-mb" {
             (locale.text("staff-cache-budget-per-video-mib"))
             input type="number" name="remote_video_max_mb" min="0" step="1"
                 value=(settings.remote_video_max_mb);
@@ -963,7 +963,7 @@ fn retention_fields(locale: crate::web::i18n::Locale, settings: &InstanceSetting
             }
         }
         div.admin-form__grid data-show-when="remote_video_max_mb!=0" {
-            label {
+            label id="setting-remote-video-max-height" {
                 (locale.text("staff-preferred-resolution-cap-px-tall"))
                 input type="number" name="remote_video_max_height" min="0" step="1"
                     value=(settings.remote_video_max_height);
@@ -971,7 +971,7 @@ fn retention_fields(locale: crate::web::i18n::Locale, settings: &InstanceSetting
                     (locale.text("staff-the-tallest-rendition-at-or-under-this-height-is-cached"))
                 }
             }
-            label {
+            label id="setting-media-video-retention-days" {
                 (locale.text("staff-retention-days"))
                 input type="number" name="media_video_retention_days" min="0" step="1"
                     value=[settings.media_video_retention_days]
@@ -980,7 +980,7 @@ fn retention_fields(locale: crate::web::i18n::Locale, settings: &InstanceSetting
                     (locale.text("staff-videos-are-big-and-cheap-to-refetch-so-they-can"))
                 }
             }
-            label {
+            label id="setting-media-video-cache-max-gb" {
                 (locale.text("staff-cache-size-cap-gib"))
                 input type="number" name="media_video_cache_max_gb" min="0" step="1"
                     value=(settings.media_video_cache_max_gb);
@@ -991,31 +991,31 @@ fn retention_fields(locale: crate::web::i18n::Locale, settings: &InstanceSetting
         }
         h4.admin-section__label { (locale.text("staff-remote-images")) }
         div.admin-form__grid {
-            label {
+            label id="setting-media-cache-retention-days" {
                 (locale.text("staff-attachment-retention-days"))
                 input type="number" name="media_cache_retention_days" min="0" step="1"
                     value=(settings.media_cache_retention_days);
                 span.settings-field__hint { (locale.text("staff-0-disables-eviction")) }
             }
-            label {
+            label id="setting-media-profile-retention-days" {
                 (locale.text("staff-avatar-header-retention-days"))
                 input type="number" name="media_profile_retention_days" min="0" step="1"
                     value=(settings.media_profile_retention_days);
                 span.settings-field__hint { (locale.text("staff-0-keeps-them-forever")) }
             }
-            label {
+            label id="setting-media-card-retention-days" {
                 (locale.text("staff-link-card-image-retention-days"))
                 input type="number" name="media_card_retention_days" min="0" step="1"
                     value=(settings.media_card_retention_days);
                 span.settings-field__hint { (locale.text("staff-0-keeps-them-forever")) }
             }
-            label {
+            label id="setting-media-emoji-retention-days" {
                 (locale.text("staff-custom-emoji-retention-days"))
                 input type="number" name="media_emoji_retention_days" min="0" step="1"
                     value=(settings.media_emoji_retention_days);
                 span.settings-field__hint { (locale.text("staff-0-keeps-them-forever")) }
             }
-            label {
+            label id="setting-media-cache-max-gb" {
                 (locale.text("staff-image-cache-size-cap-gib"))
                 input type="number" name="media_cache_max_gb" min="0" step="1"
                     value=(settings.media_cache_max_gb);
@@ -1023,7 +1023,7 @@ fn retention_fields(locale: crate::web::i18n::Locale, settings: &InstanceSetting
             }
         }
         h4.admin-section__label { (locale.text("staff-sign-in-log")) }
-        label {
+        label id="setting-ip-retention-days" {
             (locale.text("staff-ip-sign-in-log-retention-days"))
             input type="number" name="ip_retention_days" min="1" step="1"
                 value=(settings.ip_retention_days);
@@ -1049,7 +1049,7 @@ fn translation_fields(
             }
         }
         div.admin-form__grid {
-            label {
+            label id="setting-translation-cache-retention-days" {
                 (locale.text("staff-cached-translation-retention-days"))
                 input type="number" name="translation_cache_retention_days" min="0" step="1"
                     value=(settings.translation_cache_retention_days);
@@ -1057,7 +1057,7 @@ fn translation_fields(
                     (locale.text("staff-unused-translations-are-pruned-after-this-editing-or-deleting-a"))
                 }
             }
-            label {
+            label id="setting-translation-cache-max-rows" {
                 (locale.text("staff-cached-translation-row-cap"))
                 input type="number" name="translation_cache_max_rows" min="0" step="1"
                     value=(settings.translation_cache_max_rows);
@@ -1065,7 +1065,7 @@ fn translation_fields(
                     (locale.text("staff-least-recently-used-evicted-beyond-it-0-no-cap"))
                 }
             }
-            label {
+            label id="setting-translation-backend-concurrency" {
                 (locale.text("staff-backend-concurrency"))
                 input type="number" name="translation_backend_concurrency" min="1" step="1"
                     value=(settings.translation_backend_concurrency);
@@ -1073,7 +1073,7 @@ fn translation_fields(
                     (locale.text("staff-match-a-self-hosted-backend-s-parallel-slots-2-for"))
                 }
             }
-            label {
+            label id="setting-translation-user-rate-limit-per-hour" {
                 (locale.text("staff-per-user-translations-per-hour"))
                 input type="number" name="translation_user_rate_limit_per_hour" min="0" step="1"
                     value=(settings.translation_user_rate_limit_per_hour);
@@ -1082,7 +1082,7 @@ fn translation_fields(
                 }
             }
         }
-        label {
+        label id="setting-translation-refresh-on-provider-change" {
             span.admin-check {
                 input type="checkbox" name="translation_refresh_on_provider_change" value="1"
                     checked[settings.translation_refresh_on_provider_change];
@@ -1097,7 +1097,7 @@ fn translation_fields(
 
 fn rate_limit_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Html {
     html! {
-        label {
+        label id="setting-rate-limiting-enabled" {
             span.admin-check {
                 input type="checkbox" name="rate_limiting_enabled" value="1"
                     checked[settings.rate_limiting_enabled];
@@ -1137,7 +1137,7 @@ fn rate_limit_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettin
 
 fn appearance_fields(locale: crate::web::i18n::Locale, settings: &InstanceSettings) -> Html {
     html! {
-        label {
+        label id="setting-custom-css" {
             (locale.text("staff-custom-css"))
             textarea name="custom_css" rows="10" spellcheck="false" {
                 (settings.custom_css)
@@ -1218,7 +1218,7 @@ fn override_toggle(
     // A toggle that only bites under another one is also indented under it.
     let nested = !when.is_empty();
     html! {
-        label.admin-form__nested[nested] data-show-when=[nested.then_some(when)] {
+        label.admin-form__nested[nested] id=(crate::web::search::anchor(name)) data-show-when=[nested.then_some(when)] {
             (label)
             select name=(name) {
                 option value="" selected[value.is_none()] {
@@ -1241,7 +1241,7 @@ fn disclosure_field(
     when: &str,
 ) -> Html {
     html! {
-        label data-show-when=[(!when.is_empty()).then_some(when)] {
+        label id=(crate::web::search::anchor(name)) data-show-when=[(!when.is_empty()).then_some(when)] {
             (label)
             select name=(name) {
                 option value="disabled" selected[value == DomainBlocksDisclosure::Disabled] {
@@ -1259,7 +1259,7 @@ fn disclosure_field(
 
 fn limit_field(name: &str, label: &str, value: i32, hint: &str) -> Html {
     html! {
-        label {
+        label id=(crate::web::search::anchor(name)) {
             (label)
             input type="number" name=(name) value=(value) min="1" step="1" required;
             @if !hint.is_empty() { span.settings-field__hint { (hint) } }
@@ -1301,7 +1301,7 @@ fn upload_slot(
     csrf: &str,
 ) -> Html {
     html! {
-        article.admin-record {
+        article.admin-record id=(crate::web::search::anchor(var)) {
             div.admin-record__head {
                 strong { (locale.text(label)) }
                 span.admin-table__sub { (locale.text(hint)) }

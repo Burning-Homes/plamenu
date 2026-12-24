@@ -16,6 +16,7 @@ use maud::html;
 use serde::Deserialize;
 #[derive(Default, Deserialize)]
 pub struct Page {
+    open: Option<String>,
     max_id: Option<i64>,
 }
 pub async fn index(
@@ -32,10 +33,10 @@ pub async fn index(
         (super::music::workspace_navigation(l,true,"history"))
         p{(l.text("music-history-hint"))}
         p{a href="/music"{(l.text("music-title"))} " · " a href="/music/stats"{(l.text("music-stats-title"))} " · " a.music-player-open href="/music/player" target="plamenu-music-player"{(l.text("music-player-title"))}}
-        details{summary{(l.text("music-history-preferences"))}
+        details open[page.open.as_deref()==Some("preferences")]{summary{(l.text("music-history-preferences"))}
             form.settings-form method="post" action="/web/music/history/preferences" {
                 input type="hidden" name="csrf" value=(user.csrf);input type="hidden" name="revision" value=(prefs.revision);
-                label{input type="checkbox" name="history_enabled" value="true" checked[prefs.history_enabled];(l.text("music-history-enabled"))}
+                label id="setting-history-enabled" {input type="checkbox" name="history_enabled" value="true" checked[prefs.history_enabled];(l.text("music-history-enabled"))}
                 label for="music-history-seconds"{(l.text("music-history-seconds"))}
                 input id="music-history-seconds" name="minimum_seconds" type="number" min="1" max="600" value=(prefs.minimum_seconds) required;
                 label for="music-history-percent"{(l.text("music-history-percent"))}

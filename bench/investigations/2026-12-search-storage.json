@@ -1,0 +1,261 @@
+{
+  "method": "bench/search_maintenance.py --rounds 3 --rows 10000. Alternating order. Three fresh pairs of migration 234 seed clones, each with a rolled-back 500-post warm-up. Statement-level plan WAL and time for batches. The conflicting writer waits for an accounts table lock. Concurrent cluster WAL may include other housekeeping. No replica, balance-of-day or production uptime measurements.",
+  "final": {
+    "upgrade": {
+      "indexes_ms": [1039.75, 1054.07, 1031.31],
+      "saved_table_ms": [4.98, 4.06, 4.23],
+      "writer_wait_ms": [1036.67, 1052.59, 1029.11],
+      "cluster_wal_bytes": [2985432, 3002736, 3005016],
+      "bytes": {
+        "account_fields_search": 270336,
+        "accounts_search_bio": 1204224,
+        "saved_searches_owner": 8192,
+        "saved_searches_pkey": 8192,
+        "search_caption_text": 16384,
+        "search_card_title": 1589248,
+        "search_group_accounts": 16384,
+        "search_server_domains": 638976,
+        "search_transcript": 16384,
+        "statuses_search_exact_title": 180224
+      },
+      "all_index_bytes": 3948544
+    },
+    "writes": {
+      "edit": {
+        "control": {
+          "rows": 3333.0,
+          "elapsed_ms": 91.79,
+          "wal_bytes": 4372236,
+          "blocks_dirtied": 206,
+          "elapsed_by_pair_ms": [90.373, 91.79, 93.766],
+          "wal_by_pair_bytes": [4372236, 4372236, 4372236]
+        },
+        "candidate": {
+          "rows": 3333.0,
+          "elapsed_ms": 93.978,
+          "wal_bytes": 4443988,
+          "blocks_dirtied": 208,
+          "elapsed_by_pair_ms": [93.978, 92.73, 94.82],
+          "wal_by_pair_bytes": [4443988, 4443988, 4443988]
+        },
+        "elapsed_ms_change_pct": 2.4,
+        "wal_bytes_change_pct": 1.6
+      },
+      "profile": {
+        "control": {
+          "rows": 500.0,
+          "elapsed_ms": 11.906,
+          "wal_bytes": 483013,
+          "blocks_dirtied": 26,
+          "elapsed_by_pair_ms": [11.961, 11.738, 11.906],
+          "wal_by_pair_bytes": [483013, 483013, 483013]
+        },
+        "candidate": {
+          "rows": 500.0,
+          "elapsed_ms": 15.819,
+          "wal_bytes": 648392,
+          "blocks_dirtied": 35,
+          "elapsed_by_pair_ms": [15.819, 16.014, 15.077],
+          "wal_by_pair_bytes": [648392, 648392, 648392]
+        },
+        "elapsed_ms_change_pct": 32.9,
+        "wal_bytes_change_pct": 34.2
+      },
+      "publish": {
+        "control": {
+          "rows": 10000.0,
+          "elapsed_ms": 345.621,
+          "wal_bytes": 12126260,
+          "blocks_dirtied": 1356,
+          "elapsed_by_pair_ms": [337.656, 378.099, 345.621],
+          "wal_by_pair_bytes": [12126260, 12126260, 12126260]
+        },
+        "candidate": {
+          "rows": 10000.0,
+          "elapsed_ms": 355.92,
+          "wal_bytes": 12376548,
+          "blocks_dirtied": 1424,
+          "elapsed_by_pair_ms": [345.922, 355.92, 364.988],
+          "wal_by_pair_bytes": [12376548, 12376548, 12376548]
+        },
+        "elapsed_ms_change_pct": 3.0,
+        "wal_bytes_change_pct": 2.1
+      },
+      "restrict": {
+        "control": {
+          "rows": 2500.0,
+          "elapsed_ms": 48.987,
+          "wal_bytes": 2037275,
+          "blocks_dirtied": 19,
+          "elapsed_by_pair_ms": [48.987, 47.925, 51.84],
+          "wal_by_pair_bytes": [2037275, 2037275, 2037275]
+        },
+        "candidate": {
+          "rows": 2500.0,
+          "elapsed_ms": 49.476,
+          "wal_bytes": 2082571,
+          "blocks_dirtied": 19,
+          "elapsed_by_pair_ms": [50.724, 49.106, 49.476],
+          "wal_by_pair_bytes": [2082571, 2082571, 2082571]
+        },
+        "elapsed_ms_change_pct": 1.0,
+        "wal_bytes_change_pct": 2.2
+      },
+      "withdraw": {
+        "control": {
+          "rows": 1666.0,
+          "elapsed_ms": 50.988,
+          "wal_bytes": 1682412,
+          "blocks_dirtied": 26,
+          "elapsed_by_pair_ms": [51.605, 48.969, 50.988],
+          "wal_by_pair_bytes": [1682412, 1682412, 1682412]
+        },
+        "candidate": {
+          "rows": 1666.0,
+          "elapsed_ms": 49.623,
+          "wal_bytes": 1682412,
+          "blocks_dirtied": 26,
+          "elapsed_by_pair_ms": [49.742, 49.623, 49.351],
+          "wal_by_pair_bytes": [1682412, 1682412, 1682412]
+        },
+        "elapsed_ms_change_pct": -2.7,
+        "wal_bytes_change_pct": 0.0
+      }
+    }
+  },
+  "durable": {
+    "upgrade": {
+      "indexes_ms": [1582.96, 855.06, 837.82],
+      "saved_table_ms": [26.56, 6.3, 5.93],
+      "writer_wait_ms": [1581.57, 853.49, 836.37],
+      "cluster_wal_bytes": [3453392, 3453280, 3453264],
+      "bytes": {
+        "account_fields_search": 262144,
+        "accounts_search_bio": 1204224,
+        "saved_searches_owner": 8192,
+        "saved_searches_pkey": 8192,
+        "search_caption_text": 16384,
+        "search_card_title": 1589248,
+        "search_group_accounts": 16384,
+        "search_server_domains": 638976,
+        "search_transcript": 16384,
+        "statuses_search_exact_title": 180224
+      },
+      "all_index_bytes": 3940352
+    },
+    "writes": {
+      "edit": {
+        "control": {
+          "rows": 3333.0,
+          "elapsed_ms": 92.268,
+          "wal_bytes": 4374397,
+          "blocks_dirtied": 290,
+          "elapsed_by_pair_ms": [101.234, 92.268, 91.852],
+          "wal_by_pair_bytes": [4374397, 4374397, 4374397]
+        },
+        "candidate": {
+          "rows": 3333.0,
+          "elapsed_ms": 93.849,
+          "wal_bytes": 4446149,
+          "blocks_dirtied": 292,
+          "elapsed_by_pair_ms": [93.165, 100.121, 93.849],
+          "wal_by_pair_bytes": [4446149, 4446149, 4446149]
+        },
+        "elapsed_ms_change_pct": 1.7,
+        "wal_bytes_change_pct": 1.6
+      },
+      "profile": {
+        "control": {
+          "rows": 500.0,
+          "elapsed_ms": 15.152,
+          "wal_bytes": 2377309,
+          "blocks_dirtied": 265,
+          "elapsed_by_pair_ms": [17.445, 14.405, 15.152],
+          "wal_by_pair_bytes": [5595809, 2377309, 2377309]
+        },
+        "candidate": {
+          "rows": 500.0,
+          "elapsed_ms": 19.557,
+          "wal_bytes": 2573945,
+          "blocks_dirtied": 275,
+          "elapsed_by_pair_ms": [19.557, 20.6, 19.412],
+          "wal_by_pair_bytes": [2573945, 2573945, 2573945]
+        },
+        "elapsed_ms_change_pct": 29.1,
+        "wal_bytes_change_pct": 8.3
+      },
+      "publish": {
+        "control": {
+          "rows": 10000.0,
+          "elapsed_ms": 323.716,
+          "wal_bytes": 10709111,
+          "blocks_dirtied": 745,
+          "elapsed_by_pair_ms": [321.494, 323.716, 328.125],
+          "wal_by_pair_bytes": [10700870, 10709111, 10709111]
+        },
+        "candidate": {
+          "rows": 10000.0,
+          "elapsed_ms": 331.585,
+          "wal_bytes": 10959399,
+          "blocks_dirtied": 764,
+          "elapsed_by_pair_ms": [359.995, 319.935, 331.585],
+          "wal_by_pair_bytes": [10959399, 10959399, 10959399]
+        },
+        "elapsed_ms_change_pct": 2.4,
+        "wal_bytes_change_pct": 2.3
+      },
+      "restrict": {
+        "control": {
+          "rows": 2500.0,
+          "elapsed_ms": 48.362,
+          "wal_bytes": 2037413,
+          "blocks_dirtied": 73,
+          "elapsed_by_pair_ms": [64.524, 48.076, 48.362],
+          "wal_by_pair_bytes": [4286342, 2037413, 2037413]
+        },
+        "candidate": {
+          "rows": 2500.0,
+          "elapsed_ms": 50.096,
+          "wal_bytes": 2082709,
+          "blocks_dirtied": 73,
+          "elapsed_by_pair_ms": [50.096, 49.066, 51.333],
+          "wal_by_pair_bytes": [2082709, 2082709, 2082709]
+        },
+        "elapsed_ms_change_pct": 3.6,
+        "wal_bytes_change_pct": 2.2
+      },
+      "withdraw": {
+        "control": {
+          "rows": 1666.0,
+          "elapsed_ms": 49.214,
+          "wal_bytes": 1680109,
+          "blocks_dirtied": 63,
+          "elapsed_by_pair_ms": [50.257, 49.214, 48.397],
+          "wal_by_pair_bytes": [3376303, 1680109, 1680109]
+        },
+        "candidate": {
+          "rows": 1666.0,
+          "elapsed_ms": 49.403,
+          "wal_bytes": 1680109,
+          "blocks_dirtied": 63,
+          "elapsed_by_pair_ms": [48.726, 49.968, 49.403],
+          "wal_by_pair_bytes": [1680109, 1680109, 1680109]
+        },
+        "elapsed_ms_change_pct": 0.4,
+        "wal_bytes_change_pct": 0.0
+      }
+    }
+  },
+  "durable_settings": {
+    "data_checksums": "on",
+    "fsync": "on",
+    "full_page_writes": "on",
+    "max_connections": "100",
+    "max_parallel_workers_per_gather": "2",
+    "server_version": "18.4",
+    "shared_buffers": "128MB",
+    "synchronous_commit": "on",
+    "wal_level": "replica",
+    "work_mem": "4MB"
+  }
+}

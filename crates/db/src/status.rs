@@ -3804,7 +3804,7 @@ pub struct StatusSearch {
 /// silently stop at candidate 2,000.
 const SEARCH_CANDIDATES: i64 = 2_000;
 
-mod search;
+pub mod search;
 
 /// Search the opt-in public index and the viewer's own library.
 pub async fn search(

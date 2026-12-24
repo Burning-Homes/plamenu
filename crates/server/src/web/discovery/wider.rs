@@ -47,7 +47,7 @@ pub(super) async fn controls(
     Ok(html! {
         div.discovery-search-tools {
             @if !term.is_empty() {
-                details.discovery-wider {
+                details.discovery-wider open[q.review==Some(true)]{
                     summary {(l.text("discovery-search-wider"))}
                     @if candidates.is_empty() {p {(l.text("discovery-wider-no-sources"))}}
                     @else {
@@ -56,6 +56,7 @@ pub(super) async fn controls(
                             input type="hidden" name="q" value=(term);
                             input type="hidden" name="view" value=(if community {"communities"} else {"people"});
                             @if let Some(id)=q.source {input type="hidden" name="source_filter" value=(id);}
+                            p{(l.text("search-wider-query")) " " bdi{strong{(term)}}}
                             fieldset {
                                 legend {(l.text("discovery-wider-send-to"))}
                                 @for (n,source) in candidates.iter().enumerate() {

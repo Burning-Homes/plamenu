@@ -1100,6 +1100,7 @@ mod tests {
             video_redundancy: None,
             video_analytics: true,
             announcement_reactions: true,
+            web_search: crate::config::WebSearchConfig::default(),
             ignored_server_checks: Vec::new(),
             opt_in_server_recommendation: false,
             opt_in_server_directory: false,

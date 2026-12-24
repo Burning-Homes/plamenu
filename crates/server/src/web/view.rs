@@ -1240,14 +1240,14 @@ impl FilterContext {
 /// drop it, collapse it behind a named "Filtered" bar, and/or gate
 /// its media — the web equivalent of Mastodon's `makeGetStatus` filter logic.
 #[derive(Default)]
-struct FilterVerdict {
+pub(super) struct FilterVerdict {
     /// A `hide` filter matched: drop the status without a trace.
-    hide: bool,
+    pub(super) hide: bool,
     /// Titles of matching warn filters (plus hide ones on surfaces that
     /// downgrade them): collapse the body behind the bar naming them.
-    warn: Vec<String>,
+    pub(super) warn: Vec<String>,
     /// Titles of matching blur filters: gate only the media.
-    blur: Vec<String>,
+    pub(super) blur: Vec<String>,
 }
 
 /// Applies the page's filter context to a status entity's `filtered` results.
@@ -1255,7 +1255,7 @@ struct FilterVerdict {
 /// Mastodon — the viewer's own posts are never filtered. `detail` marks the
 /// thread page's focused post, where `hide` downgrades to the warn bar: the
 /// viewer deliberately navigated here.
-fn filter_verdict(status: &Status, ctx: &Ctx, detail: bool) -> FilterVerdict {
+pub(super) fn filter_verdict(status: &Status, ctx: &Ctx, detail: bool) -> FilterVerdict {
     let mut verdict = FilterVerdict::default();
     let Some(context) = ctx.filter_context else {
         return verdict;
@@ -1300,7 +1300,7 @@ fn filter_verdict(status: &Status, ctx: &Ctx, detail: bool) -> FilterVerdict {
 
 /// The collapsed-post bar: "Filtered: {names}" with the whole bar as the
 /// no-JS show-anyway toggle, wrapping the gated markup.
-fn filter_bar(titles: &[String], gated: &Html, locale: Locale) -> Html {
+pub(super) fn filter_bar(titles: &[String], gated: &Html, locale: Locale) -> Html {
     let mut args = FluentArgs::new();
     args.set("filters", titles.join(", "));
     html! {
@@ -1417,7 +1417,7 @@ fn visibility_meta(visibility: &str) -> Option<(&'static str, &'static str)> {
         .map(|&(_, label, glyph, _)| (glyph, label))
 }
 
-fn visibility_label(visibility: &str, locale: Locale) -> Option<String> {
+pub(super) fn visibility_label(visibility: &str, locale: Locale) -> Option<String> {
     let id = match visibility {
         "public" => "visibility-public",
         "unlisted" => "visibility-unlisted",
@@ -1538,6 +1538,9 @@ pub fn account_privileged_menu(
 #[allow(clippy::too_many_lines)]
 pub fn icon(name: &str) -> Html {
     let path = match name {
+        "filters" => {
+            r#"<path d="M4 6h5m4 0h7M4 18h10m4 0h2M4 12h1m4 0h11"/><circle cx="11" cy="6" r="2"/><circle cx="7" cy="12" r="2"/><circle cx="16" cy="18" r="2"/>"#
+        }
         "music" => {
             r#"<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>"#
         }
@@ -1932,7 +1935,11 @@ fn booster_domains_attr(boosters: &[Value]) -> Option<String> {
 /// Publication context from the shared status entity. A wrapper's own context
 /// line is omitted here to avoid duplication; other channels/communities still
 /// accompany the author's post, including through an ordinary person's boost.
-fn group_attribution_banner(status: &Status, locale: Locale, wrapper: Option<&str>) -> Html {
+pub(super) fn group_attribution_banner(
+    status: &Status,
+    locale: Locale,
+    wrapper: Option<&str>,
+) -> Html {
     let groups = status.group_attribution();
     let channels = status.channel_attribution();
     if groups.is_empty() && channels.is_empty() {
@@ -3838,11 +3845,13 @@ pub(crate) fn poll_view(status: &Status, ctx: &Ctx) -> Html {
     }
 }
 
-/// A count alone is not a useful accessible name for an icon control.
+/// Keep the visible count in the accessible name. Parenthetical text
+/// can be treated as supplementary and omitted from a voice command.
+/// Keep the in-place update in syncActionName in step with this label.
 fn action_label(locale: Locale, message: &str, count: Option<i64>) -> String {
     let label = locale.text(message);
     match count {
-        Some(count) => format!("{label} ({count})"),
+        Some(count) => format!("{label}, {count}"),
         None => label,
     }
 }
@@ -5990,11 +5999,11 @@ pub fn tab_strip(aria_label: &str, tabs: &[Tab]) -> Html {
     let current = tabs
         .iter()
         .find(|tab| tab.active)
-        .map_or("", |tab| tab.label);
+        .map_or(aria_label, |tab| tab.label);
     html! {
         nav.nav-select aria-label=(aria_label) {
             details.nav-select__menu data-nav-select {
-                summary.nav-select__current aria-label=(aria_label) {
+                summary.nav-select__current {
                     span.nav-select__value { (current) }
                     span.nav-select__caret { (icon("chevron")) }
                 }
@@ -6764,29 +6773,6 @@ fn notification_icon(kind: &str) -> &'static str {
         | "event.changed"
         | "event.invite" => "calendar",
         _ => "bell",
-    }
-}
-
-/// The search box. Pre-fills `query` so it survives a results page reload.
-pub fn search_form(query: &str, locale: super::i18n::Locale) -> Html {
-    html! {
-        form.search method="get" action="/search" role="search" {
-            label.visually-hidden for="search-q" { (locale.text("page-search")) }
-            input #search-q type="search" name="q" value=(query)
-                placeholder=(locale.text("page-search-placeholder")) autofocus;
-            button type="submit" { (locale.text("page-search")) }
-        }
-    }
-}
-
-/// A list of hashtag results, each linking to its tag timeline.
-pub fn hashtag_list(tags: &[String]) -> Html {
-    html! {
-        ul.hashtag-list {
-            @for name in tags {
-                li { a.hashtag href={ "/tags/" (name) } { "#" (name) } }
-            }
-        }
     }
 }
 

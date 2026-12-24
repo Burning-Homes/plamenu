@@ -63,6 +63,10 @@ server settings and test the endpoints your client uses.
   including inherited private thread recipients. A mismatch rolls back the post
   and returns 422 with `unexpected_accounts` containing account objects.
   Scheduled posts keep this restriction when the publisher runs.
+- [Web Search](../members/discovery.md) has its own HTML forms, filters,
+  suggestions, settings directory and private saved queries. Its result
+  groups, sorts and page cursors apply to the web interface only. Use the
+  existing Mastodon or Lemmy search endpoints for clients.
 - Page `GET /api/v1/accounts/search` with `limit` and `offset`. On
   `GET /api/v2/search`, `exclude_unreviewed=true` limits prefix matches to
   reviewed hashtags. Exact names still match unless hidden from listings.

@@ -156,6 +156,7 @@ fn list_tabs(list: &List, current: &str, locale: Locale) -> Html {
     html! {
         header.list-head {
             h1 { (view::icon("list")) " " (list.title) }
+            (super::search::Context::Feed(list.id).link(locale))
         }
         (view::tab_strip(&locale.text("lists-sections"), &[
             view::Tab::new(&timeline, &timeline_label, current == "timeline"),

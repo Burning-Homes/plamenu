@@ -285,12 +285,21 @@ where
     }
 }
 
-fn can_section(admin: &WebAdmin, section: &Section) -> bool {
-    section.permissions.is_empty()
-        || section
-            .permissions
-            .iter()
-            .any(|permission| admin.role.can(*permission))
+/// Use the same allowlist for navigation and settings search. A role that
+/// can open one console page does not thereby gain access to other settings.
+pub(super) fn destinations(
+    user: &WebUser,
+) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
+    SECTIONS
+        .iter()
+        .filter(move |section| {
+            user.role.as_ref().is_some_and(|role| {
+                role.privileged()
+                    && (section.permissions.is_empty()
+                        || section.permissions.iter().any(|p| role.can(*p)))
+            })
+        })
+        .map(|section| (section.href, section.label))
 }
 
 /// Wraps admin page `body` in the shared web chrome plus the dashboard's own
@@ -302,8 +311,8 @@ pub(super) fn admin_shell(admin: &WebAdmin, current: &str, title: &str, body: &H
             header.admin__head {
                 h1 { (icon("shield")) " " (admin.user.locale.text("staff-administration")) }
             }
-            @let sections: Vec<_> = SECTIONS.iter().filter(|section| can_section(admin, section))
-                .map(|section| (section.href, admin.user.locale.text(section.label))).collect();
+            @let sections: Vec<_> = destinations(&admin.user)
+                .map(|(href,label)| (href, admin.user.locale.text(label))).collect();
             @let tabs: Vec<_> = sections.iter().map(|(href, label)| view::Tab::new(href, label, current == *href)).collect();
             (view::tab_strip(&admin.user.locale.text("staff-admin-sections"), &tabs))
             div.admin__body {

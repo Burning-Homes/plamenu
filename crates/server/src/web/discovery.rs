@@ -42,6 +42,7 @@ pub struct PageQuery {
     after: Option<i64>,
     source: Option<i64>,
     sources: Option<bool>,
+    review: Option<bool>,
     notice: Option<String>,
     q: Option<String>,
     topic: Option<String>,
@@ -196,6 +197,7 @@ async fn sources(state: &AppState, user: &WebUser, after: i64) -> Result<Html, A
                         @let community=source.capabilities.iter().any(|c|c=="community_directory");
                         @let video=source.capabilities.iter().any(|c|c=="video_catalogue");
                         a.button href=(format!("{}?source={}",if video {"/discover/videos"} else if community {"/discover/communities"} else {"/discover"},source.id)) {(l.text(if video {"discovery-browse-videos"} else if community {"discovery-browse-communities"} else {"discovery-browse-source"}))}
+                        (super::search::Context::Server(&server_name(&source.origin)).link(l))
                         a.discovery-visit href=(&source.origin) rel="noreferrer noopener" {(l.text("discovery-visit")) " " (view::icon("link"))}
                     }
                 }
@@ -701,27 +703,4 @@ pub async fn server_icon(
         bytes,
     )
         .into_response())
-}
-
-/// Normal search shares the same cards, eligibility and open action as Discover.
-pub(super) async fn search_cards(
-    state: &AppState,
-    user: &WebUser,
-    entries: &[db::Entry],
-    term: &str,
-) -> Result<Html, ApiError> {
-    let back = format!(
-        "/search?{}",
-        serde_urlencoded::to_string([("q", term)]).unwrap_or_default()
-    );
-    let images = images::Images::load(state, user, entries, &[]).await?;
-    let mut cards = Vec::new();
-    for entry in entries {
-        cards.push(match entry.kind.as_str() {
-            "post" => posts::card(entry, user, term, &back, &images),
-            "video" => videos::card(entry, user, &back, &images),
-            _ => card(entry, user, &back, &images),
-        });
-    }
-    Ok(html! {div.discovery-grid {@for card in cards {(card)}}})
 }

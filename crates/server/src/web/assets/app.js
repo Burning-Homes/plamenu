@@ -930,7 +930,7 @@
     const label = button.getAttribute("title");
     if (!label) return;
     const count = button.querySelector(".action__count");
-    button.setAttribute("aria-label", count ? `${label} (${count.textContent})` : label);
+    button.setAttribute("aria-label", count ? `${label}, ${count.textContent}` : label);
   }
 
   // ---- <details> disclosures --------------------------------------------
@@ -3556,7 +3556,7 @@
   // collapses whole. Controls are looked up across the page, not per form, so
   // a condition may point at a knob living in another collapsed group.
   function settingsControlValue(scope, name) {
-    const control = scope.querySelector(`[name="${name}"]`);
+    const control = scope.querySelector(`[name="${CSS.escape(name)}"]:not([type=hidden])`);
     if (!control || control.closest(".is-collapsed")) return null;
     if (control.type === "checkbox" || control.type === "radio") {
       return control.checked ? control.value || "1" : "";
@@ -6669,10 +6669,12 @@
       }
       enableBtn.hidden = true;
       form.hidden = false;
+      document.dispatchEvent(new Event("plamenu:push-visibility"));
     };
     const showDisabled = () => {
       enableBtn.hidden = false;
       form.hidden = true;
+      document.dispatchEvent(new Event("plamenu:push-visibility"));
     };
 
     // Registers (or re-syncs) this browser's subscription with the server and
@@ -8281,12 +8283,20 @@
   // ---- Optional, per-account home columns --------------------------------
   // Import only the same signed-in viewer's server-rendered content. Keep IDs
   // local to each copy of a post (including ALT popovers and form labels).
-  async function columnPage(path, signal) {
+  async function columnPage(path, signal, submission) {
     const response = await fetch(path, {
-      signal, cache: "no-store", redirect: "error", headers: viewerHeaders(),
+      signal, cache: "no-store", headers: viewerHeaders(),
+      ...(submission ? {method: "POST", body: submission, redirect: "follow", mode: "same-origin"} : {redirect: "error"}),
     });
-    if (!response.ok) throw new Error(response.statusText);
-    return columnContent(await response.text());
+    if (!response.ok) throw Object.assign(new Error(response.statusText), {status:response.status});
+    const content = columnContent(await response.text());
+    if (submission) {
+      const url = new URL(response.url);
+      if (url.origin !== location.origin || url.pathname !== "/search" || !content.matches("[data-search-page]"))
+        throw new Error("Unavailable search");
+      content.dataset.canonical = url.pathname + url.search;
+    }
+    return content;
   }
 
   function columnContent(html) {
@@ -8325,11 +8335,17 @@
   // Compare stable identities, not markup with relative times or generated IDs.
   const homeRevisions = new WeakMap();
   function homeRevision(content) {
-    const rows = [...content.querySelectorAll("article.status[id], .conversation, .results .account-card")];
+    const rows = [...content.querySelectorAll("article.status[id], .conversation, .results .account-card, [data-search-hit]")];
     return JSON.stringify([
+      content.querySelector(":scope > [data-search-revision]")?.dataset.searchRevision,
       content.querySelector(".notifications")?.dataset.activityHead,
       content.querySelector("[data-announcements-banner]")?.dataset.announcementsBanner,
       ...rows.map(row => {
+        if (row.dataset.searchHit) return [
+          row.dataset.searchHit, row.dataset.searchUpdated,
+          row.querySelector(".find-name")?.textContent,
+          row.querySelector(".find-description")?.textContent,
+        ];
         if (row.matches(".conversation")) {
           return [row.dataset.conversationId, row.querySelector(".conversation__open")?.getAttribute("href"),
             row.classList.contains("is-unread")];
@@ -8349,25 +8365,40 @@
     if (content.contains(document.activeElement) ||
         content.querySelector('details[open]:not(.status__cw), [aria-expanded="true"]:not([data-announcement-toggle] button), [aria-busy="true"], .pager[data-loading]')) return false;
     // Do not replay remote lookups or overwrite unsubmitted search/filter edits.
+    if (content.matches("[data-search-page]") && (!content.dataset.refreshable || content.querySelector("[data-edited]"))) return false;
     const query = content.querySelector(".search input[name=q]");
-    if (query && (!query.value || query.value !== query.defaultValue || /@|^https?:/i.test(query.value))) return false;
+    if (query && query.value !== query.defaultValue) return false;
     const filter = content.querySelector(".inbox-filter select");
     if (filter && filter.value !== (filter.querySelector("[selected]")?.value || "")) return false;
     const selection = window.getSelection();
     if (selection && !selection.isCollapsed && selection.containsNode(content, true)) return false;
     if ([...content.querySelectorAll("video, audio")].some(media => !media.paused && !media.autoplay)) return false;
-    return !content.querySelector("input:checked:not([checked]), input[checked]:not(:checked)");
+    return !content.querySelector("input:checked:not([checked],[data-search-pref],[data-history-enable]), input[checked]:not(:checked)");
   }
 
-  async function updateHomeView(content, url, signal, apply) {
+  // Share identical requests for this viewer within one round. Distinct
+  // saved IDs need their own fresh authorization even if their text matches.
+  const refreshRounds = new WeakMap();
+  async function readHomeUpdate(url, signal) {
+    if (!String(url).startsWith("/search")) return columnPage(url, signal);
+    if (!refreshRounds.has(signal)) refreshRounds.set(signal, new Map());
+    const pages = refreshRounds.get(signal);
+    if (!pages.has(url)) pages.set(url, columnPage(url, signal));
+    return (await pages.get(url)).cloneNode(true);
+  }
+
+  async function updateHomeView(content, url, signal, apply, unavailable) {
     if (!canUpdateHome(content)) return;
     const first = content.firstElementChild;
     try {
-      const fresh = await columnPage(url, signal);
+      const fresh = await readHomeUpdate(url, signal);
       if (signal.aborted || first !== content.firstElementChild || !canUpdateHome(content)) return;
-      if (homeRevision(fresh) !== homeRevisions.get(content)) apply(fresh);
-    } catch {
-      // Keep the last good feed during an outage. Retry on the next tick.
+      // Keep a complete page through a temporary outage. The next round
+      // retries the same local read, including all its constraints.
+      if (!fresh.hasAttribute("data-incomplete") && homeRevision(fresh) !== homeRevisions.get(content)) apply(fresh);
+    } catch (error) {
+      if (!signal.aborted && [401,403,404,410].includes(error.status) &&
+          first === content.firstElementChild && canUpdateHome(content)) unavailable?.();
     }
   }
 
@@ -8392,7 +8423,7 @@
     const limit = 12;
     const views = new Map([...select.options].map(option => [option.value, option.text]));
     views.set("/", labels.home);
-    const isDirectoryView = path => /^\/(?:lists\/\d+|[@!][^/\\?#\s]+)$/.test(path);
+    const isDirectoryView = path => /^\/search\?saved=\d+&home=1$/.test(path) || /^\/(?:lists\/\d+|[@!][^/\\?#\s]+)$/.test(path);
     let enabled = false;
     let live = false;
     let paths = ["/", "/compose", "/notifications"];
@@ -8538,6 +8569,7 @@
       button.addEventListener("click", openSettings);
     }
     markFilters();
+    if (new URLSearchParams(location.search).get("open") === "home-settings") launchers[0]?.click();
     let saving;
     const cancel = form.querySelector("[data-cancel]");
     cancel.removeAttribute("popovertarget");
@@ -8601,6 +8633,22 @@
     const grid = document.createElement("div");
     grid.className = "home-columns";
     grid.hidden = true;
+    // Opening a saved layout can otherwise send eleven simultaneous
+    // searches. Only the automatic first loads queue here. A manual
+    // submission remains immediate, including while other columns start.
+    const waiting = [];
+    let opening = 0;
+    function openSearch(start) {
+      if (opening >= 2) {
+        waiting.push(start);
+        return;
+      }
+      opening++;
+      start().finally(() => {
+        opening--;
+        if (waiting.length) openSearch(waiting.shift());
+      });
+    }
     const panes = new Map();
     if (live || enabled) homeRevisions.set(home, homeRevision(home));
 
@@ -8629,7 +8677,20 @@
         try {
           if (!grid.hidden) {
             const visible = [...panes.values()].filter(pane => !pane.element.hidden);
-            await Promise.all(visible.map(pane => pane.update(request.signal)));
+            const search = visible.filter(pane => pane.element.querySelector("[data-search-page]"));
+            const others = visible.filter(pane => !search.includes(pane));
+            const refreshSearch = async slot => {
+              for (let i = slot; i < search.length; i += 2) {
+                if (request.signal.aborted || document.hidden) return;
+                // Limit a layout to two simultaneous searches, even when
+                // many slow columns are visible on a wide desktop.
+                await new Promise(done => setTimeout(done, 300 + slot * 220 + Math.random() * 230));
+                if (!request.signal.aborted && !search[i].element.hidden && !document.hidden) {
+                  await search[i].update(request.signal);
+                }
+              }
+            };
+            await Promise.all([...others.map(pane => pane.update(request.signal)), refreshSearch(0), refreshSearch(1)]);
           } else {
             await updateHomeView(home, location.pathname + location.search, request.signal, replaceHome);
           }
@@ -8698,7 +8759,7 @@
       grid.style.maxInlineSize = "calc(" + paths.length + " * (var(--measure) + var(--space-3)))";
       if (!grid.isConnected) main.append(grid);
       for (const path of paths) {
-        if (!panes.has(path)) panes.set(path, homePane(path, views.get(path), labels, home));
+        if (!panes.has(path)) panes.set(path, homePane(path, views, labels, home, openSearch));
         grid.append(panes.get(path).element);
       }
       fit();
@@ -8731,7 +8792,9 @@
     startUpdates();
   }
 
-  function homePane(path, title, labels, home) {
+  function homePane(path, views, labels, home, openSearch) {
+    let title = views.get(path);
+    const pinned = path.startsWith("/search?saved=");
     const element = document.createElement("section");
     element.className = "home-pane";
     element.setAttribute("aria-label", title);
@@ -8754,10 +8817,15 @@
     let started = false;
     const refresh = columnButton(labels.refresh, "↻", () => load(current));
     refresh.setAttribute("aria-label", labels.refresh + " · " + title);
-    const exit = columnButton(labels.exit, labels.exit, () => load(path));
+    // A temporary refinement in a saved column never overwrites the saved
+    // query. Let the reader return to it without reloading the whole layout.
+    const exit = pinned
+      ? columnButton(window.plamenuText("browser-search-restore"), "↩", () => load(path))
+      : columnButton(labels.exit, labels.exit, () => load(path));
+    if (pinned) exit.setAttribute("aria-label", exit.title);
     exit.hidden = true;
     header.append(link, refresh);
-    if (composer) header.append(exit);
+    if (composer || pinned) header.append(exit);
     element.append(header, message, body);
 
     function show(content, url) {
@@ -8770,13 +8838,25 @@
       if (!composer && !homeRevisions.has(content)) homeRevisions.set(content, homeRevision(content));
       current = url;
       link.href = url;
+      // A pinned query already has a column header and a place on Home.
+      // Use its current server name even after a rename on another device.
+      const saved = content.querySelector(":scope > .find-saved-head");
+      const pin = saved?.querySelector("[data-search-pin]");
+      if (pin && path === "/search?saved=" + pin.dataset.searchPin + "&home=1") {
+        title = pin.dataset.name;
+        views.set(path, title);
+        element.setAttribute("aria-label", title);
+        body.setAttribute("aria-label", title);
+        refresh.setAttribute("aria-label", labels.refresh + " · " + title);
+        saved.remove();
+      }
       // The pane header replaces the standalone heading or public scope switch.
       if (path.startsWith("/public")) content.querySelector(":scope > nav.nav-select")?.remove();
       const heading = content.querySelector(":scope > h1, :scope > .inbox-heading > h1");
       link.textContent = composer && heading ? heading.textContent : title;
       heading?.remove();
       refresh.hidden = composer;
-      exit.hidden = !composer || url === path;
+      exit.hidden = !(composer || pinned) || url === path;
       message.textContent = "";
       body.replaceChildren(content);
       body.scrollTop = 0;
@@ -8790,10 +8870,12 @@
         !confirm(labels.discard));
     }
 
-    async function load(url) {
+    async function load(url, submission) {
       if (publishing) return;
+      if (!submission && !composer && body.querySelector("form[data-search-form][data-edited]") && !confirm(labels.discard)) return;
       if (composer && url !== current && current !== path && body.querySelector("[data-edited]") &&
           !confirm(labels.discard)) return;
+      const restoring = pinned && current !== path && url === path;
       const focusEditor = composer && (url !== path || current !== path);
       const editor = () => body.querySelector("textarea[name=status]");
       if (composer && current === url && editor()) {
@@ -8813,7 +8895,8 @@
         // controls, while a server-prefilled reply or quote is being written.
         let content = composer && url === path ? original : null;
         if (!content) {
-          content = await columnPage(url, request.signal);
+          content = await columnPage(url, request.signal, submission);
+          if (submission) url = content.dataset.canonical;
           if (path !== "/") prepareColumn(content);
         }
         if (request.signal.aborted || !element.isConnected || (path === "/" && element.hidden)) return;
@@ -8824,7 +8907,9 @@
         show(content, url);
         body.inert = false;
         if (focusEditor && !element.hidden) editor()?.focus();
-        if (path === "/search" && url !== path) body.querySelector("input[name=q]")?.focus();
+        if (path.startsWith("/search") && (url !== path || submission || restoring)) {
+          (body.querySelector("[role=alert]") || body.querySelector("input[name=q]"))?.focus();
+        }
       } catch {
         if (!request.signal.aborted) {
           const fallback = document.createElement("a");
@@ -8900,6 +8985,19 @@
         event.target.closest("[data-compose]")?.setAttribute("data-edited", "");
       });
     }
+    // An explicit search can be slow too. Stop it if the reader has
+    // already started another edit, before any automatic form submission.
+    function protectSearchEdits(event) {
+      if (!pending || !event.target.closest("form[data-search-form]")) return;
+      pending.abort();
+      message.textContent = "";
+      const lookup = body.querySelector(".find-lookup");
+      if (lookup) lookup.hidden = true;
+    }
+    if (path.startsWith("/search")) {
+      body.addEventListener("input", protectSearchEdits, true);
+      body.addEventListener("change", protectSearchEdits, true);
+    }
     body.addEventListener("submit", event => {
       const form = event.target;
       if (event.defaultPrevented) return;
@@ -8908,9 +9006,24 @@
         publish(form);
         return;
       }
-      if (!form.matches("form.search, form.inbox-filter")) return;
+      if (form.matches("[data-search-form]")) {
+        if (event.submitter?.name === "save_action") return;
+        event.preventDefault();
+        load("/search", new URLSearchParams(new FormData(form)));
+        return;
+      }
+      if (!form.matches("form.inbox-filter")) return;
       event.preventDefault();
       load(form.getAttribute("action") + "?" + new URLSearchParams(new FormData(form)));
+    });
+    body.addEventListener("click", event => {
+      if (event.defaultPrevented || event.button || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const target = event.target.closest("[data-search-link]");
+      if (!target || !path.startsWith("/search")) return;
+      const url = new URL(target.href);
+      if (url.origin !== location.origin || url.pathname !== "/search") return;
+      event.preventDefault();
+      load(url.pathname + url.search).finally(() => target.removeAttribute("data-removing"));
     });
     function start() {
       if (started) {
@@ -8919,15 +9032,41 @@
       }
       started = true;
       if (path === "/") show(home, path + location.search);
-      else load(path);
+      else if (pinned) {
+        message.textContent = window.plamenuText("browser-loading");
+        openSearch(async () => {
+          if (element.hidden || !element.isConnected) { started = false; return; }
+          if (!pending && !body.firstElementChild) await load(path);
+        });
+      } else load(path);
     }
     async function update(signal) {
       if (composer || pending || !started) return;
       const content = body.firstElementChild;
       await updateHomeView(content, current, signal, fresh => {
         if (pending || content !== body.firstElementChild) return;
+        if (content.matches("[data-search-page]")) {
+          // A full chronological page loses its last rows on a new
+          // arrival. Notify for a prefix insertion. Immediately replace
+          // edited rows and removals that are not a simple page shift.
+          const keys = page => [...page.querySelectorAll("[data-search-hit]")].map(r => r.dataset.searchHit);
+          const before = keys(content), after = keys(fresh);
+          const offset = before.length ? after.indexOf(before[0]) : after.length;
+          const inserted = offset > 0 && before.length <= after.length &&
+            before.slice(0, after.length - offset).every((key, i) => after[offset + i] === key);
+          if (inserted || (after.length > before.length && before.every(key => after.includes(key)))) {
+            const label = window.plamenuText("browser-search-new");
+            message.replaceChildren(columnButton(label, label, () => load(current)));
+            return;
+          }
+        }
         if (path !== "/") prepareColumn(fresh);
         show(fresh, current);
+      }, () => {
+        if (!pending && content === body.firstElementChild && content.matches("[data-search-page]")) {
+          body.replaceChildren();
+          message.textContent = window.plamenuText("browser-search-unavailable");
+        }
       });
     }
     function setHomeUrl(url) {
@@ -9033,6 +9172,8 @@
     bindComposeCombo(root);
     bindLanguageControls(root);
     bindSettingsDeps(root);
+    // Standalone embeds also use the shared page controls without Search.
+    window.plamenuSearch?.(root, viewerHeaders);
     bindWebauthn(root);
     bindPush(root);
     bindRemoteHistory(root);

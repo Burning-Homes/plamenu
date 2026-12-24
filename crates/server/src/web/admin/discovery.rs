@@ -36,6 +36,7 @@ fn back(notice: &str) -> Response {
 }
 #[derive(Default, Deserialize)]
 pub struct PageQuery {
+    open: Option<String>,
     notice: Option<String>,
     admitted: Option<usize>,
     existing: Option<usize>,
@@ -43,7 +44,7 @@ pub struct PageQuery {
 }
 
 fn checkbox(admin: &WebAdmin, name: &str, label: &str, checked: bool) -> Html {
-    html! {label.admin-check {
+    html! {label.admin-check id=(crate::web::search::anchor(name)) {
         input type="checkbox" name=(name) value="1" checked[checked];
         span {(admin.user.locale.text(label))}
     }}
@@ -58,7 +59,7 @@ fn mechanisms(admin: &WebAdmin, s: &db::Settings, names: &[&str]) -> Html {
     }}
 }
 
-fn controls(admin: &WebAdmin, s: &db::Settings) -> Html {
+fn controls(admin: &WebAdmin, s: &db::Settings, expanded: bool) -> Html {
     let l = admin.user.locale;
     html! {
         form.discovery-panel.discovery-policy method="post" action="/web/admin/discovery/settings" {
@@ -73,19 +74,19 @@ fn controls(admin: &WebAdmin, s: &db::Settings) -> Html {
                 (checkbox(admin,"missing_discoverable","discovery-missing-profile",s.allow_missing_discoverable))
                 (checkbox(admin,"missing_indexable","discovery-missing-post",s.allow_missing_indexable))
             }
-            details.discovery-details {
+            details.discovery-details open[expanded] {
                 summary {(l.text("discovery-mechanisms"))}
                 (mechanisms(admin,s,&["source_inspection","peer_exploration","directory","community_directory","outbox","metadata_cache","profile_listing","public_post_indexing","recommendations","wider_search","video_catalogue","video_indexing"]))
-                details.discovery-details {
+                details.discovery-details open[expanded] {
                     summary {(l.text("discovery-future-title"))}
                     p.settings-field__hint {(l.text("discovery-future-methods"))}
                     (mechanisms(admin,s,&["peer_sharing"]))
                 }
             }
             div.discovery-options {
-                label {(l.text("discovery-requests")) input type="number" name="requests_per_day" min="1" max="100000" value=(s.requests_per_day);}
-                label {(l.text("discovery-retained")) input type="number" name="max_entries" min="1" max="1000000" value=(s.max_entries);}
-                label {(l.text("discovery-origin-limit")) input type="number" name="entries_per_origin" min="1" max="1000000" value=(s.entries_per_origin);}
+                label id="setting-requests-per-day" {(l.text("discovery-requests")) input type="number" name="requests_per_day" min="1" max="100000" value=(s.requests_per_day);}
+                label id="setting-max-entries" {(l.text("discovery-retained")) input type="number" name="max_entries" min="1" max="1000000" value=(s.max_entries);}
+                label id="setting-entries-per-origin" {(l.text("discovery-origin-limit")) input type="number" name="entries_per_origin" min="1" max="1000000" value=(s.entries_per_origin);}
             }
             div.discovery-form-actions {button type="submit" {(l.text("discovery-save"))}}
         }
@@ -228,7 +229,7 @@ pub async fn index(
                 }}
             }
         }
-        (controls(&admin,&s))
+        (controls(&admin,&s,q.open.as_deref()==Some("mechanisms")))
         section.discovery-panel {
             h3 {(l.text("discovery-sources"))}
             (add_source(&admin))

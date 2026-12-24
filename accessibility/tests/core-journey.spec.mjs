@@ -106,16 +106,16 @@ test('post action failure is explained and can be retried with the keyboard', as
   await page.waitForURL(url => /\/@[^/]+\/\d+/.test(url.pathname));
   const form = page.locator('form[data-action=favourite]').first();
   const button = form.locator('button');
-  await expect(button).toHaveAccessibleName('Favourite (0)');
-  await expect(page.locator('.status__actions a[title="Reply"]').first()).toHaveAccessibleName('Reply (0)');
-  await expect(page.locator('.status__actions a[title="Quote"]').first()).toHaveAccessibleName('Quote (0)');
-  await expect(page.locator('form[data-action=reblog] button').first()).toHaveAccessibleName('Boost (0)');
+  await expect(button).toHaveAccessibleName('Favourite, 0');
+  await expect(page.locator('.status__actions a[title="Reply"]').first()).toHaveAccessibleName('Reply, 0');
+  await expect(page.locator('.status__actions a[title="Quote"]').first()).toHaveAccessibleName('Quote, 0');
+  await expect(page.locator('form[data-action=reblog] button').first()).toHaveAccessibleName('Boost, 0');
   const action = await form.getAttribute('action');
   await page.route(`**${action}`, route => route.fulfill({ status: 503, body: 'Unavailable' }));
   await button.press('Enter');
   await expect(button).toBeEnabled();
   await expect(button).not.toHaveClass(/\bis-active\b/);
-  await expect(button).toHaveAccessibleName('Favourite (0)');
+  await expect(button).toHaveAccessibleName('Favourite, 0');
   await evidence(page, info, 'action-failure');
   await expect.soft(page.locator('.status__action-error')).toBeVisible({ timeout: 2000 });
   await expect(page.locator('.status__action-error')).toHaveAttribute('role', 'alert');
@@ -123,20 +123,20 @@ test('post action failure is explained and can be retried with the keyboard', as
   await page.unroute(`**${action}`);
   await button.press('Enter');
   await expect(button).toHaveClass(/\bis-active\b/);
-  await expect(button).toHaveAccessibleName('Remove favourite (1)');
+  await expect(button).toHaveAccessibleName('Remove favourite, 1');
   await expect(button).toBeEnabled();
   await expect(button).toBeFocused();
   await expect(page.locator('.status__action-error')).toHaveCount(0);
   await page.reload();
   await expect(button).toHaveClass(/\bis-active\b/);
-  await expect(button).toHaveAccessibleName('Remove favourite (1)');
+  await expect(button).toHaveAccessibleName('Remove favourite, 1');
   const anonymous = await browser.newContext({ ...info.project.use, baseURL: process.env.A11Y_BASE_URL });
   try {
     const publicPage = await anonymous.newPage();
     await publicPage.goto(new URL(page.url()).pathname);
-    await expect(publicPage.getByRole('link', { name: 'Favourite from your own server (1)', exact: true })).toBeVisible();
-    await expect(publicPage.getByRole('link', { name: 'Boost from your own server (0)', exact: true })).toBeVisible();
-    await expect(publicPage.getByRole('link', { name: 'Quote from your own server (0)', exact: true })).toBeVisible();
+    await expect(publicPage.getByRole('link', { name: 'Favourite from your own server, 1', exact: true })).toBeVisible();
+    await expect(publicPage.getByRole('link', { name: 'Boost from your own server, 0', exact: true })).toBeVisible();
+    await expect(publicPage.getByRole('link', { name: 'Quote from your own server, 0', exact: true })).toBeVisible();
     await info.attach('action-names', { body: await publicPage.locator('.status__actions').first().ariaSnapshot(), contentType: 'text/plain' });
   } finally {
     await anonymous.close();
@@ -175,7 +175,7 @@ test('post action failure is explained and can be retried with the keyboard', as
   release();
   await expect(button).toBeEnabled();
   await expect(button).toHaveAttribute('aria-pressed', 'true');
-  await expect(button).toHaveAccessibleName('Remove favourite (1)');
+  await expect(button).toHaveAccessibleName('Remove favourite, 1');
   await expect(next).toBeFocused();
 });
 
@@ -196,13 +196,13 @@ test('@no-js login error recovery and publishing work without scripts', async ({
   await page.locator('button[name=op][value=post]').press('Enter');
   await page.waitForURL(url => url.pathname.startsWith(`/@${username}/`));
   const favourite = page.locator('form[data-action=favourite] button').first();
-  await expect(favourite).toHaveAccessibleName('Favourite (0)');
+  await expect(favourite).toHaveAccessibleName('Favourite, 0');
   await favourite.press('Enter');
   await expect(favourite).toHaveAttribute('aria-pressed', 'true');
-  await expect(favourite).toHaveAccessibleName('Remove favourite (1)');
+  await expect(favourite).toHaveAccessibleName('Remove favourite, 1');
   await favourite.press('Enter');
   await expect(favourite).toHaveAttribute('aria-pressed', 'false');
-  await expect(favourite).toHaveAccessibleName('Favourite (0)');
+  await expect(favourite).toHaveAccessibleName('Favourite, 0');
 });
 
 test('follow, home reading, content warnings, poll voting, replies and notifications', async ({ page, browser }, info) => {

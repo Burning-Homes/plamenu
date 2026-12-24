@@ -31,6 +31,7 @@ pub async fn index(
     State(state): State<AppState>,
     user: WebUser,
     Query(query): Query<CatalogueQuery>,
+    axum::extract::RawQuery(raw): axum::extract::RawQuery,
 ) -> Result<Response, ApiError> {
     user.current.require_scope("read:statuses")?;
     let page = music_podcasts::list(&state, user.current.account.id, &query).await?;
@@ -38,6 +39,17 @@ pub async fn index(
     let title = l.text("music-podcasts-title");
     let q = query.q.as_deref().unwrap_or_default();
     let sort = query.sort.as_deref().unwrap_or("latest");
+    let feed = url::form_urlencoded::parse(raw.as_deref().unwrap_or_default().as_bytes())
+        .find(|(k, _)| k == "url")
+        .map(|(_, v)| v.into_owned())
+        .filter(|v| {
+            v.len() <= 2048
+                && url::Url::parse(v).is_ok_and(|u| {
+                    matches!(u.scheme(), "http" | "https")
+                        && u.username().is_empty()
+                        && u.password().is_none()
+                })
+        });
     let body = html! {section.column.music-library{
         h1{(title)}
         (super::music::workspace_navigation(l,true,"podcasts"))
@@ -52,7 +64,7 @@ pub async fn index(
             button type="submit"{(l.text("music-search-submit"))}
         }
         }
-        details open[page.items.is_empty()]{summary{(l.text("music-podcasts-subscribe"))}form.settings-form method="post" action="/web/music/podcasts/subscribe"{input type="hidden" name="csrf" value=(user.csrf);label for="podcast-feed"{(l.text("music-podcasts-feed"))}input id="podcast-feed" type="url" name="feed_url" required maxlength="2048";button type="submit"{(l.text("music-podcasts-subscribe"))}}}
+        details open[page.items.is_empty() || feed.is_some()]{summary{(l.text("music-podcasts-subscribe"))}form.settings-form method="post" action="/web/music/podcasts/subscribe"{input type="hidden" name="csrf" value=(user.csrf);label for="podcast-feed"{(l.text("music-podcasts-feed"))}input id="podcast-feed" type="url" name="feed_url" value=[feed.as_deref()] required maxlength="2048";button type="submit"{(l.text("music-podcasts-subscribe"))}}}
         details{summary{(l.text("music-podcast-tools"))}
         details{summary{(l.text("music-podcasts-opml"))}p{a href="/music/podcasts/opml"{(l.text("music-podcasts-export"))}}form.settings-form method="post" action="/web/music/podcasts/import"{input type="hidden" name="csrf" value=(user.csrf);label for="podcast-opml"{(l.text("music-podcasts-import-hint"))}textarea id="podcast-opml" name="opml" maxlength="2097152" required {}button type="submit"{(l.text("music-podcasts-import"))}}}
         form.settings-form method="post" action="/web/music/podcasts/import-file" enctype="multipart/form-data"{

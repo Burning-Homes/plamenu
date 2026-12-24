@@ -1,0 +1,741 @@
+{
+  "method": "PostgreSQL auto_explain per disposable clone, separate untimed requests, log_analyze and log_buffers, node timing off, parameter logging off. force_custom_plan and force_generic_plan. The actor label covers directories. The label post denotes the principal original-post statement. For an absent post plan the slowest recorded statement is marked by its actual provider. Filtered is summed Rows Removed across nodes and loops, including repeated checks. Scans are top actual output counts grouped by relation or index. Buffer counts are blocks, not distinct rows.",
+  "data": {
+    "control/custom/mixed": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 4353.298,
+        "rows": 20.0,
+        "shared_hits": 334046,
+        "shared_reads": 1292,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 1391,
+        "relevant_indexes": ["accounts_pkey", "idx_statuses_search", "media_search_description", "polls_search_options", "statuses_pkey", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"accounts": 64016, "statuses": 1820, "idx_statuses_search": 900, "statuses_search_metadata": 0}
+      }
+    ],
+    "control/custom/common": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 3453.506,
+        "rows": 20.0,
+        "shared_hits": 1127845,
+        "shared_reads": 45423,
+        "temp_writes": 291,
+        "temp_reads": 130,
+        "filtered": 11264,
+        "relevant_indexes": ["accounts_pkey", "idx_statuses_search", "media_search_description", "polls_search_options", "statuses_pkey", "statuses_search_metadata"],
+        "sorts": ["quicksort", "top-N heapsort"],
+        "scans": {"statuses": 402230, "idx_statuses_search": 200768, "favourites": 92348, "accounts": 64016}
+      }
+    ],
+    "control/custom/miss": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 61.097,
+        "rows": 0.0,
+        "shared_hits": 4,
+        "shared_reads": 7,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 0,
+        "relevant_indexes": ["idx_statuses_search", "media_search_description", "polls_search_options", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"statuses": 0, "idx_statuses_search": 0, "statuses_search_metadata": 0, "media_attachments": 0}
+      }
+    ],
+    "control/custom/filtered": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 70.084,
+        "rows": 20.0,
+        "shared_hits": 14859,
+        "shared_reads": 47,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 0,
+        "relevant_indexes": ["accounts_pkey", "idx_statuses_search", "media_search_description", "polls_search_options", "statuses_pkey", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"statuses": 1820, "accounts": 920, "idx_statuses_search": 900, "statuses_search_metadata": 0}
+      }
+    ],
+    "control/generic/mixed": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 225.263,
+        "rows": 20.0,
+        "shared_hits": 450222,
+        "shared_reads": 19947,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 7297,
+        "relevant_indexes": ["accounts_pkey", "idx_statuses_search", "media_search_description", "polls_search_options", "statuses_pkey", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"statuses": 491933, "idx_statuses_search": 900, "accounts": 40, "statuses_search_metadata": 0}
+      }
+    ],
+    "control/generic/common": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 168.659,
+        "rows": 20.0,
+        "shared_hits": 14643,
+        "shared_reads": 7006,
+        "temp_writes": 588,
+        "temp_reads": 424,
+        "filtered": 16,
+        "relevant_indexes": ["accounts_pkey", "idx_statuses_search", "media_search_description", "polls_search_options", "statuses_pkey", "statuses_search_metadata"],
+        "sorts": ["external merge", "quicksort"],
+        "scans": {"statuses": 226277, "idx_statuses_search": 200768, "favourites": 92348, "status_mentions": 3735}
+      }
+    ],
+    "control/generic/miss": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 0.17,
+        "rows": 0.0,
+        "shared_hits": 30,
+        "shared_reads": 1,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 0,
+        "relevant_indexes": ["idx_statuses_search", "media_search_description", "polls_search_options", "statuses_pkey", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"statuses": 1, "idx_statuses_search": 0, "statuses_search_metadata": 0, "media_attachments": 0}
+      }
+    ],
+    "control/generic/filtered": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 454.273,
+        "rows": 20.0,
+        "shared_hits": 424515,
+        "shared_reads": 14087,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 475,
+        "relevant_indexes": ["accounts_pkey", "idx_statuses_search", "media_search_description", "polls_search_options", "statuses_pkey", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"statuses": 443954, "idx_statuses_search": 900, "accounts": 40, "statuses_search_metadata": 0}
+      }
+    ],
+    "candidate/custom/mixed": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 24.368,
+        "rows": 16.0,
+        "shared_hits": 10293,
+        "shared_reads": 0,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 260,
+        "relevant_indexes": ["accounts_pkey", "idx_statuses_search", "media_search_description", "polls_search_options", "statuses_pkey", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"statuses": 2732, "bookmarks": 2000, "idx_statuses_search": 900, "accounts": 77}
+      }
+    ],
+    "candidate/custom/common": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 177.384,
+        "rows": 16.0,
+        "shared_hits": 27284,
+        "shared_reads": 2041,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 10333,
+        "relevant_indexes": [
+          "accounts_pkey",
+          "idx_statuses_search",
+          "media_search_description",
+          "polls_search_options",
+          "statuses_pkey",
+          "statuses_search_exact_title",
+          "statuses_search_metadata"
+        ],
+        "sorts": ["quicksort"],
+        "scans": {"idx_statuses_search": 200768, "statuses": 82479, "statuses_pkey": 64000, "bookmarks": 4000}
+      }
+    ],
+    "candidate/custom/miss": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 0.155,
+        "rows": 0.0,
+        "shared_hits": 10,
+        "shared_reads": 1,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 0,
+        "relevant_indexes": ["idx_statuses_search", "media_search_description", "polls_search_options", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"statuses": 0, "idx_statuses_search": 0, "statuses_search_metadata": 0, "media_attachments": 0}
+      }
+    ],
+    "candidate/custom/filtered": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 36.238,
+        "rows": 21.0,
+        "shared_hits": 17614,
+        "shared_reads": 2,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 260,
+        "relevant_indexes": ["accounts_pkey", "idx_statuses_search", "media_search_description", "polls_search_options", "statuses_pkey", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"statuses": 2742, "accounts": 922, "idx_statuses_search": 900, "domain_blocks": 50}
+      }
+    ],
+    "candidate/custom/negative": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 577.406,
+        "rows": 21.0,
+        "shared_hits": 1945,
+        "shared_reads": 2300,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 25497,
+        "relevant_indexes": ["accounts_pkey", "statuses_pkey"],
+        "sorts": ["quicksort"],
+        "scans": {"polls": 1298, "status_mentions": 962, "idx_status_mentions_account": 962, "poll_votes": 259}
+      }
+    ],
+    "candidate/custom/dense": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 865.651,
+        "rows": 21.0,
+        "shared_hits": 24679,
+        "shared_reads": 9448,
+        "temp_writes": 274,
+        "temp_reads": 273,
+        "filtered": 8184,
+        "relevant_indexes": ["accounts_pkey", "statuses_pkey"],
+        "sorts": ["external merge", "quicksort"],
+        "scans": {"statuses": 79538, "favourites": 3000, "bookmarks": 2000, "accounts": 1522}
+      }
+    ],
+    "candidate/custom/page": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 24.954,
+        "rows": 21.0,
+        "shared_hits": 14174,
+        "shared_reads": 42,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 280,
+        "relevant_indexes": ["accounts_pkey", "idx_statuses_search", "media_search_description", "polls_search_options", "statuses_pkey", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"bookmarks": 6000, "statuses": 2742, "idx_statuses_search": 900, "accounts": 82}
+      }
+    ],
+    "candidate/custom/people": [
+      {
+        "outcome": "ok",
+        "provider": "actor",
+        "total_duration_ms": 12.561,
+        "rows": 21.0,
+        "shared_hits": 884,
+        "shared_reads": 3,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 5,
+        "relevant_indexes": ["accounts_pkey"],
+        "sorts": [],
+        "scans": {"accounts": 21, "follows": 10, "follows_account_id_target_account_id_key": 10, "users": 0}
+      }
+    ],
+    "candidate/custom/groups": [
+      {
+        "outcome": "ok",
+        "provider": "actor",
+        "total_duration_ms": 12.254,
+        "rows": 20.0,
+        "shared_hits": 958,
+        "shared_reads": 17,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 100,
+        "relevant_indexes": ["accounts_pkey", "search_group_accounts"],
+        "sorts": [],
+        "scans": {"accounts": 40, "video_channels": 0, "remote_video_channels": 0, "users": 0}
+      }
+    ],
+    "candidate/generic/mixed": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 7.766,
+        "rows": 16.0,
+        "shared_hits": 11541,
+        "shared_reads": 0,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 260,
+        "relevant_indexes": ["accounts_pkey", "idx_statuses_search", "media_search_description", "polls_search_options", "statuses_pkey", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"statuses": 2732, "idx_statuses_search": 900, "accounts": 77, "domain_blocks": 50}
+      }
+    ],
+    "candidate/generic/common": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 43.601,
+        "rows": 16.0,
+        "shared_hits": 30915,
+        "shared_reads": 1871,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 10333,
+        "relevant_indexes": [
+          "accounts_pkey",
+          "idx_statuses_search",
+          "media_search_description",
+          "polls_search_options",
+          "statuses_pkey",
+          "statuses_search_exact_title",
+          "statuses_search_metadata"
+        ],
+        "sorts": ["quicksort"],
+        "scans": {"idx_statuses_search": 200768, "statuses": 82479, "statuses_pkey": 64000, "status_mentions": 3715}
+      }
+    ],
+    "candidate/generic/miss": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 0.113,
+        "rows": 0.0,
+        "shared_hits": 10,
+        "shared_reads": 1,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 0,
+        "relevant_indexes": ["idx_statuses_search", "media_search_description", "polls_search_options", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"statuses": 0, "idx_statuses_search": 0, "statuses_search_metadata": 0, "media_attachments": 0}
+      }
+    ],
+    "candidate/generic/filtered": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 10.668,
+        "rows": 21.0,
+        "shared_hits": 16963,
+        "shared_reads": 0,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 260,
+        "relevant_indexes": ["accounts_pkey", "idx_statuses_search", "media_search_description", "polls_search_options", "statuses_pkey", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"statuses": 2742, "accounts": 922, "idx_statuses_search": 900, "domain_blocks": 50}
+      }
+    ],
+    "candidate/generic/negative": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 19.806,
+        "rows": 21.0,
+        "shared_hits": 2084,
+        "shared_reads": 2308,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 26663,
+        "relevant_indexes": ["accounts_pkey", "statuses_pkey"],
+        "sorts": ["quicksort"],
+        "scans": {"status_mentions": 962, "idx_status_mentions_account": 962, "poll_votes": 259, "idx_poll_votes_account": 259}
+      }
+    ],
+    "candidate/generic/dense": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 80.727,
+        "rows": 21.0,
+        "shared_hits": 35116,
+        "shared_reads": 9527,
+        "temp_writes": 274,
+        "temp_reads": 273,
+        "filtered": 7525,
+        "relevant_indexes": ["accounts_pkey", "statuses_pkey"],
+        "sorts": ["external merge", "quicksort"],
+        "scans": {"statuses": 79538, "favourites": 3000, "bookmarks": 2000, "accounts": 1522}
+      }
+    ],
+    "candidate/generic/page": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 12.334,
+        "rows": 21.0,
+        "shared_hits": 18827,
+        "shared_reads": 22,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 280,
+        "relevant_indexes": ["accounts_pkey", "idx_statuses_search", "media_search_description", "polls_search_options", "statuses_pkey", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"statuses": 2742, "idx_statuses_search": 900, "accounts": 82, "domain_blocks": 50}
+      }
+    ],
+    "candidate/generic/people": [
+      {
+        "outcome": "ok",
+        "provider": "actor",
+        "total_duration_ms": 2.873,
+        "rows": 21.0,
+        "shared_hits": 358,
+        "shared_reads": 3,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 5,
+        "relevant_indexes": ["accounts_pkey"],
+        "sorts": [],
+        "scans": {"accounts": 21, "follows": 10, "users": 0, "video_channels": 0}
+      }
+    ],
+    "candidate/generic/groups": [
+      {
+        "outcome": "ok",
+        "provider": "actor",
+        "total_duration_ms": 2.861,
+        "rows": 20.0,
+        "shared_hits": 514,
+        "shared_reads": 16,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 100,
+        "relevant_indexes": ["accounts_pkey", "search_group_accounts"],
+        "sorts": [],
+        "scans": {"accounts": 40, "video_channels": 0, "remote_video_channels": 0, "users": 0}
+      }
+    ],
+    "large/custom/mixed": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 26.535,
+        "rows": 16.0,
+        "shared_hits": 10295,
+        "shared_reads": 0,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 260,
+        "relevant_indexes": ["accounts_pkey", "idx_statuses_search", "media_search_description", "polls_search_options", "statuses_pkey", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"statuses": 2732, "bookmarks": 2000, "idx_statuses_search": 900, "accounts": 77}
+      }
+    ],
+    "large/custom/common": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 241.801,
+        "rows": 16.0,
+        "shared_hits": 27188,
+        "shared_reads": 2341,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 1277,
+        "relevant_indexes": [
+          "accounts_pkey",
+          "idx_statuses_search",
+          "media_search_description",
+          "polls_search_options",
+          "statuses_pkey",
+          "statuses_search_exact_title",
+          "statuses_search_metadata"
+        ],
+        "sorts": ["quicksort"],
+        "scans": {"idx_statuses_search": 1100768, "statuses": 107101, "statuses_pkey": 64000, "bookmarks": 4000}
+      }
+    ],
+    "large/custom/miss": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 0.082,
+        "rows": 0.0,
+        "shared_hits": 12,
+        "shared_reads": 1,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 0,
+        "relevant_indexes": ["idx_statuses_search", "media_search_description", "polls_search_options", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"statuses": 0, "idx_statuses_search": 0, "statuses_search_metadata": 0, "media_attachments": 0}
+      }
+    ],
+    "large/custom/filtered": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 36.805,
+        "rows": 21.0,
+        "shared_hits": 17616,
+        "shared_reads": 2,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 260,
+        "relevant_indexes": ["accounts_pkey", "idx_statuses_search", "media_search_description", "polls_search_options", "statuses_pkey", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"statuses": 2742, "accounts": 922, "idx_statuses_search": 900, "domain_blocks": 50}
+      }
+    ],
+    "large/custom/negative": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 26.315,
+        "rows": 21.0,
+        "shared_hits": 1552,
+        "shared_reads": 23,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 840,
+        "relevant_indexes": ["accounts_pkey", "statuses_pkey"],
+        "sorts": ["quicksort"],
+        "scans": {"polls": 1298, "status_mentions": 962, "idx_status_mentions_account": 962, "poll_votes": 259}
+      }
+    ],
+    "large/custom/dense": [
+      {
+        "outcome": "partial",
+        "provider": "other",
+        "total_duration_ms": 41.818,
+        "rows": 0.0,
+        "shared_hits": 2281,
+        "shared_reads": 4842,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 163567,
+        "relevant_indexes": [],
+        "sorts": [],
+        "scans": {"media_processing_jobs": 136042, "media_attachments": 6815}
+      }
+    ],
+    "large/custom/page": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 27.129,
+        "rows": 21.0,
+        "shared_hits": 14198,
+        "shared_reads": 20,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 280,
+        "relevant_indexes": ["accounts_pkey", "idx_statuses_search", "media_search_description", "polls_search_options", "statuses_pkey", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"bookmarks": 6000, "statuses": 2742, "idx_statuses_search": 900, "accounts": 82}
+      }
+    ],
+    "large/custom/people": [
+      {
+        "outcome": "ok",
+        "provider": "actor",
+        "total_duration_ms": 13.543,
+        "rows": 21.0,
+        "shared_hits": 884,
+        "shared_reads": 3,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 5,
+        "relevant_indexes": ["accounts_pkey"],
+        "sorts": [],
+        "scans": {"accounts": 21, "follows": 10, "follows_account_id_target_account_id_key": 10, "users": 0}
+      }
+    ],
+    "large/custom/groups": [
+      {
+        "outcome": "ok",
+        "provider": "actor",
+        "total_duration_ms": 12.472,
+        "rows": 20.0,
+        "shared_hits": 974,
+        "shared_reads": 1,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 100,
+        "relevant_indexes": ["accounts_pkey", "search_group_accounts"],
+        "sorts": [],
+        "scans": {"accounts": 40, "video_channels": 0, "remote_video_channels": 0, "users": 0}
+      }
+    ],
+    "large/generic/mixed": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 7.615,
+        "rows": 16.0,
+        "shared_hits": 11538,
+        "shared_reads": 0,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 260,
+        "relevant_indexes": ["accounts_pkey", "idx_statuses_search", "media_search_description", "polls_search_options", "statuses_pkey", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"statuses": 2732, "idx_statuses_search": 900, "accounts": 77, "domain_blocks": 50}
+      }
+    ],
+    "large/generic/common": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 82.905,
+        "rows": 16.0,
+        "shared_hits": 30649,
+        "shared_reads": 2385,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 1277,
+        "relevant_indexes": [
+          "accounts_pkey",
+          "idx_statuses_search",
+          "media_search_description",
+          "polls_search_options",
+          "statuses_pkey",
+          "statuses_search_exact_title",
+          "statuses_search_metadata"
+        ],
+        "sorts": ["quicksort"],
+        "scans": {"idx_statuses_search": 1100768, "statuses": 107101, "statuses_pkey": 64000, "status_mentions": 3715}
+      }
+    ],
+    "large/generic/miss": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 0.101,
+        "rows": 0.0,
+        "shared_hits": 12,
+        "shared_reads": 1,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 0,
+        "relevant_indexes": ["idx_statuses_search", "media_search_description", "polls_search_options", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"statuses": 0, "idx_statuses_search": 0, "statuses_search_metadata": 0, "media_attachments": 0}
+      }
+    ],
+    "large/generic/filtered": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 10.793,
+        "rows": 21.0,
+        "shared_hits": 16915,
+        "shared_reads": 46,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 260,
+        "relevant_indexes": ["accounts_pkey", "idx_statuses_search", "media_search_description", "polls_search_options", "statuses_pkey", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"statuses": 2742, "accounts": 922, "idx_statuses_search": 900, "domain_blocks": 50}
+      }
+    ],
+    "large/generic/negative": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 4.804,
+        "rows": 21.0,
+        "shared_hits": 1608,
+        "shared_reads": 136,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 2006,
+        "relevant_indexes": ["accounts_pkey", "statuses_pkey"],
+        "sorts": ["quicksort"],
+        "scans": {"status_mentions": 962, "idx_status_mentions_account": 962, "poll_votes": 259, "idx_poll_votes_account": 259}
+      }
+    ],
+    "large/generic/dense": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 72.608,
+        "rows": 21.0,
+        "shared_hits": 25625,
+        "shared_reads": 10391,
+        "temp_writes": 274,
+        "temp_reads": 273,
+        "filtered": 7525,
+        "relevant_indexes": ["accounts_pkey", "statuses_pkey"],
+        "sorts": ["external merge", "quicksort"],
+        "scans": {"statuses": 79538, "favourites": 3000, "bookmarks": 2000, "accounts": 1522}
+      }
+    ],
+    "large/generic/page": [
+      {
+        "outcome": "ok",
+        "provider": "post",
+        "total_duration_ms": 11.555,
+        "rows": 21.0,
+        "shared_hits": 18776,
+        "shared_reads": 28,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 280,
+        "relevant_indexes": ["accounts_pkey", "idx_statuses_search", "media_search_description", "polls_search_options", "statuses_pkey", "statuses_search_metadata"],
+        "sorts": ["quicksort"],
+        "scans": {"statuses": 2742, "idx_statuses_search": 900, "accounts": 82, "domain_blocks": 50}
+      }
+    ],
+    "large/generic/people": [
+      {
+        "outcome": "ok",
+        "provider": "actor",
+        "total_duration_ms": 2.825,
+        "rows": 21.0,
+        "shared_hits": 360,
+        "shared_reads": 1,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 5,
+        "relevant_indexes": ["accounts_pkey"],
+        "sorts": [],
+        "scans": {"accounts": 21, "follows": 10, "users": 0, "video_channels": 0}
+      }
+    ],
+    "large/generic/groups": [
+      {
+        "outcome": "ok",
+        "provider": "actor",
+        "total_duration_ms": 2.953,
+        "rows": 20.0,
+        "shared_hits": 614,
+        "shared_reads": 19,
+        "temp_writes": 0,
+        "temp_reads": 0,
+        "filtered": 100,
+        "relevant_indexes": ["accounts_pkey", "search_group_accounts"],
+        "sorts": [],
+        "scans": {"accounts": 40, "video_channels": 0, "remote_video_channels": 0, "users": 0}
+      }
+    ]
+  }
+}

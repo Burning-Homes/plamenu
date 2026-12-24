@@ -66,7 +66,8 @@ test('Home fits ordered columns, preserves drafts and publishes replies in place
   await expect(editor).toHaveValue('Unfinished draft');
   await page.reload();
   await expect(panes.nth(2)).toHaveAttribute('aria-label', 'Search');
-  const query = panes.getByRole('searchbox');
+  const query = panes.nth(2).getByRole('combobox', {name: 'Search', exact: true});
+  await expect(query).toHaveAttribute('aria-autocomplete', 'list');
   await query.fill('developer');
   await query.press('Enter');
   await expect(panes.nth(2).locator('header a').first()).toHaveAttribute('href', '/search?q=developer');
@@ -107,7 +108,8 @@ test('Live Home works independently of columns and skips a hidden feed', async (
   expect(gear.x).toBeGreaterThanOrEqual(row.x + row.width - 1);
   expect(Math.abs(gear.y - row.y)).toBeLessThan(2);
   await launch.click();
-  await expect(dialog.getByRole('heading')).toContainText('beta');
+  await expect(dialog.getByRole('heading')).toHaveText('Home settings');
+  await expect(dialog.locator('.home-layout__columns legend')).toContainText('beta');
   await expect(live).not.toBeChecked();
   await expect(multi).not.toBeChecked();
   await live.check();

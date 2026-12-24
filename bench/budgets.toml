@@ -70,6 +70,25 @@
 "api/public_local" = { ms = 19.7, queries = 30, bytes = 68770, calibrated = "2026-07-28" }
 "api/relationships" = { ms = 3.09, queries = 12, bytes = 6852, calibrated = "2026-07-28" }
 
+
+# First-party search, see docs/SEARCH_BENCHMARKS.md. Median of three
+# warmed medians, doubled and rounded up to a tenth of a millisecond.
+# Response baseline in bytes, with the normal 15% growth allowance.
+"web/search_apps" = { ms = 2.4, queries = 10, bytes = 34783, calibrated = "2026-12-24" }
+"web/search_audio" = { ms = 5.0, queries = 11, bytes = 44524, calibrated = "2026-12-24" }
+"web/search_collections" = { ms = 7.1, queries = 10, bytes = 54497, calibrated = "2026-12-24" }
+"web/search_common" = { ms = 148.8, queries = 26, bytes = 49744, calibrated = "2026-12-24" }
+"web/search_events" = { ms = 12.8, queries = 18, bytes = 69845, calibrated = "2026-12-24" }
+"web/search_filtered" = { ms = 24.0, queries = 17, bytes = 66460, calibrated = "2026-12-24" }
+"web/search_groups" = { ms = 6.6, queries = 12, bytes = 51771, calibrated = "2026-12-24" }
+"web/search_miss" = { ms = 21.5, queries = 18, bytes = 33754, calibrated = "2026-12-24" }
+"web/search_mixed" = { ms = 42.5, queries = 24, bytes = 43277, calibrated = "2026-12-24" }
+"web/search_people" = { ms = 9.0, queries = 13, bytes = 51868, calibrated = "2026-12-24" }
+"web/search_posts" = { ms = 24.7, queries = 19, bytes = 64880, calibrated = "2026-12-24" }
+"web/search_servers" = { ms = 7.0, queries = 10, bytes = 34924, calibrated = "2026-12-24" }
+"web/search_setting" = { ms = 2.0, queries = 7, bytes = 34983, calibrated = "2026-12-24" }
+"web/search_video" = { ms = 8.7, queries = 17, bytes = 44919, calibrated = "2026-12-24" }
+
 # The search term matches accounts, statuses, and tags.
 "api/search" = { ms = 23.0, queries = 42, bytes = 65927, calibrated = "2026-07-28" }
 "api/search_accounts" = { ms = 19.3, queries = 13, bytes = 21926, calibrated = "2026-07-28" }

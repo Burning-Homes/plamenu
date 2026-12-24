@@ -85,6 +85,7 @@ mod reactions;
 pub(crate) mod register;
 mod relationships;
 mod scheduled;
+mod search;
 pub mod session;
 mod sessions;
 mod settings;
@@ -694,7 +695,9 @@ pub fn router() -> Router<AppState> {
         .route("/web/webxdc/{id}/close", post(webxdc::close))
         .route("/web/webxdc/{id}/delete", post(webxdc::delete))
         .route("/web/webxdc/{id}/updates", post(webxdc::send_update))
-        .route("/search", get(pages::search))
+        .route("/search", get(search::page).post(search::submit))
+        .route("/web/search/suggestions", post(search::suggestions))
+        .route("/web/search/saved", post(search::manage))
         .route("/web/go", get(pages::go))
         .route("/compose", get(pages::compose_page))
         .route("/compose/type", get(pages::compose_type))

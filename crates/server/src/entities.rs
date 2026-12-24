@@ -4598,6 +4598,12 @@ async fn render_statuses_inner(
         .ok_or(ApiError::NotFound)
 }
 
+pub(crate) mod search;
+
+fn sensitive_for(item: &Status, viewer: Option<i64>, sensitized: bool) -> bool {
+    item.sensitive || (viewer != Some(item.account_id) && sensitized)
+}
+
 pub(crate) struct RenderedPage {
     pub statuses: Vec<Value>,
     pub accounts: HashMap<i64, Value>,
@@ -5552,8 +5558,7 @@ fn render_plain(domain: &str, item: &Status, maps: &RenderMaps<'_>) -> Result<Va
     // A sensitive-account action is a presentation override, not a rewrite of
     // every stored status.  Preserve the author's own view of their explicit
     // choice, while forcing the warning for everybody else like Mastodon.
-    let sensitive =
-        item.sensitive || (maps.viewer_maps.viewer != Some(item.account_id) && author.sensitized());
+    let sensitive = sensitive_for(item, maps.viewer_maps.viewer, author.sensitized());
     let uri = status_uri_for_account(domain, item, author);
     let url = status_web_url(domain, item, &author.username);
     // A soft-deleted stub renders as a "deleted status" placeholder (GtS): every

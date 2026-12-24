@@ -311,6 +311,7 @@ pub async fn show(
         .map_or_else(|| super::i18n::Locale::from_headers(&headers), |u| u.locale);
     let body = html! {section.column.music-library{
         h1{(item.name)}
+        @if user.is_some(){(super::search::Context::Audio(id).link(l))}
         (super::music::workspace_navigation(l,user.is_some(),"collections"))
          (super::music_artworks::images(l,&item.name,&artworks)) @if !item.description.is_empty(){p{(item.description)}}
         (collected)

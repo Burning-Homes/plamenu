@@ -338,3 +338,170 @@ the reports automatically. No manual report selection or commits are needed.
 Other builders omit this machine-specific check; see the
 [release procedure](../docs/RELEASING.md). `scripts/check-performance-evidence.py`
 remains a separate tool for auditing historical committed records.
+
+## Search diagnostics
+
+See [Search performance and relevance checks](../docs/SEARCH_BENCHMARKS.md)
+for the measured comparison and caveats. All commands below are local
+investigations. They write disposable data, are deliberately separate from
+release qualification and require a dedicated development PostgreSQL server.
+Run one workload at a time. Keep local config, logs, session cookies, trial
+bodies and database dumps private.
+
+### In-process comparison
+
+Use the same Rust toolchain, target, build profile, seed version 10 and
+PostgreSQL settings for each version. Check out `973ede6c` in a temporary
+directory for the control and apply [the probe patch](investigations/search-s0.patch)
+there. The patch adds four HTML cases and makes the 900 planted test notes
+public so they exercise eligible post search. They retain their old dates
+and low IDs. The original unlisted notes no longer populated that arm.
+The control server code stays intact. The candidate additionally labels one
+old note as an eight-minute video and adds an inert personal app. These are
+run fixtures cleaned alongside the other planted cases.
+
+Use separate, identically seeded copies of `plamenu_bench` for the two
+migration ledgers. Preserve a snapshot of the control after planting the
+fixtures and before any server background workers run. The SQL diagnostics
+below call it `plamenu_s0`. Do not downgrade a migrated copy by modifying its
+ledger. Use a new output directory on every pass. Alternate which build
+runs first in each pair.
+
+```sh
+out="$(mktemp -d)"
+CRITERION_HOME="$out" cargo bench --locked --no-fail-fast --no-default-features \
+  -p plamenu --bench hot_paths --profile iteration -- --noplot '^(web|api)/search'
+python3 bench/bench_budgets.py --filtered --strict --criterion-dir "$out" --no-record
+```
+
+Grade the candidate with the candidate budgets. Compare the original
+HTML cases at their original card counts. Criterion's setup also inspects
+unselected routes. The JSON manifest records query counts, bytes and the
+128-request setup. Use `cargo test --locked -p plamenu --test web
+--no-fail-fast search_ranking -- --nocapture` for the graded fixture
+results. No user search text is needed.
+
+For a fixed amount of Home and fan-out work, add two concurrent searchers.
+The optional branch runs three pairs and prints per-phase measurements.
+Leaving the variable unset runs the normal contention driver.
+
+```sh
+PLAMENU_BENCH_SEARCHERS=2 PLAMENU_BENCH_CONCURRENCY=4 \
+  PLAMENU_BENCH_POSTS=8 PLAMENU_BENCH_READS=16 \
+  cargo bench --locked --no-fail-fast --no-default-features \
+    -p plamenu --bench contention --profile iteration
+```
+
+### Disposable HTTP fixtures
+
+The example expects `DATABASE_URL` to point to a loopback development
+database on the isolated cluster. Its final component is the database name
+with no query parameters. Keep the benchmark database closed during a copy.
+The fixture SQL defers seeded jobs, disables cleanup policies and prevents
+dummy actors from scheduling key repair. Never run it on a real instance.
+
+```sh
+base="${DATABASE_URL%/*}"
+psql "$DATABASE_URL" -Xv ON_ERROR_STOP=1 \
+  -c 'CREATE DATABASE plamenu_s0 TEMPLATE plamenu_bench' \
+  -c 'CREATE DATABASE plamenu_search_control TEMPLATE plamenu_s0'
+psql "$base/plamenu_search_control" -Xf bench/search_fixtures.sql
+psql "$DATABASE_URL" -Xv ON_ERROR_STOP=1 \
+  -c 'CREATE DATABASE plamenu_search_candidate TEMPLATE plamenu_search_control'
+sqlx migrate run --database-url "$base/plamenu_search_candidate" --source crates/db/migrations
+psql "$base/plamenu_search_candidate" -Xv ON_ERROR_STOP=1 -c ANALYZE
+psql "$DATABASE_URL" -Xv ON_ERROR_STOP=1 \
+  -c 'CREATE DATABASE plamenu_search_skew TEMPLATE plamenu_search_candidate'
+psql "$base/plamenu_search_skew" -Xf bench/search_skew.sql
+```
+
+Build each CLI with `cargo build --locked -p plamenu --bin plamenu
+--profile iteration`. Give the copies different private config files,
+encryption secrets, media directories and listener ports. Set the domain to
+`search.plamenu.local` and bind only to loopback. Start the original binary
+on 8501 against `plamenu_search_control` and the candidate on 8503 against
+`plamenu_search_candidate` with `plamenu --config FILE serve`. Start the
+larger fixture separately on 8533. It adds 1.5 million originals from one
+author. Use disposable accounts only. The HTTP driver authenticates as the
+seed's sparse and dense members and checks the returned page before timing.
+
+```sh
+python3 bench/search_http.py --control-port 8501 --candidate-port 8503 \
+  --rounds 3 --samples 334 --output "$out/http.json" \
+  --samples-output "$out/http.jsonl.gz"
+python3 bench/search_http.py --candidate-port 8533 --rounds 3 --samples 334 \
+  --cases mixed,common,miss,filtered,negative,posts,letter,setting,suggest,page \
+  --output "$out/skew.json"
+```
+
+On Linux supply `--control-pid`, `--candidate-pid` and `--postgres-pid`
+for resource measurements. PostgreSQL needs a dedicated cgroup v2. If the
+app shares that cgroup, its work is already included. Optional gzip sample
+rows are arrays of run index, task, elapsed ms, queue ms, response bytes,
+outcome and item count. Reports retain non-success outcomes and the
+command exits nonzero on them. Performance percentiles include failures.
+The separate successful-only p95 helps identify fast partial responses.
+
+### Browser and interaction checks
+
+Install the pinned packages with `npm --prefix accessibility ci
+--ignore-scripts`. Run `node bench/search_proxy.mjs 8502` and
+`node bench/search_proxy.mjs 8504` in separate local processes. These
+loopback adapters preserve the canonical Origin and remove compression.
+Use a separate browser context for each build. Set `CHROME` to the
+installed Chrome executable or omit the executable option for Playwright's
+Chromium. The latency setting uses Chrome DevTools network emulation.
+The 320 px phone profile emulates width, without CPU throttling.
+
+```sh
+node bench/search_browser.mjs --control http://search.localhost:8502 \
+  --candidate http://search.localhost:8504 --executable "$CHROME" \
+  --rounds 3 --samples 334 --rtt 30 --output "$out/browser.json"
+node bench/search_interactions.mjs --candidate http://search.localhost:8504 \
+  --executable "$CHROME" --rounds 3 --samples 25 --rtt 30 \
+  --output "$out/interactions.json" --write-fixtures
+```
+
+The first command measures actual Enter submissions, including the web
+form's redirect, and a debounced suggestion. Select a subset with
+`--profiles desktop,phone,column,no-script,phone-no-script`. The second
+exercises typing, chip removal, local feedback for remote lookup, pending
+edits and 11 saved columns. It intercepts the outgoing lookup and deletes
+its own saved searches. It measures local feedback only. Use
+`e2e/tests/test_search.py` against the isolated peer for real resolution.
+
+### Load, interruption and maintenance
+
+Use a fresh copy for each load test. Enable rate limiting on each disposable
+copy and restart the servers. `--write-fixtures` publishes private posts.
+`--shared-load` writes on both ports and uses only searches that exist in
+both versions. The default load mix includes suggestions and paging. Each
+step pairs a control of two dense Home requests and one sparse post per second
+with the same traffic plus the specified number of search clients. Requests
+are paced independently of response time. The final low rate tests recovery.
+
+```sh
+python3 bench/search_http.py --control-port 8501 --candidate-port 8503 \
+  --load 1,4,8,1 --shared-load --seconds 20 --rate 1 --rounds 3 \
+  --write-fixtures --output "$out/shared-load.json"
+python3 bench/search_http.py --candidate-port 8503 \
+  --load 1,4,8,16,32,48,64,96,128,1 --seconds 30 --rate 1 --rounds 3 \
+  --write-fixtures --output "$out/load.json" --samples-output "$out/load.jsonl.gz"
+```
+
+The two database probes need Python with psycopg 3. The interruption test
+locks the fixture caption table, disconnects a client, fills the retrieval
+permits and checks a settings request, a queued request and recovery. Match
+`--readers` to the configured permit count. Run this separately from other
+measurements. The maintenance probe creates random database copies of
+`plamenu_s0` and drops only copies it successfully created. It times SQL
+migration bodies and a conflicting writer lock, then compares WAL and
+elapsed time for the same write batches. On a private Docker bridge set
+`PLAMENU_BENCH_DOCKER=1` for the maintenance run.
+
+```sh
+DATABASE_URL="$base/plamenu_search_candidate" python3 bench/search_backpressure.py \
+  --candidate-port 8503 --readers 5 --rounds 3 --lock-fixtures \
+  --output "$out/pressure.json"
+python3 bench/search_maintenance.py --rounds 3 --rows 10000 --output "$out/schema.json"
+```

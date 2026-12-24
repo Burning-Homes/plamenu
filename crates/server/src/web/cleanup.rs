@@ -62,7 +62,7 @@ pub async fn page(
                 legend { (locale.text("cleanup-legend")) }
                 (checkbox("enabled", &locale.text("cleanup-enabled"),
                     &locale.text("cleanup-enabled-hint"), policy.enabled))
-                label.settings-field {
+                label.settings-field id="setting-min-status-age" {
                     span.settings-field__label { (locale.text("cleanup-age-label")) }
                     (select("min_status_age", &age_options,
                         &policy.min_status_age.to_string()))
@@ -86,14 +86,14 @@ pub async fn page(
             }
             fieldset.settings-form__group {
                 legend { (locale.text("cleanup-thresholds-legend")) }
-                label.settings-field {
+                label.settings-field id="setting-min-favs" {
                     span.settings-field__label { (locale.text("cleanup-min-favs")) }
                     input type="number" name="min_favs" min="1" step="1"
                         value=[policy.min_favs]
                         placeholder=(locale.text("cleanup-no-limit"));
                     span.settings-field__hint { (locale.text("cleanup-min-favs-hint")) }
                 }
-                label.settings-field {
+                label.settings-field id="setting-min-reblogs" {
                     span.settings-field__label { (locale.text("cleanup-min-reblogs")) }
                     input type="number" name="min_reblogs" min="1" step="1"
                         value=[policy.min_reblogs]

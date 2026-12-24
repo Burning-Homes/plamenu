@@ -143,20 +143,19 @@ pub struct SettingsQuery {
     pub(super) error: Option<String>,
 }
 
+pub(super) fn destinations(
+    user: &WebUser,
+) -> impl Iterator<Item = (&'static str, &'static str)> + '_ {
+    SECTIONS
+        .iter()
+        .filter(|section| section.href != "/settings/invites" || user.can_invite)
+        .map(|section| (section.href, section.message))
+}
+
 pub(super) fn settings_shell(user: &WebUser, current: &str, title: &str, body: &Html) -> Html {
     let locale = user.locale;
-    let tab_data = SECTIONS
-        .iter()
-        // The Invites section only exists for roles granting
-        // `invite_users`; its endpoints 403 without it.
-        .filter(|section| section.href != "/settings/invites" || user.can_invite)
-        .map(|section| {
-            (
-                section.href,
-                locale.text(section.message),
-                section.href == current,
-            )
-        })
+    let tab_data = destinations(user)
+        .map(|(href, message)| (href, locale.text(message), href == current))
         .collect::<Vec<_>>();
     let tabs = tab_data
         .iter()
@@ -307,24 +306,24 @@ fn profile_page(
 
             fieldset.settings-form__group {
                 legend { (locale.text("settings-profile-appearance")) }
-                label.settings-field {
+                label.settings-field id="setting-display-name" {
                     span.settings-field__label { (locale.text("settings-profile-display-name")) }
                     input type="text" name="display_name" maxlength=(MAX_DISPLAY_NAME_CHARS)
                         value=(account.display_name) autocomplete="nickname";
                 }
-                label.settings-field {
+                label.settings-field id="setting-note" {
                     span.settings-field__label { (locale.text("settings-profile-bio")) }
                     textarea name="note" rows="4" maxlength=(MAX_NOTE_CHARS) { (account.note_source) }
                     span.settings-field__hint {
                         (locale.text_with("settings-profile-bio-hint", &bio_hint_args))
                     }
                 }
-                label.settings-field {
+                label.settings-field id="setting-avatar" {
                     span.settings-field__label { (locale.text("settings-profile-avatar")) }
                     input type="file" name="avatar" accept="image/*";
                     span.settings-field__hint { (locale.text("settings-profile-avatar-hint")) }
                 }
-                label.settings-field {
+                label.settings-field id="setting-avatar-description" {
                     span.settings-field__label {
                         (locale.text("settings-profile-avatar-description"))
                     }
@@ -334,12 +333,12 @@ fn profile_page(
                         (locale.text("settings-profile-image-description-hint"))
                     }
                 }
-                label.settings-field {
+                label.settings-field id="setting-header" {
                     span.settings-field__label { (locale.text("settings-profile-header")) }
                     input type="file" name="header" accept="image/*";
                     span.settings-field__hint { (locale.text("settings-profile-header-hint")) }
                 }
-                label.settings-field {
+                label.settings-field id="setting-header-description" {
                     span.settings-field__label {
                         (locale.text("settings-profile-header-description"))
                     }
@@ -351,7 +350,7 @@ fn profile_page(
                 }
             }
 
-            fieldset.settings-form__group {
+            fieldset.settings-form__group id="setting-metadata" {
                 legend { (locale.text("settings-profile-metadata")) }
                 p.settings-field__hint {
                     (locale.text_with("settings-profile-metadata-hint", &metadata_hint_args))
@@ -413,7 +412,7 @@ fn profile_page(
 
 pub(super) fn checkbox(name: &str, label: &str, hint: &str, is_checked: bool) -> Html {
     html! {
-        label.settings-toggle {
+        label.settings-toggle id=(super::search::anchor(name)) {
             input type="hidden" name=(name) value="false";
             input type="checkbox" name=(name) value="true" checked[is_checked];
             span.settings-toggle__text {
@@ -570,7 +569,7 @@ fn time_zone_field(current: &str, locale: Locale) -> Html {
     let mut zone_options: Vec<(&str, &str)> = vec![("", &server_default)];
     zone_options.extend(labelled.iter().map(|(name, label)| (*name, label.as_str())));
     html! {
-        label.settings-field {
+        label.settings-field id="setting-time-zone" {
             span.settings-field__label {
                 (locale.text("settings-preferences-time-zone"))
             }
@@ -687,7 +686,7 @@ pub async fn push_notifications(
         .await
         .map_err(|e| ApiError::Internal(e.into()))?;
     let body = html! {
-        p.settings-field__hint {
+        p.settings-field__hint id="setting-push-intro" {
             (locale.text("settings-push-intro"))
         }
         p data-push-nojs {
@@ -879,20 +878,20 @@ pub async fn preferences(
 
             fieldset.settings-form__group {
                 legend { (interface_locale.text("settings-preferences-posting")) }
-                label.settings-field {
+                label.settings-field id="setting-posting-default-visibility" {
                     span.settings-field__label {
                         (interface_locale.text("settings-preferences-default-privacy"))
                     }
                     (select("posting_default_visibility", &visibility_options, visibility_value))
                 }
-                label.settings-field {
+                label.settings-field id="setting-posting-default-quote-policy" {
                     span.settings-field__label {
                         (interface_locale.text("settings-preferences-quote-policy"))
                     }
                     (select("posting_default_quote_policy", &quote_options,
                         settings.posting_default_quote_policy.as_str()))
                 }
-                label.settings-field {
+                label.settings-field id="setting-posting-default-content-type" {
                     span.settings-field__label {
                         (interface_locale.text("settings-preferences-default-format"))
                     }
@@ -918,13 +917,13 @@ pub async fn preferences(
 
             fieldset.settings-form__group {
                 legend { (interface_locale.text("settings-preferences-reading")) }
-                label.settings-field {
+                label.settings-field id="setting-timeline-order" {
                     span.settings-field__label {
                         (interface_locale.text("settings-preferences-timeline-order"))
                     }
                     (select("timeline_order", &timeline_options, settings.timeline_order.as_str()))
                 }
-                label.settings-field {
+                label.settings-field id="setting-thread-order" {
                     span.settings-field__label {
                         (interface_locale.text("settings-preferences-thread-order"))
                     }
@@ -938,7 +937,7 @@ pub async fn preferences(
                     (select("link_mode", &link_options, user.link_mode.as_str()))
                     span.settings-field__hint { (interface_locale.text("settings-links-hint")) }
                 }
-                label.settings-field {
+                label.settings-field id="setting-reading-expand-media" {
                     span.settings-field__label {
                         (interface_locale.text("settings-preferences-media-display"))
                     }
@@ -992,7 +991,7 @@ pub async fn preferences(
                         &interface_locale.text("settings-preferences-notification-sound-hint"),
                         user.notification_sound))
                 }
-                label.settings-field data-show-when="notification_sound" {
+                label.settings-field id="setting-notification-volume" data-show-when="notification_sound" {
                     span.settings-field__label {
                         (interface_locale.text("settings-preferences-notification-volume"))
                     }
@@ -1209,7 +1208,7 @@ pub async fn languages_page(
                 legend { (locale.text("settings-preferences-interface")) }
                 // A div, not a label: the combo carries its own label and
                 // nesting labels is invalid HTML.
-                div.settings-field {
+                div.settings-field id="setting-locale" {
                     span.settings-field__label {
                         (locale.text("settings-preferences-interface-language"))
                     }
@@ -1228,7 +1227,7 @@ pub async fn languages_page(
 
             fieldset.settings-form__group {
                 legend { (locale.text("settings-preferences-posting")) }
-                div.settings-field {
+                div.settings-field id="setting-posting-default-language" {
                     span.settings-field__label {
                         (locale.text("settings-preferences-default-language"))
                     }
@@ -1243,7 +1242,7 @@ pub async fn languages_page(
                         (locale.text("settings-preferences-default-language-hint"))
                     }
                 }
-                div.settings-field {
+                div.settings-field id="setting-posting-languages" {
                     span.settings-field__label { (locale.text("settings-languages-posting")) }
                     span.settings-field__hint {
                         (locale.text("settings-languages-posting-hint"))
@@ -1254,7 +1253,7 @@ pub async fn languages_page(
 
             fieldset.settings-form__group {
                 legend { (locale.text("settings-preferences-reading")) }
-                div.settings-field {
+                div.settings-field id="setting-reading-translate-language" {
                     span.settings-field__label {
                         (locale.text("settings-preferences-translate-into"))
                     }
@@ -1269,7 +1268,7 @@ pub async fn languages_page(
                         (locale.text("settings-preferences-translate-hint"))
                     }
                 }
-                div.settings-field {
+                div.settings-field id="setting-reading-languages" {
                     span.settings-field__label { (locale.text("settings-languages-reading")) }
                     span.settings-field__hint {
                         (locale.text("settings-languages-reading-hint"))
@@ -1409,7 +1408,7 @@ fn policy_row(locale: Locale, name: &str, label: &str, current: Disposition) -> 
         .map(|(value, label)| (*value, label.as_str()))
         .collect::<Vec<_>>();
     html! {
-        label.settings-field {
+        label.settings-field id=(crate::web::search::anchor(name)) {
             span.settings-field__label { (label) }
             (select(name, &options, current.as_str()))
         }
@@ -1495,7 +1494,7 @@ async fn privacy_page(
             }
             fieldset.settings-form__group {
                 legend { (locale.text("settings-privacy-attribution")) }
-                label.settings-field {
+                label.settings-field id="setting-attribution-domains" {
                     span.settings-field__label {
                         (locale.text("settings-privacy-attribution-domains"))
                     }
@@ -1686,7 +1685,7 @@ fn account_page(user: &WebUser, query: &SettingsQuery, proposed_email: Option<&s
                 input type="hidden" name="csrf" value=(user.csrf);
                 fieldset.settings-form__group {
                     legend { (locale.text("settings-account-email")) }
-                    label.settings-field {
+                    label.settings-field id="setting-email" {
                         span.settings-field__label {
                             (locale.text("settings-account-email-address"))
                         }

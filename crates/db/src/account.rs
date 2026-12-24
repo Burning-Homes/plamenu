@@ -2716,6 +2716,12 @@ async fn purge_data_conn(
     )
     .execute(&mut *conn)
     .await?;
+    // Account erasure keeps a tombstone. Remove private saved searches
+    // here too, since an ON DELETE cascade alone would never fire.
+    sqlx::query("DELETE FROM saved_searches WHERE account_id=$1")
+        .bind(account_id)
+        .execute(&mut *conn)
+        .await?;
     sqlx::query!("DELETE FROM lists WHERE account_id = $1", account_id)
         .execute(&mut *conn)
         .await?;
@@ -3178,10 +3184,18 @@ mod tests {
         .await
         .unwrap();
 
+        sqlx::query("INSERT INTO saved_searches(id,account_id,name,query_version,parameters) VALUES(1,$1,'Private',1,'scope=posts')")
+            .bind(account.id).execute(&pool).await.unwrap();
         purge_local_data(&pool, account.id).await.unwrap();
 
-        // The tombstone keeps the accounts row, so neither table's cascade
-        // fires; the purge itself owes the cleanup.
+        // These rows must be removed even though the account itself remains.
+        assert_eq!(
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM saved_searches")
+                .fetch_one(&pool)
+                .await
+                .unwrap(),
+            0
+        );
         assert_eq!(
             crate::link_verification::pending_count(&pool)
                 .await

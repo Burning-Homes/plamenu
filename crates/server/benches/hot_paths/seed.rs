@@ -549,6 +549,9 @@ pub async fn reset_run_residue(pool: &PgPool, writer: i64, popular: i64) {
         // The three-arm search corpus (`plant_search_corpus`): the accounts
         // take their statuses with them, the tags carry no usage rows and so
         // no dependants. SEED-SHAPE-UNCHANGED: run reset, not dataset.
+        // SEED-SHAPE-UNCHANGED: these only remove web search run fixtures.
+        "DELETE FROM webxdc_apps WHERE name='Fixture timer' AND owner_account_id=(SELECT id FROM accounts WHERE username='bench_sparse' AND domain IS NULL)",
+        "DELETE FROM webxdc_packages WHERE digest_multibase='bench-fixture-package'",
         "DELETE FROM accounts WHERE domain = 'bench-search.invalid'",
         "DELETE FROM tags WHERE name LIKE 'benchsearch%'",
         // Discovery intentionally retains resolved remote identities after an

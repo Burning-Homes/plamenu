@@ -4,6 +4,10 @@ Open **Settings** to change your profile, preferences, languages, privacy,
 notifications, filters, relationships, security, and data-transfer settings.
 Profile changes may take time to reach remote servers.
 
+To jump to an option, type a few words from its name or description into
+[Search](discovery.md#settings). You can also open **Settings** in Search to
+browse by section. The destination highlights the option or a prerequisite.
+
 ## Privacy
 
 **Privacy & reach** controls follower approval, default post visibility,

@@ -1,9 +1,13 @@
-"""/api/v2/search against the live Mastodon: remote discovery, search-by-URL
+"""Client and first-party search against the live Mastodon. Remote discovery, URL
 ingestion, and local full-text + hashtag search."""
+
+import re
+import time
 
 import pytest
 import requests
 from plamenu_e2e import config, mastodon, plamenu, unique
+from plamenu_e2e.api import Api
 from plamenu_e2e.steps import log, step, wait_for
 
 
@@ -265,3 +269,67 @@ def test_webfinger_resolves_published_account_urls(plamenu_user):
                 f"unexpected WebFinger result for {resource}: "
                 f"{response.status_code} {response.text[:500]}"
             )
+
+
+@pytest.mark.federation(
+    direction="inbound",
+    one_way_reason=(
+        "the first-party HTML search checks the local suggestion path before "
+        "explicitly resolving an unknown Mastodon actor and post"
+    ),
+)
+def test_web_search_defers_resolution_until_submit(plamenu_user, plamenu_api, marker):
+    """Typing is local. A submitted address is visible on its very first page."""
+    site = config.PLAMENU_URL
+    handle = unique("webfind")
+    acct = f"{handle}@{config.MASTODON_DOMAIN}"
+    with step("create an unknown actor and a public status without indexing consent"):
+        mastodon.create_account(handle)
+        writer = mastodon.api_as(acct)
+        writer.patch("/api/v1/accounts/update_credentials", indexable="false")
+        post = writer.post_status(marker + " on the waterfront")
+
+    with Api(site).http as browser:
+        browser.headers["Origin"] = site
+        login = browser.post(
+            site + "/login",
+            data={"identifier": plamenu_user.email, "password": plamenu_user.password},
+            allow_redirects=False,
+            timeout=10,
+        )
+        assert login.status_code == 303 and browser.cookies
+        page = browser.get(site + "/search", timeout=10)
+        csrf = re.search(r'name="csrf" value="([^"]+)"', page.text)
+        assert csrf
+
+        def search(text):
+            start = time.perf_counter()
+            result = browser.post(
+                site + "/search", data={"q": text, "csrf": csrf[1]}, timeout=15
+            )
+            assert result.status_code == 200
+            assert "data-incomplete" not in result.text
+            assert "private" in result.headers.get("Cache-Control", "")
+            return result.text, (time.perf_counter() - start) * 1000
+
+        with step("suggestions and an ordinary search do not fetch the actor"):
+            suggestions = browser.post(
+                site + "/web/search/suggestions",
+                data={"csrf": csrf[1], "q": "@" + acct},
+                timeout=10,
+            )
+            assert suggestions.status_code == 200 and not suggestions.text
+            assert acct not in search(handle)[0]
+            assert not plamenu_api.search(acct, type="accounts")["accounts"]
+
+        with step("resolve the actor and post from the search form"):
+            page, elapsed = search("@" + acct)
+            assert f'href="/@{acct}"' in page
+            log(f"web account lookup took {elapsed:.1f} ms")
+            page, elapsed = search(post["url"])
+            assert marker in page and "Find posts sharing this link" in page
+            log(f"web permalink lookup took {elapsed:.1f} ms")
+
+        with step("URL lookup leaves indexing consent and the library unchanged"):
+            assert "data-search-hit=" not in search("type:post " + marker)[0]
+            assert "data-search-hit=" not in search("in:library " + marker)[0]

@@ -226,6 +226,7 @@ async fn render(
     let begin = page.saturating_sub(1).saturating_mul(25);
     let body = html! {section.column.video-playlist {
         h1 {(&p.name)}
+        @if user.is_some(){(super::search::Context::Videos(p.id).link(locale))}
         nav.video-explore__links aria-label=(locale.text("playlist-navigation")){a href="/videos/playlists" {(locale.text("playlist-title"))} @if user.is_some(){a href="/videos/playlists?mine=true" {(locale.text("playlist-my-library"))}}}
         p {(locale.text(&format!("playlist-{}",p.visibility)))} p.video-playlist__description {(&p.description)}
         @if let Some(error)=error{p.settings__error role="alert" {(error)}}

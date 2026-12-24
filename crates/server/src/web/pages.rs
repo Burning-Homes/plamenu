@@ -11,7 +11,7 @@ use axum::response::{IntoResponse, Redirect, Response};
 use fluent_bundle::FluentArgs;
 use maud::{Html, html};
 use plamenu_db::account::{self, Account};
-use plamenu_db::status::{self, Status, StatusSearch};
+use plamenu_db::status::{self, Status};
 use plamenu_db::user::{self, ReadingExpandMedia, TimelineOrder, UserSettings};
 use plamenu_db::{
     bookmark, favourite, follow, instance_policy, mention, pin, quote, remote_history, rule, tag,
@@ -361,16 +361,16 @@ fn home_settings(locale: Locale, options: status::HomeOptions, first_page: bool)
                             ("exclude_reblogs","home-hide-boosts", options.exclude_reblogs),
                             ("exclude_quotes","home-hide-quotes", options.exclude_quotes),
                         ] {
-                            label { input type="checkbox" name=(key) value="true" checked[checked]; " " (locale.text(message)) }
+                            label id=(super::search::anchor(key)) { input type="checkbox" name=(key) value="true" checked[checked]; " " (locale.text(message)) }
                         }
                         a href="/" data-clear-filters { (locale.text("home-clear")) }
                     }
                     @if first_page {
                         fieldset.home-layout__columns hidden disabled {
                             legend { (locale.text("columns-beta")) }
-                            label { input type="checkbox" name="live"; " " (locale.text("columns-live")) }
+                            label id="setting-columns-live" { input type="checkbox" name="live"; " " (locale.text("columns-live")) }
                             p.muted { (locale.text("columns-live-help")) }
-                            label { input type="checkbox" name="enabled"; " " (locale.text("columns-enable")) }
+                            label id="setting-columns-enabled" { input type="checkbox" name="enabled"; " " (locale.text("columns-enable")) }
                             p.muted { (locale.text("columns-help")) }
                             ol {}
                             div.home-layout__actions {
@@ -590,6 +590,7 @@ pub async fn bookmarks(
     let body = html! {
         section.column {
             h1 { (&title) }
+            (super::search::Context::Bookmarks(page.folder).link(user.locale))
             @if settings.bookmark_folders_enabled {
                 (super::bookmark_folders::navigation(folders, page.folder, user.locale))
             }
@@ -2536,6 +2537,7 @@ fn profile_menu(
         details.status__menu.profile__menu data-status-menu {
             summary.action title=(locale.text("status-more-options")) { (view::icon("more")) }
             div.status__menu-pop {
+                @if user.is_some(){(super::search::Context::Author(account).link(locale))}
                 @if !url.is_empty() {
                     button.status__menu-item.status__menu-item--js type="button"
                         data-copy-link=(url) { (locale.text("profile-copy-link")) }
@@ -4710,11 +4712,6 @@ pub async fn conversations(
     ))
 }
 
-#[derive(Deserialize)]
-pub struct SearchQuery {
-    q: Option<String>,
-}
-
 /// Web routes keep Plamenu's stricter discoverability rule for collection
 /// pages. Do not link to a page this viewer cannot open.
 pub(super) async fn resolve_web_url(
@@ -4722,13 +4719,37 @@ pub(super) async fn resolve_web_url(
     url: &str,
     viewer: Option<i64>,
 ) -> Result<Option<crate::routes::search::UrlResource>, ApiError> {
-    let resource = Box::pin(crate::routes::search::resolve_url(state, url, viewer)).await?;
-    Ok(resource.filter(|item|!matches!(item,crate::routes::search::UrlResource::Collection(c,_) if !c.discoverable && viewer!=Some(c.account_id))))
+    use crate::routes::search::UrlResource;
+    let Some(resource) = Box::pin(crate::routes::search::resolve_url(state, url, viewer)).await?
+    else {
+        return Ok(None);
+    };
+    // A direct address is exempt from keyword indexing consent. Keep the
+    // same relationship exclusions as the other web search paths.
+    let owner = match &resource {
+        UrlResource::Collection(c, _) if !c.discoverable && viewer != Some(c.account_id) => {
+            return Ok(None);
+        }
+        UrlResource::Collection(c, _) => c.account_id,
+        UrlResource::PostCollection(c) => c.owner_id,
+        UrlResource::Account(a) => a.id,
+        UrlResource::Status(s) => s.account_id,
+    };
+    let visible: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM accounts a WHERE id=$1
+        AND deleted_at IS NULL AND NOT is_internal AND NOT account_hidden($2,id)
+        AND (portable OR instance_domain_allowed(domain)))",
+    )
+    .bind(owner)
+    .bind(viewer)
+    .fetch_one(&state.pool)
+    .await?;
+    Ok(visible.then_some(resource))
 }
 
 /// The single account, status or collection a URL resolves to, rendered for
 /// the search page — same `ResolveURLService` path as `/api/v2/search`.
-async fn search_by_url(
+pub(super) async fn search_by_url(
     state: &AppState,
     q: &str,
     viewer_id: Option<i64>,
@@ -4781,185 +4802,6 @@ async fn search_by_url(
         None => {}
     }
     Ok((accounts, statuses, collection))
-}
-
-/// `GET /search` — accounts, hashtags, and (for signed-in viewers) statuses.
-/// Backed by the same Postgres search the API uses. For signed-in viewers a
-/// URL query dereferences that one resource instead of searching, exactly
-/// like `/api/v2/search` with `resolve`.
-#[allow(clippy::too_many_lines, reason = "one linear page assembly")]
-pub async fn search(
-    State(state): State<AppState>,
-    MaybeWebUser(session): MaybeWebUser,
-    request_locale: Locale,
-    Query(query): Query<SearchQuery>,
-) -> Result<Response, ApiError> {
-    let public_search = state.public_search().await;
-    if let Some(redirect) = super::session::preview_redirect(&session, public_search) {
-        return Ok(redirect);
-    }
-    let q = query.q.as_deref().unwrap_or_default().trim().to_owned();
-    let locale = session.as_ref().map_or(request_locale, |user| user.locale);
-    let viewer_id = session.as_ref().map(|u| u.current.account.id);
-    let csrf = session.as_ref().map(|u| u.csrf.as_str());
-
-    let mut accounts = Vec::new();
-    let mut statuses = Vec::new();
-    let mut hashtags = Vec::new();
-    let mut collection = None;
-    let is_url = q.starts_with("https://") || q.starts_with("http://");
-    if !q.is_empty() && is_url && viewer_id.is_some() {
-        (accounts, statuses, collection) = search_by_url(&state, &q, viewer_id, locale).await?;
-    } else if !q.is_empty() {
-        // Same account search the API (`/api/v2/search`) uses: an exact
-        // `user@domain` match first — webfinger-resolved for signed-in
-        // viewers — then ranked full-text. Calling `account::search`
-        // directly would miss handles entirely, because Postgres lexes
-        // `nova@lunar.place` as a single email token that never matches the
-        // separately-indexed username and domain lexemes.
-        let viewer_account = session.as_ref().map(|u| &u.current.account);
-        let found = crate::routes::search::search_accounts(
-            &state,
-            viewer_account,
-            &q,
-            crate::routes::search::AccountSearchOpts {
-                limit: LIMIT,
-                offset: 0,
-                resolve: viewer_account.is_some(),
-                following: false,
-            },
-        )
-        .await?;
-        let viewer_id = viewer_account.map(|a| a.id);
-        accounts
-            .extend(render_accounts(&state.pool, &state.config.domain, &found, viewer_id).await?);
-
-        // Status full-text search is viewer-scoped, so it is offered to
-        // signed-in viewers only, exactly like the API.
-        if let Some(viewer_id) = viewer_id {
-            let found = status::search_on(
-                &state.pool,
-                &q,
-                &StatusSearch {
-                    viewer: viewer_id,
-                    account_id: None,
-                    max_id: None,
-                    min_id: None,
-                    limit: LIMIT,
-                    offset: 0,
-                },
-                &[&state.config.domain, &state.config.account_domain],
-            )
-            .await?;
-            statuses =
-                render_statuses(&state.pool, &state.config.domain, &found, Some(viewer_id)).await?;
-        }
-
-        let tag_term = q.strip_prefix('#').unwrap_or(&q);
-        hashtags = tag::search(&state.pool, tag_term, LIMIT, 0)
-            .await?
-            .into_iter()
-            .map(|t| t.name)
-            .collect();
-    }
-
-    let mut discovered = if let Some(user) = session.as_ref() {
-        crate::discovery::search::search(&state, user.current.account.id, &q, None, LIMIT, 0)
-            .await?
-    } else {
-        Vec::new()
-    };
-    // A normally resolved result and its catalogue card are one identity.
-    discovered.retain(|entry| {
-        !accounts.iter().chain(statuses.iter()).any(|v| {
-            ["uri", "url"].iter().any(|key| {
-                v.get(*key).and_then(serde_json::Value::as_str)
-                    == Some(entry.canonical_uri.as_str())
-            })
-        })
-    });
-    let discovery_cards = if let Some(user) = session.as_ref() {
-        super::discovery::search_cards(&state, user, &discovered, &q).await?
-    } else {
-        html! {}
-    };
-    let has_results = collection.is_some()
-        || !accounts.is_empty()
-        || !statuses.is_empty()
-        || !hashtags.is_empty()
-        || !discovered.is_empty();
-    let empty_result_message = if q.is_empty() || has_results {
-        None
-    } else {
-        let mut args = FluentArgs::new();
-        args.set("query", q.as_str());
-        Some(locale.text_with("page-search-empty", &args))
-    };
-    let viewer = viewer_id.map(|id| id.to_string());
-    let ctx = view::Ctx {
-        csrf,
-        viewer_id: viewer.as_deref(),
-        return_to: "/search",
-        filter_context: Some(view::FilterContext::Search),
-        prefs: view_prefs(&state, session.as_ref(), &statuses).await?,
-        locale,
-        clock: clock_for(session.as_ref(), locale),
-        admin: session.as_ref().map_or_default(WebUser::admin_capabilities),
-    };
-    let body = html! {
-        section.column {
-            h1.visually-hidden { (locale.text("page-search")) }
-            (view::search_form(&q, locale))
-            @if session.is_some() {
-                details.search-operators {
-                    summary { (locale.text("search-operators")) }
-                    p { (locale.text("search-operators-help")) }
-                    p { code { "from:me has:media" } " · " code { "in:library is:reply" } " · " code { "language:en -has:poll" } }
-                    p { code { "from:@name@example.org" } " · " code { "after:2025-01-01 before:2026-01-01" } }
-                }
-            }
-            @if q.is_empty() {
-                p.muted { (locale.text("page-search-help")) }
-            } @else if !has_results {
-                p.empty { (empty_result_message.as_deref().unwrap_or_default()) }
-            } @else {
-                @if let Some(result) = collection { (result) }
-                @if !accounts.is_empty() {
-                    section.results {
-                        h2 { (locale.text("page-search-people")) }
-                        div.account-list {
-                            @for account in &accounts {
-                                (view::account_card(&view::Account(account)))
-                            }
-                        }
-                    }
-                }
-                @if !discovered.is_empty() {
-                    section.results {h2 {(locale.text("discovery-title"))} (discovery_cards)}
-                }
-                @if !hashtags.is_empty() {
-                    section.results {
-                        h2 { (locale.text("page-search-hashtags")) }
-                        (view::hashtag_list(&hashtags))
-                    }
-                }
-                @if !statuses.is_empty() {
-                    section.results {
-                        h2 { (locale.text("page-search-posts")) }
-                        (view::feed(&statuses, &ctx))
-                    }
-                }
-            }
-        }
-    };
-    Ok(layout::shell_visitor_localized(
-        &locale.text("page-search"),
-        session.as_ref(),
-        anon_nav(&state).await,
-        &body,
-        locale,
-    )
-    .into_response())
 }
 
 #[derive(Deserialize)]
@@ -5156,6 +4998,7 @@ pub async fn tag(
             div.tag-head {
                 h1.tag-title { "#" (name) }
                 @if let Some(user) = session.as_ref() {
+                    (super::search::Context::Tag(&name).link(locale))
                     @let (verb, label_id) = if following {
                         ("unfollow", "profile-unfollow")
                     } else {

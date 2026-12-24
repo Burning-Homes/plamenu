@@ -742,7 +742,7 @@ struct LibraryUploadForm {
 fn library_card(user: &WebUser, app: &webxdc::LibraryApp) -> Html {
     let personal = app.owner_account_id.is_some();
     html! {
-        article.webxdc-library-card {
+        article.webxdc-library-card id=(format!("app-{}",app.id)) {
             div.webxdc-library-card__icon {
                 @if app.icon_path.is_some() {
                     img src={ "/webxdc/library/version/" (app.version_id) "/icon" }
@@ -1184,7 +1184,7 @@ pub async fn external_catalog(
                     @for candidate in &candidates {
                         @let saved = personal.iter().find(|app| app.catalog_source_id == Some(source_id)
                             && app.external_app_id.as_deref() == Some(candidate.external_app_id.as_str()));
-                        article.webxdc-library-card {
+                        article.webxdc-library-card id=(format!("app-{}",data_encoding::HEXLOWER.encode(candidate.external_app_id.as_bytes()))) {
                             div.webxdc-library-card__icon {
                                 @if candidate.icon_url.is_some() {
                                     @let query = url::form_urlencoded::Serializer::new(String::new())

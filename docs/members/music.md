@@ -12,6 +12,10 @@ keeps your search. **Community** contains audio posts and their conversations.
 **Settings** opens a separate music settings page, with explanations for library
 management, sharing, apps, folders, broadcasts and music from other sites.
 
+In [Search](discovery.md), **Audio** combines tracks, artists, albums, audio
+posts, playlists, radio and subscribed podcasts. Select **Collections** and
+use **Contains** to look for a playlist containing a particular song.
+
 ## Upload and publish
 
 Choose **Upload audio**, select a file and check its title, artist and album.

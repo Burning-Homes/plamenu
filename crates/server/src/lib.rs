@@ -109,6 +109,7 @@ pub mod storage_mirror;
 #[doc(hidden)]
 pub use routes::scheduled_statuses::create_scheduled_video;
 pub mod scheduled_status_publish;
+mod search;
 pub mod self_destruct;
 pub mod severance;
 pub mod sign_in;

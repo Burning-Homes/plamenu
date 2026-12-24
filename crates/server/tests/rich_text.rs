@@ -261,6 +261,33 @@ async fn channel_mentions_deliver_without_group_submission_and_keep_person_prefe
         .await
         .unwrap();
     let app = plamenu::build_router(state.clone());
+    // The cached recipient is a Group. The first attempt discovers a
+    // different recipient and must stop before delivering to either one.
+    // Review the address through typed search before trying to send again.
+    let (code, _) = api(
+        app.clone(),
+        "POST",
+        "/api/v1/statuses",
+        Some(&token),
+        Some(json!({"status":"@collision@lemmy.example confirm address","visibility":"direct"})),
+    )
+    .await;
+    assert_eq!(code, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(plamenu::delivery::run_due(&state).await, 0);
+    assert!(stub.deliveries().is_empty());
+    let (code, result) = api(
+        app.clone(),
+        "GET",
+        "/api/v2/search?q=%40collision%40lemmy.example&resolve=true&type=accounts",
+        Some(&token),
+        None,
+    )
+    .await;
+    assert_eq!(code, StatusCode::OK);
+    let accounts = result["accounts"].as_array().unwrap();
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(accounts[0]["acct"], person.acct);
+    assert_eq!(accounts[0]["group"], false);
     for (format, text) in [
         (
             "text/plain",

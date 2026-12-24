@@ -752,6 +752,7 @@ async fn setup() -> Fixture {
     let delete_uris = plant_delete_targets(&pool, sender_account, &sender.actor.id).await;
     let purge_uris = plant_purge_targets(&pool).await;
     plant_search_corpus(&pool).await;
+    plant_web_search_resources(&pool, seed.sparse).await;
     plant_status_trends(&pool).await;
     let (replies_root, replies) = plant_reply_collection(&pool, seed.writer).await;
     let post_delete_ids = plant_post_delete_targets(&pool, seed.writer).await;
@@ -1075,6 +1076,33 @@ async fn plant_purge_targets(pool: &PgPool) -> Vec<String> {
     uris
 }
 
+/// Per-run fixtures independent of the persistent seed. The oldest matching
+/// post is the sole video. It stays below the ordinary API's first 20 and
+/// is deliberately selected by a constrained video search. The app has no
+/// runnable code. No package is read or launched by the search page.
+async fn plant_web_search_resources(pool: &PgPool, viewer: i64) {
+    let media = plamenu_db::id::next();
+    sqlx::query("WITH chosen AS (UPDATE statuses SET object_type='Video'
+        WHERE id=(SELECT s.id FROM statuses s JOIN accounts a ON a.id=s.account_id
+            WHERE a.domain=$1 AND s.deleted_at IS NULL ORDER BY s.id LIMIT 1) RETURNING id,account_id)
+        INSERT INTO media_attachments(id,account_id,status_id,content_type,kind,processing,file_name,duration,width,height)
+        SELECT $2,account_id,id,'video/mp4','video','complete',$3,480,1920,1080 FROM chosen")
+        .bind(SEARCH_DOMAIN).bind(media).bind(format!("{media}.mp4")).execute(pool).await.expect("web video");
+    let id = plamenu_db::id::next();
+    sqlx::query("INSERT INTO webxdc_packages(digest_multibase,bundle_bytes,storage_bytes) VALUES('bench-fixture-package','x',1)")
+        .execute(pool).await.expect("web app package");
+    sqlx::query("INSERT INTO webxdc_apps(id,owner_account_id,name,category) VALUES($1,$2,'Fixture timer','Tools')")
+        .bind(id).bind(viewer).execute(pool).await.expect("personal web app");
+    sqlx::query(
+        "INSERT INTO webxdc_app_versions(id,app_id,digest_multibase,filename,manifest_name,current)
+        VALUES($1,$1,'bench-fixture-package','timer.xdc','Fixture timer',true)",
+    )
+    .bind(id)
+    .execute(pool)
+    .await
+    .expect("web app version");
+}
+
 /// Plants the accounts, statuses and tags that make one search term match in
 /// all three arms of `/api/v2/search`.
 ///
@@ -1084,10 +1112,8 @@ async fn plant_purge_targets(pool: &PgPool) -> Vec<String> {
 /// thing that fixes it without redrawing the dataset, which would cost a
 /// reseed and a recalibration of every budget in the suite.
 ///
-/// `unlisted` and dated outside the 180-day window for the same reason the
-/// delete and purge pools are: 900 public statuses stamped `now()` walk onto
-/// the head of the federated timeline and quietly turn two of the suite's
-/// medians into measurements of the harness (B6).
+/// Public for opt-in text search. Backdate publication, sort time and IDs so
+/// these fixtures do not change the head of either public timeline order.
 async fn plant_search_corpus(pool: &PgPool) {
     let account_ids: Vec<i64> = (0..SEARCH_ACCOUNTS)
         .map(|_| plamenu_db::id::next())
@@ -1114,8 +1140,11 @@ async fn plant_search_corpus(pool: &PgPool) {
     .await
     .expect("plant the search-bench accounts");
 
+    let first_id = plamenu_db::id::id_at(
+        (OffsetDateTime::now_utc() - time::Duration::days(200)).unix_timestamp() * 1000,
+    );
     let status_ids: Vec<i64> = (0..SEARCH_STATUSES)
-        .map(|_| plamenu_db::id::next())
+        .map(|i| first_id + i64::try_from(i).unwrap())
         .collect();
     sqlx::query(
         "INSERT INTO statuses (id, uri, account_id, content, created_at, sort_at, visibility)
@@ -1125,7 +1154,7 @@ async fn plant_search_corpus(pool: &PgPool) {
                 '<p>bench ' || $4 || ' corpus note ' || t.n || '</p>',
                 now() - make_interval(days => 200 + (t.n % 170)::int),
                 now() - make_interval(days => 200 + (t.n % 170)::int),
-                'unlisted'
+                'public'
          FROM unnest($1::bigint[]) WITH ORDINALITY AS t(id, n)
          JOIN (SELECT id, row_number() OVER (ORDER BY id) - 1 AS ord
                FROM accounts WHERE domain = $3) a
@@ -2704,6 +2733,92 @@ fn web_cases(fx: &Fixture) -> Vec<ReadCase> {
         .containing("/web/discover/servers/20/icon")
         .exactly("data-discovery-server=", 20)
         .exactly(r#"src="/web/discover/servers/"#, 19),
+        // A small preview is by design. Guard the three actual result
+        // classes and fail on a timeout page even if the chrome clears the
+        // body floor. The scoped case measures twenty hydrated posts.
+        ReadCase::new("search_mixed", "/search?q=benchsearch", cookie(), 25_000)
+            .containing("bench-search.invalid")
+            .containing("corpus note")
+            .containing("/tags/benchsearch0")
+            .exactly(r#"data-search-type="people""#, 4)
+            .exactly(r#"data-search-type="posts""#, 4)
+            .exactly("Some results are unavailable", 0),
+        ReadCase::new("search_common", "/search?q=meadow", cookie(), 24_000)
+            .containing("data-search-hit=")
+            .containing("<mark>meadow</mark>")
+            .exactly("Some results are unavailable", 0),
+        ReadCase::new("search_miss", "/search?q=noresultsxyzqq", cookie(), 18_000)
+            .containing("No results")
+            .exactly("data-search-hit=", 0),
+        ReadCase::new(
+            "search_filtered",
+            "/search?q=benchsearch+in%3Apublic+-has%3Amedia",
+            cookie(),
+            35_000,
+        )
+        .containing("corpus note")
+        .exactly(r#"data-search-type="posts""#, 20)
+        .exactly("Some results are unavailable", 0),
+        ReadCase::new(
+            "search_posts",
+            "/search?scope=posts&q=benchsearch",
+            cookie(),
+            35_000,
+        )
+        .exactly(r#"data-search-type="posts""#, 20)
+        .containing("cursor="),
+        ReadCase::new("search_people", "/search?scope=people", cookie(), 22_000)
+            .exactly(r#"data-search-type="people""#, 20),
+        ReadCase::new("search_groups", "/search?scope=groups", cookie(), 22_000)
+            .exactly(r#"data-search-type="groups""#, 20),
+        ReadCase::new(
+            "search_setting",
+            "/search?scope=settings&q=notification+volume",
+            cookie(),
+            18_000,
+        )
+        .containing("#setting-notification-volume")
+        .exactly("data-search-hit=", 1),
+        ReadCase::new(
+            "search_collections",
+            "/search?scope=collections",
+            cookie(),
+            22_000,
+        )
+        .exactly(r#"data-search-type="collections""#, 20),
+        ReadCase::new(
+            "search_video",
+            "/search?scope=videos&rule=duration%3A5m..10m&q=benchsearch",
+            cookie(),
+            20_000,
+        )
+        .containing("8:00")
+        .exactly(r#"data-search-type="videos""#, 1),
+        ReadCase::new(
+            "search_audio",
+            "/search?scope=audio&rule=kind%3Atrack&q=playlist",
+            Auth::Cookie(format!("__Host-plamenu_session={}", fx.moderator_token)),
+            20_000,
+        )
+        .containing("/music/assets/")
+        .exactly(r#"data-search-type="audio""#, 1),
+        ReadCase::new(
+            "search_apps",
+            "/search?scope=apps&q=timer",
+            cookie(),
+            20_000,
+        )
+        .containing("/webxdc/library#app-")
+        .exactly(r#"data-search-type="apps""#, 1),
+        ReadCase::new("search_events", "/search?scope=events", cookie(), 25_000)
+            .exactly(r#"data-search-type="events""#, 20),
+        ReadCase::new(
+            "search_servers",
+            "/search?scope=servers&q=directory-20.bench.invalid",
+            cookie(),
+            18_000,
+        )
+        .exactly(r#"data-search-type="servers""#, 1),
         ReadCase::new("web_home", "/", cookie(), 20_000).containing("bench_sparse"),
         ReadCase::new("web_profile", "/@bench_popular", cookie(), 20_000)
             .containing("bench_popular"),

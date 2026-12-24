@@ -58,6 +58,8 @@
     reason = "deterministic bench math over small in-range values"
 )]
 
+mod search;
+
 #[path = "../../tests/common/mod.rs"]
 mod common;
 #[path = "../hot_paths/seed.rs"]
@@ -325,6 +327,24 @@ async fn run() -> i32 {
         return 2;
     }
 
+    let searchers = env_usize("PLAMENU_BENCH_SEARCHERS", 0);
+    if searchers > 0 {
+        let work = search::Work {
+            pool: &pool,
+            router: &router,
+            writer,
+            token: &token,
+            reader: &reader_token,
+            counter: &counter,
+            workers,
+            posts: posts_per_worker,
+            reads: reads_per_worker,
+            fanout,
+        };
+        let ok = work.compare(searchers).await;
+        seed::reset_run_residue(&pool, writer, seed.popular).await;
+        return i32::from(!ok);
+    }
     let mut reports = Vec::new();
     reports.push(
         fanout_scenario(

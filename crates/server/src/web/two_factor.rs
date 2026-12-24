@@ -260,12 +260,12 @@ pub async fn page(
         div.settings-stack {
             (password_form(&user, query.error.as_deref()))
             section.settings-stack__item {
-                h3.settings-subhead { (locale.text("security-two-factor-title")) }
+                h3.settings-subhead id="setting-two-factor" { (locale.text("security-two-factor-title")) }
                 (two_factor_section)
             }
             @if let Some(form) = sign_in_alerts {
                 section.settings-stack__item {
-                    h3.settings-subhead { (locale.text("security-sign-in-alerts-title")) }
+                    h3.settings-subhead id="setting-sign-in-alert" { (locale.text("security-sign-in-alerts-title")) }
                     (form)
                 }
             }
@@ -336,7 +336,7 @@ fn password_form(user: &WebUser, error: Option<&str>) -> Html {
     html! {
         form.settings-form method="post" action="/web/settings/security/password" {
             input type="hidden" name="csrf" value=(user.csrf);
-            fieldset.settings-form__group {
+            fieldset.settings-form__group id="setting-password" {
                 legend { (locale.text("security-password-legend")) }
                 label.settings-field {
                     span.settings-field__label { (locale.text("security-current-password")) }

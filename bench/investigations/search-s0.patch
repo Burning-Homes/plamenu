@@ -1,0 +1,62 @@
+--- a/crates/server/benches/hot_paths/main.rs
++++ b/crates/server/benches/hot_paths/main.rs
+@@ -1084,10 +1084,8 @@
+ /// thing that fixes it without redrawing the dataset, which would cost a
+ /// reseed and a recalibration of every budget in the suite.
+ ///
+-/// `unlisted` and dated outside the 180-day window for the same reason the
+-/// delete and purge pools are: 900 public statuses stamped `now()` walk onto
+-/// the head of the federated timeline and quietly turn two of the suite's
+-/// medians into measurements of the harness (B6).
++/// Public for opt-in text search. Backdate publication, sort time and IDs so
++/// these fixtures do not change the head of either public timeline order.
+ async fn plant_search_corpus(pool: &PgPool) {
+     let account_ids: Vec<i64> = (0..SEARCH_ACCOUNTS)
+         .map(|_| plamenu_db::id::next())
+@@ -1114,8 +1112,11 @@
+     .await
+     .expect("plant the search-bench accounts");
+
++    let first_id = plamenu_db::id::id_at(
++        (OffsetDateTime::now_utc() - time::Duration::days(200)).unix_timestamp() * 1000,
++    );
+     let status_ids: Vec<i64> = (0..SEARCH_STATUSES)
+-        .map(|_| plamenu_db::id::next())
++        .map(|i| first_id + i64::try_from(i).unwrap())
+         .collect();
+     sqlx::query(
+         "INSERT INTO statuses (id, uri, account_id, content, created_at, sort_at, visibility)
+@@ -1125,7 +1126,7 @@
+                 '<p>bench ' || $4 || ' corpus note ' || t.n || '</p>',
+                 now() - make_interval(days => 200 + (t.n % 170)::int),
+                 now() - make_interval(days => 200 + (t.n % 170)::int),
+-                'unlisted'
++                'public'
+          FROM unnest($1::bigint[]) WITH ORDINALITY AS t(id, n)
+          JOIN (SELECT id, row_number() OVER (ORDER BY id) - 1 AS ord
+                FROM accounts WHERE domain = $3) a
+@@ -2704,6 +2705,24 @@
+         .containing("/web/discover/servers/20/icon")
+         .exactly("data-discovery-server=", 20)
+         .exactly(r#"src="/web/discover/servers/"#, 19),
++        ReadCase::new("search_mixed", "/search?q=benchsearch", cookie(), 12_000)
++            .containing("bench-search.invalid")
++            .containing("corpus note")
++            .containing("/tags/benchsearch0")
++            .exactly(r#"id="post-"#, 20),
++        ReadCase::new("search_common", "/search?q=meadow", cookie(), 12_000)
++            .exactly(r#"id="post-"#, 20),
++        ReadCase::new("search_miss", "/search?q=noresultsxyzqq", cookie(), 4_000)
++            .containing("No results")
++            .exactly(r#"id="post-"#, 0),
++        ReadCase::new(
++            "search_filtered",
++            "/search?q=benchsearch+in%3Apublic+-has%3Amedia",
++            cookie(),
++            12_000,
++        )
++        .containing("corpus note")
++        .exactly(r#"id="post-"#, 20),
+         ReadCase::new("web_home", "/", cookie(), 20_000).containing("bench_sparse"),
+         ReadCase::new("web_profile", "/@bench_popular", cookie(), 20_000)
+             .containing("bench_popular"),
