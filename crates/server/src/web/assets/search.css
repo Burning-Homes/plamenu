@@ -487,9 +487,9 @@
   }
 }
 .home-pane .find-form {--search-clearance:0px;}
-@media (max-width: 40rem) {
+@media (max-width: 56rem) {
   .find-form {
-    --search-clearance:max(var(--music-dock-clearance,0px),calc(3.5rem + env(safe-area-inset-bottom,0px) + var(--space-1)));
+    --search-clearance:max(var(--music-dock-clearance,0px),calc(var(--tabbar-height) + var(--space-1)));
   }
 }
 @container find (max-width: 27rem) {

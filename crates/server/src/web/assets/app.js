@@ -35,6 +35,29 @@
   // The sidebar and drawer share preferences. Revealing the current route
   // is temporary. Only a user's own toggle changes the saved preference.
   function bindNavigation() {
+    const drawer = document.querySelector("[data-drawer]");
+    if (drawer) {
+      // Bind once, before the first click. Native toggle events can arrive
+      // after a quick second click on the backdrop.
+      const dismiss = () => {
+        drawer.open = false;
+        drawer.querySelector("summary").focus();
+      };
+      drawer.addEventListener("click", event => {
+        if (event.target.matches("[data-drawer-scrim]")) dismiss();
+      });
+      document.addEventListener("keydown", event => {
+        if (drawer.open && event.key === "Escape") dismiss();
+      });
+      // A hidden open drawer would still suspend live updates on wide screens.
+      new ResizeObserver(() => {
+        if (drawer.open && !drawer.getClientRects().length) drawer.open = false;
+      }).observe(drawer);
+      // Tab and Shift+Tab must never leave focus behind the overlay.
+      document.addEventListener("focusin", event => {
+        if (drawer.open && !drawer.contains(event.target)) drawer.open = false;
+      });
+    }
     const viewer = document.body.dataset.viewer;
     if (!viewer) return;
     const groups = [...document.querySelectorAll(".nav details[data-nav-group]")];
@@ -77,7 +100,7 @@
       });
     }
     restore();
-    document.querySelector("[data-drawer]")?.addEventListener("toggle", event => {
+    drawer?.addEventListener("toggle", event => {
       if (event.target.open) revealActive();
     });
     window.addEventListener("pageshow", event => { if (event.persisted) restore(); });
@@ -935,23 +958,9 @@
 
   // ---- <details> disclosures --------------------------------------------
   //
-  // The status "…" menu, the section selector (view::tab_strip) and the
-  // mobile burger drawer are all <details> disclosures, so they open and
-  // close without JS. This adds what a disclosure can't do on its own — only
-  // one open at a time, close on outside click / Escape — plus, for the
-  // popup-shaped ones, viewport-aware placement via the shared placePopup.
-  //
-  // `pop` is the selector of the floating panel to place (omit to skip
-  // placement); `dismissed(menu, event)` decides whether a document click
-  // should close the open disclosure. The default treats any click outside
-  // the <details> as a dismissal. The drawer overrides it: its scrim fills
-  // the viewport *inside* the <details>, so "outside" never fires — instead a
-  // click whose target is the scrim itself (not the panel) closes it.
-  function outsideOf(menu, event) {
-    return !menu.contains(event.target);
-  }
-
-  function bindDisclosures(root, selector, { pop = null, dismissed = outsideOf } = {}) {
+  // Status menus and section selectors use native disclosures. Add
+  // outside-click and Escape dismissal, and position floating panels.
+  function bindDisclosures(root, selector, { pop = null } = {}) {
     root.querySelectorAll(selector).forEach((menu) => {
       if (menu.dataset.bound) return;
       menu.dataset.bound = "1";
@@ -973,7 +982,7 @@
           menu.open = false;
         };
         const onDocClick = (event) => {
-          if (dismissed(menu, event)) close();
+          if (!menu.contains(event.target)) close();
         };
         const onKey = (event) => {
           if (event.key === "Escape") {
@@ -995,10 +1004,6 @@
       menu.addEventListener("toggle", opened);
       if (menu.open) opened();
     });
-  }
-
-  function scrimTapped(menu, event) {
-    return event.target === menu.querySelector("[data-drawer-scrim]");
   }
 
   // ---- In-app link lookup --------------------------------------------
@@ -9497,7 +9502,6 @@
     bindDisclosures(root, "details[data-status-menu]");
     bindDisclosures(root, ".activity-inbox details.inbox-options");
     bindDisclosures(root, "details[data-nav-select]", { pop: ".nav-select__pop" });
-    bindDisclosures(root, "details[data-drawer]", { dismissed: scrimTapped });
     bindLinkLookups(root);
     bindCopyLinks(root);
     bindConfirms(root);

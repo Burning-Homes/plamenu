@@ -246,13 +246,15 @@ test('Home stays first and reverts to page scrolling at one column', async ({ pa
 
   await page.setViewportSize({ width: 800, height: 700 });
   const launch = page.getByRole('button', { name: 'Home settings' });
-  const link = page.locator('.sidebar a.nav-link[href="/"]');
+  await page.locator('.drawer__toggle').click();
+  const link = page.locator('.drawer__panel a.nav-link[href="/"]');
   await expect(launch).toBeVisible();
   const settings = await launch.boundingBox();
   const row = await link.boundingBox();
-  expect(settings.y).toBeGreaterThanOrEqual(row.y + row.height - 1);
-  expect(settings.width).toBeCloseTo(row.width, 0);
+  expect(settings.x).toBeGreaterThanOrEqual(row.x + row.width - 1);
+  expect(Math.abs(settings.y - row.y)).toBeLessThan(2);
   await launch.click();
+  await expect(page.locator('.drawer__panel')).toBeHidden();
   const dialog = page.getByRole('dialog');
   const rows = dialog.locator('li');
   await expect(rows.first()).toContainText('Home');

@@ -462,8 +462,7 @@ img.emoji {
   grid-template-columns: minmax(0, 1fr);
 }
 
-/* On the icon rail both controls take a full, centered navigation slot.
-   Menus with labels keep the gear at the end of the Home row. */
+/* Keep the settings button at the end of the Home row. */
 .nav-home { display: contents; }
 body:not(:has(#home-settings)) .home-settings { display: none; }
 .home-settings {
@@ -493,17 +492,6 @@ body:has(#home-settings) :is(.sidebar, .drawer__panel) .nav-home {
   .nav-link { flex: 1; min-inline-size: 0; }
   .nav-link__label { overflow-wrap: anywhere; }
   .home-settings { inline-size: 2.5rem; }
-}
-@media (max-width: 56rem) {
-  body:has(#home-settings) .sidebar .nav-home {
-    display: contents;
-    .home-settings {
-      flex: 0 1 calc(max(1lh, var(--nav-icon)) + 2 * var(--nav-pad) + var(--nav-gap));
-      inline-size: auto;
-      color: var(--text);
-      .icon { inline-size: var(--nav-icon); block-size: var(--nav-icon); }
-    }
-  }
 }
 
 .home-panel {
@@ -760,8 +748,7 @@ body:has(#home-settings) :is(.sidebar, .drawer__panel) .nav-home {
    chrome: the name is the part worth spending width on, and every rem the
    furniture gives up is a rem of it that escapes the ellipsis. The buttons keep
    their full block padding, so both stay comfortably past the 24px minimum
-   target — and the whole row is hidden on the icon rail (≤56rem wide), which is
-   where touch actually happens. */
+   target. */
 .account {
   display: flex;
   align-items: center;
@@ -849,7 +836,7 @@ body:has(#home-settings) :is(.sidebar, .drawer__panel) .nav-home {
   }
 }
 
-/* ---- Mobile tab bar --------------------------------------------------- */
+/* ---- Bottom tab bar --------------------------------------------------- */
 
 .tabbar {
   display: none;
@@ -1824,14 +1811,12 @@ body:has(#home-settings) :is(.sidebar, .drawer__panel) .nav-home {
    desktop-width popup can still push its opposite edge outside the viewport.
    Use a contained panel above the fixed tab bar instead. The search stays at
    the top while every category and emoji shares one vertical scroll region. */
-@media (max-width: 40rem) {
+@media (max-width: 56rem) {
   .reaction-picker > .compose__emoji-pop {
     position: fixed;
     inset-inline: var(--space-2);
     inset-block-start: auto;
-    inset-block-end: calc(
-      3.5rem + var(--space-2) + env(safe-area-inset-bottom, 0px)
-    );
+    inset-block-end: calc(var(--tabbar-height) + var(--space-2));
     min-inline-size: 0;
     inline-size: auto;
     max-inline-size: none;
@@ -3909,7 +3894,7 @@ img.reaction__emoji {
 /* A bounded viewport panel is the fallback for older engines. Anchor-aware
    browsers place it beside the trigger and flip before the first paint. */
 .status__menu-pop {
-  --menu-clearance: var(--space-2);
+  --menu-clearance: calc(var(--tabbar-height, 0px) + var(--space-2));
   position: fixed;
   inset: var(--space-2);
   inset-block-end: var(--menu-clearance);
@@ -3922,12 +3907,6 @@ img.reaction__emoji {
   max-block-size: calc(100dvh - var(--menu-clearance) - 1rem);
   overflow: auto;
   overscroll-behavior: contain;
-}
-
-@media (max-width: 40rem) {
-  .status__menu-pop {
-    --menu-clearance: calc(3.5rem + env(safe-area-inset-bottom, 0px) + var(--space-2));
-  }
 }
 
 @supports (anchor-scope: --status-menu) and (position-area: block-end span-inline-start) {
@@ -5324,30 +5303,6 @@ img.reaction__emoji {
   }
 }
 
-/* ---- Responsive: tablet & phone --------------------------------------- */
-
-@media (max-width: 56rem) {
-  :root {
-    --sidebar: 4.5rem;
-  }
-
-  .sidebar { padding-inline: var(--space-1); }
-  .sidebar .nav-link { padding-inline: var(--space-2); }
-
-  .brand__name,
-  .nav-link__label,
-  .compose-btn span,
-  .account {
-    display: none;
-  }
-
-  .brand,
-  .nav-link,
-  .compose-btn {
-    justify-content: center;
-  }
-}
-
 /* ---- Intrinsic navigation sizing ------------------------------------- */
 
 /* Preferred sizes are flex bases rather than padding that cannot shrink.
@@ -5494,13 +5449,6 @@ img.reaction__emoji {
   .nav-sections .nav-link { min-block-size: 2.5rem; }
   .nav-link { line-height: 1.4; }
   .nav-system { padding-block-start: var(--space-1); margin-block: var(--space-1); }
-}
-@media (max-width: 56rem) {
-  .sidebar .nav-group > summary { position: relative; }
-  .sidebar .nav-caret { position: absolute; inset-inline-end: 0; }
-  .sidebar .nav-caret .icon { inline-size: .75rem; block-size: .75rem; }
-  .sidebar .nav-children .nav-link { margin: 0; padding-inline: 0; }
-  .sidebar .nav-divider { margin-inline: var(--space-1); }
 }
 
 .account-collections {
@@ -6666,15 +6614,18 @@ a.settings-button--plain {
   }
 }
 
-@media (max-width: 40rem) {
-  .app-shell {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0;
-    padding-inline: 0;
+/* Switch the whole navigation at once. Keep ordinary timelines centered at
+   reading width, but let multi-column Home use all available space. */
+@media (max-width: 56rem) {
+  :root {
+    --tabbar-icon: 1.6rem;
+    --tabbar-height: calc(var(--tabbar-icon) + 2 * var(--space-4) + 1px + env(safe-area-inset-bottom, 0px));
   }
 
-  .settings-field__pair {
-    grid-template-columns: minmax(0, 1fr);
+  .app-shell {
+    grid-template-columns: minmax(0, var(--measure));
+    gap: 0;
+    padding-inline: 0;
   }
 
   .sidebar {
@@ -6682,32 +6633,18 @@ a.settings-button--plain {
   }
 
   .app-main {
-    padding: var(--space-3) var(--space-3)
-      calc(var(--space-8) + 3.5rem + env(safe-area-inset-bottom, 0px));
+    padding-block-end: calc(var(--space-8) + var(--tabbar-height));
   }
 
   /* Fixed chrome is not part of the browser's layout viewport. Reserve its
      height for automatic focus scrolling as well as at the end of the page,
      so keyboard focus never lands underneath the mobile tab bar. */
   html {
-    scroll-padding-block-end: calc(
-      3.5rem + var(--space-3) + env(safe-area-inset-bottom, 0px)
-    );
+    scroll-padding-block-end: calc(var(--tabbar-height) + var(--space-3));
   }
 
   :focus-visible {
-    scroll-margin-block-end: calc(
-      3.5rem + var(--space-3) + env(safe-area-inset-bottom, 0px)
-    );
-  }
-
-  .status,
-  .notification,
-  .account-card,
-  .compose,
-  .profile,
-  .auth-card {
-    border-radius: var(--radius);
+    scroll-margin-block-end: calc(var(--tabbar-height) + var(--space-3));
   }
 
   .tabbar {
@@ -6726,6 +6663,31 @@ a.settings-button--plain {
     background: color-mix(in srgb, var(--surface) 96%, transparent);
     border-block-start: 1px solid var(--border);
     z-index: 10;
+  }
+
+  /* The overlay must cover other fixed controls, including the music dock. */
+  .tabbar:has(.drawer[open]) { z-index: 50; }
+
+  /* Keep the native toggle reachable over the scrim even without scripts.
+     The panel takes at most 82vw, including when signed out with just two tabs. */
+  .drawer[open] > .drawer__toggle {
+    z-index: 41;
+    max-inline-size: 18vw;
+    margin-inline-start: auto;
+    padding-block: 0;
+    color: var(--text);
+    .bell { display: none; }
+    &::after {
+      content: "×";
+      display: grid;
+      place-items: center;
+      inline-size: 2.75rem;
+      block-size: 2.75rem;
+      border-radius: var(--radius-pill);
+      background: var(--surface);
+      font-size: 2rem;
+      line-height: 1;
+    }
   }
 
   /* A phone tap is a fingertip, not a cursor: the target is the whole slot,
@@ -6755,8 +6717,8 @@ a.settings-button--plain {
     outline-offset: -2px;
 
     .icon {
-      inline-size: 1.6rem;
-      block-size: 1.6rem;
+      inline-size: var(--tabbar-icon);
+      block-size: var(--tabbar-icon);
     }
 
     &:hover {
@@ -6783,10 +6745,28 @@ a.settings-button--plain {
   }
 }
 
-/* ---- Mobile drawer ---------------------------------------------------- */
+@media (max-width: 40rem) {
+  .settings-field__pair {
+    grid-template-columns: minmax(0, 1fr);
+  }
 
-/* The drawer only ever renders inside the tab bar, which is mobile-only, so
-   these rules are inert on desktop. `<details>` hides the scrim until open. */
+  .app-main {
+    padding-block-start: var(--space-3);
+    padding-inline: var(--space-3);
+  }
+
+  .status,
+  .notification,
+  .account-card,
+  .compose,
+  .profile,
+  .auth-card {
+    border-radius: var(--radius);
+  }
+}
+
+/* ---- Tab bar drawer ---------------------------------------------------- */
+
 .drawer__toggle {
   list-style: none;
   cursor: pointer;
@@ -6808,7 +6788,9 @@ a.settings-button--plain {
   inset: 0;
   z-index: 40;
   display: flex;
-  background: color-mix(in srgb, var(--text) 45%, transparent);
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: rgb(0 0 0 / 0.45);
   animation: drawer-fade var(--transition) ease;
 }
 
@@ -6829,26 +6811,11 @@ a.settings-button--plain {
   box-shadow: 0 0 40px rgb(0 0 0 / 0.3);
   animation: drawer-slide var(--transition) ease;
 
-  /* The ≤56rem breakpoint collapses the desktop sidebar to an icon-only rail —
-     hiding labels and the account block and centering the icons. The drawer is
-     a full menu, so it opts back into labels, left alignment and the account
-     row (these two-class selectors outrank the breakpoint's one-class rules). */
-  .brand__name,
-  .nav-link__label,
-  .compose-btn span {
-    display: inline;
-  }
-
-  .brand,
-  .nav-link,
-  .compose-btn {
-    justify-content: flex-start;
-  }
+  .compose-btn { justify-content: flex-start; }
 
   /* Unlike the desktop sidebar, the account row sits directly under the nav —
      no auto-spacer pushing it to the bottom, so no big empty gap. */
   .account {
-    display: flex;
     margin-block-start: var(--space-2);
   }
 }
@@ -9184,12 +9151,9 @@ a.settings-button--plain {
 
 }
 
-@media (display-mode: standalone) and (max-width: 40rem) {
+@media (display-mode: standalone) and (max-width: 56rem) {
   .app-main {
     padding-block-start: calc(var(--space-3) + env(safe-area-inset-top, 0px));
-    padding-block-end: calc(
-      var(--space-8) + 3.5rem + env(safe-area-inset-bottom, 0px)
-    );
   }
 }
 
@@ -10124,11 +10088,13 @@ html:has(.vod-player:fullscreen) { scrollbar-gutter: auto; }
     }
   }
 }
-@media (max-width: 40rem) {
+@media (max-width: 56rem) {
   .app-shell:has(.home-columns:not([hidden])) {
     grid-template-columns: minmax(0, 1fr);
-    .app-main { padding-block-end: calc(4rem + env(safe-area-inset-bottom, 0px) + var(--music-dock-clearance, 0px)); }
+    .app-main { padding-block-end: calc(var(--music-dock-clearance, var(--tabbar-height)) + var(--space-2)); }
   }
+}
+@media (max-width: 40rem) {
   .column-tools {
     flex-wrap: wrap;
     .column-switcher { flex-basis: 100%; order: 1; }
@@ -10258,7 +10224,7 @@ html:has(.vod-player:fullscreen) { scrollbar-gutter: auto; }
 .storage-files details form { padding:var(--space-2); }
 .storage-section { margin-block-start:var(--space-6); }
 
-.music-dock { position: fixed; z-index: 35; inset-block-end: 0; inset-inline: 0; display: block; padding: .5rem 1rem; background: var(--surface); border-block-start: 1px solid var(--border); box-shadow: 0 -3px 20px rgb(0 0 0 / .15); }
+.music-dock { position: fixed; z-index: 35; inset-block-end: var(--tabbar-height, 0px); inset-inline: 0; display: block; padding: .5rem 1rem; background: var(--surface); border-block-start: 1px solid var(--border); box-shadow: 0 -3px 20px rgb(0 0 0 / .15); }
 .music-dock[hidden] { display: none; }
 .music-dock .music-player-media { display: grid; grid-template-columns: 2.75rem minmax(6rem,1fr) minmax(15rem,25rem) auto; align-items: center; gap: .75rem; max-inline-size: 80rem; margin-inline: auto; }
 .music-dock .music-player-media > :is(h1,.music-workspace-navigation,p:not(.music-player-now):not(.music-player-error)) { display: none; }
@@ -10302,7 +10268,7 @@ html:has(body.has-music-dock) {
 .has-music-dock .sidebar { block-size: calc(100dvh - var(--music-dock-clearance, 0px)); }
 .has-music-dock .app-main { padding-block-end: max(8rem, calc(var(--music-dock-clearance, 0px) + var(--space-4))); }
 @media(max-width: 40rem) {
-  .music-dock { inset-block-end: calc(3.5rem + env(safe-area-inset-bottom)); padding: .45rem .75rem; }
+  .music-dock { padding: .45rem .75rem; }
   .music-dock .music-player-media { grid-template-columns: 2rem minmax(0,1fr) auto; gap: .4rem; }
   .music-dock .music-player-artwork { inline-size: 2rem; block-size: 2rem; }
   .music-dock audio { grid-column: 1 / -1; grid-row: 2; }

@@ -352,7 +352,7 @@ fn render_with_locale(
                 // order, matching the desktop sidebar above.)
                 (tabbar(user, anon, locale))
                 div.app-shell {
-                    (sidebar(user, anon, locale))
+                    aside.sidebar { (menu_contents(user, anon, locale)) }
                     main.app-main id="main-content" tabindex="-1" {
                         @if let Some(user) = user { (super::bookmark_folders::template(user)) }
                         (content)
@@ -604,38 +604,32 @@ fn account_block(user: &WebUser) -> Html {
     }
 }
 
-/// The desktop sidebar: brand, primary navigation, a compose button and the
-/// account block.
-fn sidebar(user: Option<&WebUser>, anon: AnonNav, locale: Locale) -> Html {
+/// One complete menu for both the wide sidebar and the tab bar drawer.
+fn menu_contents(user: Option<&WebUser>, anon: AnonNav, locale: Locale) -> Html {
     html! {
-        aside.sidebar {
-            a.brand href="/" {
-                span.brand__mark { "P" }
-                span.brand__name { "Plamenu" }
-            }
-            nav.nav aria-label=(locale.text("nav-primary")) {
-                @if let Some(user) = user {
-                    (primary_nav(user))
-                } @else {
-                    (anon_primary_nav(anon, locale))
-                }
-            }
+        a.brand href="/" {
+            span.brand__mark { "P" }
+            span.brand__name { "Plamenu" }
+        }
+        nav.nav aria-label=(locale.text("nav-primary")) {
             @if let Some(user) = user {
-                a.compose-btn href="/compose" aria-label=(locale.text("nav-new-post")) { (icon("compose")) span { (locale.text("nav-new-post")) } }
-                (account_block(user))
+                (primary_nav(user))
             } @else {
-                a.compose-btn href="/login" aria-label=(locale.text("nav-sign-in")) { (icon("profile")) span { (locale.text("nav-sign-in")) } }
+                (anon_primary_nav(anon, locale))
             }
+        }
+        @if let Some(user) = user {
+            a.compose-btn href="/compose" aria-label=(locale.text("nav-new-post")) { (icon("compose")) span { (locale.text("nav-new-post")) } }
+            (account_block(user))
+        } @else {
+            a.compose-btn href="/login" aria-label=(locale.text("nav-sign-in")) { (icon("profile")) span { (locale.text("nav-sign-in")) } }
         }
     }
 }
 
-/// The mobile bottom tab bar. Signed in, it holds the five most-used
-/// destinations — Home, Public Feeds, New post, Notifications — plus a burger that
-/// opens the full drawer (everything the desktop sidebar reaches). The bar was
-/// previously overloaded with every link; the drawer keeps it to five. Signed
-/// out it works the same way, just smaller: Home plus the burger, with every
-/// other destination living in the drawer.
+/// When the sidebar doesn't fit, keep Home, Public Feeds, New post and
+/// Notifications in the bottom bar alongside the full menu. Signed-out
+/// visitors get Home and the menu.
 fn tabbar(user: Option<&WebUser>, anon: AnonNav, locale: Locale) -> Html {
     html! {
         nav.tabbar aria-label=(locale.text("nav-primary")) {
@@ -653,7 +647,7 @@ fn tabbar(user: Option<&WebUser>, anon: AnonNav, locale: Locale) -> Html {
     }
 }
 
-/// The mobile "burger" drawer: a `<details>` disclosure whose summary is the
+/// The "burger" drawer: a `<details>` disclosure whose summary is the
 /// last tab-bar slot and whose panel is a scrollable side overlay carrying the
 /// full sidebar — brand, every nav link, and (signed in) compose and the
 /// account block, or (signed out) the sign-in button. The scrim behind the
@@ -661,9 +655,8 @@ fn tabbar(user: Option<&WebUser>, anon: AnonNav, locale: Locale) -> Html {
 /// Escape. The panel scrolls on its own so a growing menu never overflows the
 /// viewport.
 fn drawer(user: Option<&WebUser>, anon: AnonNav, locale: Locale) -> Html {
-    // The burger carries the private-mentions dot: that nav entry lives
-    // inside the drawer, so without it a phone user never learns a DM
-    // arrived (notifications have their own tab slot).
+    // Surface unread messages on the burger because the link lives inside
+    // the drawer. Notifications already have their own tab.
     let unread = user.is_some_and(|user| user.unread_conversations);
     let menu_title = if unread {
         locale.text("nav-menu-new-private")
@@ -676,25 +669,7 @@ fn drawer(user: Option<&WebUser>, anon: AnonNav, locale: Locale) -> Html {
                 (dotted_icon("menu", unread))
             }
             div.drawer__scrim data-drawer-scrim {
-                aside.drawer__panel {
-                    a.brand href="/" {
-                        span.brand__mark { "P" }
-                        span.brand__name { "Plamenu" }
-                    }
-                    nav.nav aria-label=(locale.text("nav-primary")) {
-                        @if let Some(user) = user {
-                            (primary_nav(user))
-                        } @else {
-                            (anon_primary_nav(anon, locale))
-                        }
-                    }
-                    @if let Some(user) = user {
-                        a.compose-btn href="/compose" aria-label=(locale.text("nav-new-post")) { (icon("compose")) span { (locale.text("nav-new-post")) } }
-                        (account_block(user))
-                    } @else {
-                        a.compose-btn href="/login" aria-label=(locale.text("nav-sign-in")) { (icon("profile")) span { (locale.text("nav-sign-in")) } }
-                    }
-                }
+                aside.drawer__panel { (menu_contents(user, anon, locale)) }
             }
         }
     }

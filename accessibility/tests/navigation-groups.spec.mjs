@@ -61,6 +61,45 @@ test('navigation remembers individual choices and reveals deep links without sav
   await expect(group(menu, 'media')).toHaveAttribute('open', '');
 });
 
+test('resizing swaps the full menu without losing groups or leaving an open overlay', async ({ page }, info) => {
+  await page.setViewportSize({ width: 752, height: 934 });
+  await page.emulateMedia({ colorScheme: 'dark' });
+  await signIn(page);
+  const toggleMenu = page.locator('.drawer__toggle');
+  const panel = page.locator('.drawer__panel');
+  const sidebar = page.locator('.sidebar');
+  await expect(sidebar).toBeHidden();
+  await expect(page.locator('.tabbar > a')).toHaveCount(4);
+  const feed = await page.locator('main').boundingBox();
+  await page.screenshot({ path: info.outputPath('narrow-home.png') });
+  await toggleMenu.click();
+  await expect(panel.locator('.account__link')).toBeInViewport();
+  await expect(panel.locator('.compose-btn span')).toBeVisible();
+  expect(await page.locator('main').boundingBox()).toEqual(feed);
+  await page.screenshot({ path: info.outputPath('narrow-menu.png') });
+  for (const name of Object.keys(destinations)) await toggle(panel, name);
+  await expect(panel.locator('.nav-link__label:visible')).toHaveText(
+    await sidebar.locator('.nav-link__label').allTextContents()
+  );
+  await page.keyboard.press('Escape');
+  await expect(toggleMenu).toBeFocused();
+  await expect(panel).toBeHidden();
+  await toggleMenu.click();
+  await page.mouse.click(700, 200);
+  await expect(panel).toBeHidden();
+  await expect(toggleMenu).toBeFocused();
+  await toggleMenu.click();
+  await page.locator('.tabbar > a').first().focus();
+  await expect(panel).toBeHidden();
+  await toggleMenu.click();
+  await page.setViewportSize({ width: 1200, height: 934 });
+  await expect(sidebar.locator('.nav-group[open]')).toHaveCount(3);
+  await expect(page.locator('[data-drawer]')).not.toHaveAttribute('open', '');
+  await page.setViewportSize({ width: 752, height: 934 });
+  await expect(toggleMenu).toBeVisible();
+  await expect(panel).toBeHidden();
+});
+
 for (const mode of ['', ' @no-js']) {
   test('standalone Account Collections, legacy bookmarks and keyboard access' + mode, async ({ page }) => {
     await signIn(page);

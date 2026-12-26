@@ -35,7 +35,11 @@ async function fixture(page, count = staffCount, { holdBundle = false } = {}) {
     const feed = tall ? '<p>Feed item</p>'.repeat(1000) : '<p>Feed content</p>';
     return route.fulfill({ contentType: 'text/html', body: `<!doctype html><html lang="en"><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Navigation fit</title><link rel="stylesheet" href="/assets/app.css"><script defer src="/assets/app.js"></script></head><body>
       <div class="app-shell"><aside class="sidebar">${contents(count)}</aside><main class="app-main" ${tall ? 'style="min-height:20000px"' : ''}>${feed}</main></div>
-      <details class="drawer"><summary class="drawer__toggle">Menu</summary><div class="drawer__scrim"><div class="drawer__panel">${contents(count)}</div></div></details>
+      <nav class="tabbar"><a class="tabbar__link" href="#home">${icon}</a>
+        <details class="drawer" data-drawer><summary class="tabbar__link drawer__toggle" aria-label="Menu"><span class="bell">${icon}</span></summary>
+          <div class="drawer__scrim" data-drawer-scrim><div class="drawer__panel">${contents(count)}</div></div>
+        </details>
+      </nav>
       </body></html>` });
   });
   await page.goto('https://plamenu-nav.test/fixture', { waitUntil: holdBundle ? 'commit' : 'load' });
@@ -205,12 +209,30 @@ for (const prefix of ['', '@no-js ']) {
     } finally { release(); }
   });
 
-  test(`${prefix}icon rail has no horizontal overflow while scrolling`, async ({ page }) => {
-    await page.setViewportSize({ width: 800, height: 500 });
+  test(`${prefix}narrow windows use the full drawer up to the sidebar breakpoint`, async ({ page }) => {
+    await page.setViewportSize({ width: 752, height: 500 });
     const { errors } = await fixture(page, 40);
-    expect((await state(page)).horizontalOverflow).toBeLessThanOrEqual(1);
-    await page.locator('.sidebar .nav-link').last().focus();
-    await expect(page.locator('.sidebar .nav-link').last()).toBeInViewport();
+    const toggle = page.locator('.drawer__toggle');
+    const panel = page.locator('.drawer__panel');
+    const sidebar = page.locator('.sidebar');
+    for (const width of [752, 641, 896]) {
+      await page.setViewportSize({ width, height: 500 });
+      await expect(sidebar).toBeHidden();
+      await expect(toggle).toBeInViewport();
+      await toggle.click();
+      await expect(panel.locator('.nav-link__label').first()).toBeVisible();
+      await expect(panel.locator('.account__switch')).toBeInViewport();
+      await expect(panel.locator('.logout__btn')).toBeInViewport();
+      expect((await state(page, '.drawer__panel')).horizontalOverflow).toBeLessThanOrEqual(1);
+      await panel.locator('.nav-link').last().focus();
+      await expect(panel.locator('.nav-link').last()).toBeInViewport();
+      await toggle.click();
+      await expect(panel).toBeHidden();
+    }
+    await page.setViewportSize({ width: 897, height: 500 });
+    await expect(toggle).toBeHidden();
+    await expect(sidebar.locator('.nav-link__label').first()).toBeVisible();
+    await expect(sidebar.locator('.account')).toBeInViewport();
     expect(errors).toEqual([]);
   });
 }

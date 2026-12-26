@@ -60,7 +60,9 @@ if your handle uses a different domain.
 
 ## Navigation
 
-The sidebar and the menu on your phone group related pages together.
+Wide windows show the full menu in the sidebar. In narrower windows, select
+**Menu** (☰) in the bottom bar to open the same menu over the page. Select
+**×** to close it.
 Select a category to expand or collapse it. With JavaScript enabled, Plamenu
 remembers those choices for your account in this browser. Opening a page
 directly also reveals its category.
@@ -100,8 +102,8 @@ in the feed’s **Settings**.
 
 ## Live updates and Home columns
 
-Open **Home** and select the gear beside it in the navigation menu. On a
-narrow sidebar the gear sits below **Home**. On a phone, open the menu first.
+Go to **Home**, then select the gear beside **Home** in the sidebar or
+open **Menu** in the bottom bar to find the same gear.
 
 Feeds update automatically by default, even with a single column. Clear
 **Update feeds automatically** to pause them in this browser.
