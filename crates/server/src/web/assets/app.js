@@ -8697,11 +8697,20 @@
     const key = "plamenu.home-columns.v1." + viewer;
     let saved;
     try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
+    // Staging resets the old browser-local feed switch once per account.
+    // Mark subsequent saves too, so a new opt-out survives the next load.
+    const feedDefaults = document.body.dataset.feedDefaults;
+    if (feedDefaults && saved?.live === false && saved.feedDefaults !== feedDefaults) {
+      saved.live = true;
+      saved.feedDefaults = feedDefaults;
+      try { localStorage.setItem(key, JSON.stringify(saved)); } catch {}
+    }
+    let live = saved?.live !== false;
     if (!settings) {
       const content = root.querySelector("section.column[data-live-head]");
       const path = location.pathname === "/public" && ["1","true"].includes(new URLSearchParams(location.search).get("local"))
         ? "/public?local=true" : location.pathname;
-      if (saved?.live && content?.dataset.liveHead && streamFor(path)) {
+      if (live && content?.dataset.liveHead && streamFor(path)) {
         liveFeeds.watch([singleFeed(content, path)]);
         const fallback = setInterval(liveFeeds.fallback, 30000);
         unbindHome = () => { clearInterval(fallback); liveFeeds.watch([]); unbindHome = null; };
@@ -8732,10 +8741,8 @@
     }
     const isDirectoryView = path => isTag(path) || /^\/search\?saved=\d+&home=1$/.test(path) || /^\/(?:lists\/\d+|[@!][^/\\?#\s]+)$/.test(path);
     let enabled = false;
-    let live = false;
     let paths = ["/", "/compose", "/notifications"];
     try {
-      live = saved?.live === true;
       if (Array.isArray(saved?.columns)) {
         // Older beta layouts could move or remove Home. Repair those at load.
         const valid = new Set(["/"]);
@@ -8859,13 +8866,11 @@
       form.elements.enabled.checked = enabled;
       form.elements.live.checked = live;
       tag.value = "";
-      liveChosen = typeof saved?.live === "boolean";
       alert.textContent = "";
       renderChoices();
       dialog.showModal();
       select.querySelectorAll("optgroup").forEach(group => loadChoices(group, group.dataset.directory));
     }
-    let liveChosen;
     const launchers = document.querySelectorAll(".home-settings");
     function markFilters() {
       const active = filters.some(input => input.defaultChecked);
@@ -8886,13 +8891,8 @@
     cancel.removeAttribute("popovertarget");
     cancel.addEventListener("click", () => dialog.close());
     dialog.addEventListener("close", () => saving?.abort());
-    form.elements.live.addEventListener("change", () => { liveChosen = true; });
-    form.elements.enabled.addEventListener("change", () => {
-      if (!liveChosen) form.elements.live.checked = form.elements.enabled.checked;
-    });
     function addView(path) {
       if (!draft.includes(path) && draft.length < limit) draft.push(path);
-      if (!form.elements.enabled.checked && !liveChosen) form.elements.live.checked = true;
       form.elements.enabled.checked = true;
       renderChoices(draft.indexOf(path));
     }
@@ -8934,9 +8934,8 @@
         if (request.signal.aborted || !dialog.open || !settings.isConnected) return;
         if (changed || autoUpdate !== live) {
           try {
-            const config = { enabled: next, live: autoUpdate, columns };
+            const config = { enabled: next, live: autoUpdate, columns, feedDefaults };
             localStorage.setItem(key, JSON.stringify(config));
-            saved = config;
           }
           catch { alert.textContent = labels.storage; return; }
         }

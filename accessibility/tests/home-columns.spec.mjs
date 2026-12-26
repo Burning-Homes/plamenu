@@ -104,9 +104,11 @@ test('Live Home works independently of columns and skips a hidden feed', async (
   await launch.click();
   await expect(dialog.getByRole('heading')).toHaveText('Home settings');
   await expect(dialog.locator('.home-layout__columns legend')).toHaveText('Columns');
-  await expect(live).not.toBeChecked();
+  await expect(live).toBeChecked();
   await expect(multi).not.toBeChecked();
-  await live.check();
+  await multi.check();
+  await multi.uncheck();
+  await expect(live).toBeChecked();
   await save.click();
   await page.reload();
   await expect(launch).toBeVisible();
@@ -178,6 +180,41 @@ test('Live Home works independently of columns and skips a hidden feed', async (
   await expect(editor).toHaveValue('Keep this draft');
 });
 
+test('Staging enables old paused feeds once and preserves later opt-outs', async ({ page }) => {
+  await page.setViewportSize({ width: 1200, height: 800 });
+  await signIn(page);
+  const launch = page.getByRole('button', { name: 'Home settings' });
+  const dialog = page.getByRole('dialog');
+  const live = dialog.getByLabel('Update feeds automatically');
+  const status = page.locator('.column-status');
+  await page.evaluate(() => {
+    localStorage.setItem('plamenu.home-columns.v1.' + document.body.dataset.viewer, JSON.stringify({
+      enabled: true, live: false, columns: [{ path: '/' }, { path: '/compose' }],
+    }));
+  });
+  if (!await page.locator('body').getAttribute('data-feed-defaults')) {
+    // Ordinary builds keep the old choice. Simulate the staging marker
+    // only when the candidate isn't itself a staging build.
+    await page.reload();
+    await expect(status).toHaveText('Updates paused');
+    await page.addInitScript(() => {
+      document.addEventListener('DOMContentLoaded', () => { document.body.dataset.feedDefaults = '1'; });
+    });
+  }
+  await page.reload();
+  await expect(page.locator('.home-pane')).toHaveCount(2);
+  await expect(page.locator('.home-pane textarea[name=status]')).toBeVisible();
+  await expect(status).toBeHidden();
+  await launch.click();
+  await expect(live).toBeChecked();
+  await live.uncheck();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(status).toHaveText('Updates paused');
+  await page.reload();
+  await expect(status).toHaveText('Updates paused');
+  await expect(page.locator('body')).toHaveAttribute('data-live-notifications', 'true');
+});
+
 test('Home stays first and reverts to page scrolling at one column', async ({ page }) => {
   await page.setViewportSize({ width: 400, height: 600 });
   await signIn(page);
@@ -236,9 +273,8 @@ test('Home stays first and reverts to page scrolling at one column', async ({ pa
 
 test('Overflow switches visible streams and keeps drafts even on narrow screens', async ({ page, browserName }, info) => {
   await page.setViewportSize({ width: 1200, height: 780 });
-  await signIn(page);
-  // Observe the browser's real transport without replacing delivery.
-  await page.evaluate(() => {
+  // Observe the default connection from the first document load.
+  await page.addInitScript(() => {
     window.commands = [];
     window.connections = 0;
     const name = window.SharedWorker ? 'SharedWorker' : 'WebSocket';
@@ -256,6 +292,7 @@ test('Overflow switches visible streams and keeps drafts even on narrow screens'
       }
     };
   });
+  await signIn(page);
   await page.getByRole('button', {name:'Home settings'}).click();
   const dialog = page.getByRole('dialog');
   const tag = dialog.getByRole('textbox', {name:'Hashtag'});

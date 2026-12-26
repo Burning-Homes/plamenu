@@ -6754,7 +6754,7 @@ async fn settings_live_sections_render(pool: PgPool) {
         let resp = get(&app, uri, Some(&cookie)).await;
         assert_eq!(resp.status, StatusCode::OK, "{uri} should render");
         assert!(resp.body.contains(marker), "{uri} should be live");
-        assert!(resp.body.contains(r#"data-live-notifications="false""#));
+        assert!(resp.body.contains(r#"data-live-notifications="true""#));
         if uri == "/settings/privacy" {
             assert!(resp.body.contains("Unsolicited private mentions"));
             assert!(resp.body.contains(r#"name="private_mentions_policy""#));
@@ -6802,7 +6802,6 @@ async fn settings_preferences_save_and_compose_defaults(pool: PgPool) {
             ("timeline_order", "received"),
             ("thread_order", "flat"),
             ("live_notifications", "false"),
-            ("live_notifications", "true"),
             ("notification_sound", "false"),
             ("notification_volume", "35"),
         ],
@@ -6844,7 +6843,7 @@ async fn settings_preferences_save_and_compose_defaults(pool: PgPool) {
     let notifications = plamenu_db::web_setting::client_preferences(&pool, alice_user.id)
         .await
         .unwrap();
-    assert!(notifications.live_updates);
+    assert!(!notifications.live_updates);
     assert!(!notifications.sound);
     assert_eq!(notifications.volume, 35);
     let raw = sqlx::query_scalar::<_, serde_json::Value>(
@@ -6857,7 +6856,7 @@ async fn settings_preferences_save_and_compose_defaults(pool: PgPool) {
     assert_eq!(raw["theme"], "mastodon-light", "other web settings survive");
 
     let home = get(&app, "/", Some(&cookie)).await;
-    assert!(home.body.contains(r#"data-live-notifications="true""#));
+    assert!(home.body.contains(r#"data-live-notifications="false""#));
     assert!(home.body.contains(r#"data-notification-sound="false""#));
     assert!(home.body.contains(r#"data-notification-volume="35""#));
     let csrf = csrf_of(&home.body);

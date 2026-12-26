@@ -56,8 +56,7 @@ impl Default for ClientPreferences {
     fn default() -> Self {
         Self {
             link_mode: LinkMode::default(),
-            // Live updates currently disrupt navigation context in the web client.
-            live_updates: false,
+            live_updates: true,
             sound: true,
             volume: 20,
         }
@@ -187,17 +186,17 @@ mod tests {
     use super::*;
 
     #[test]
-    fn live_notifications_require_an_explicit_preference() {
+    fn live_notifications_default_on_and_respect_opt_out() {
         for data in [serde_json::json!({}), serde_json::json!({"theme": "dark"})] {
             let prefs = ClientPreferences::from_data(&data);
-            assert!(!prefs.live_updates);
+            assert!(prefs.live_updates);
             assert_eq!(prefs.link_mode, LinkMode::Both);
         }
-        let enabled = ClientPreferences::from_data(&serde_json::json!({
-            "plamenu": {"live_notifications": true}
+        let muted = ClientPreferences::from_data(&serde_json::json!({
+            "plamenu": {"live_notifications": false}
         }));
-        assert!(enabled.live_updates);
-        assert!(enabled.sound);
-        assert_eq!(enabled.volume, 20);
+        assert!(!muted.live_updates);
+        assert!(muted.sound);
+        assert_eq!(muted.volume, 20);
     }
 }

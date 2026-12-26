@@ -335,6 +335,7 @@ fn render_with_locale(
             (head(title, meta, locale))
             body data-audio-labels=(audio_labels(locale)) data-live-notifications=(live_notifications)
                 data-viewer=[user.map(|user| user.current.account.id)]
+                data-feed-defaults=[(user.is_some() && cfg!(plamenu_channel = "staging")).then_some("1")]
                 data-p2p-default=[user.map(|user|user.p2p_enabled)]
                 data-p2p-configured=[user.map(|user|user.p2p_configured)]
                 data-notification-sound=(notification_sound)

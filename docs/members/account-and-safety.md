@@ -35,8 +35,11 @@ leave one. To group posts, use **Collections → Post Collections**.
 
 ## Live notifications
 
-Live notifications are off by default. Enabling them in the built-in client
-can disrupt navigation context and scroll position; see [Known issues](../KNOWN_ISSUES.md).
+Unread indicators update automatically by default. In **Settings → Preferences →
+Live notifications**, you can turn off live updates, mute the notification
+sound or adjust its volume. These settings apply to
+your account. You can pause [feed updates](index.md#live-updates-and-home-columns)
+separately in each browser.
 
 ## Filters, mutes, blocks, and reports
 

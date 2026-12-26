@@ -30,8 +30,9 @@ An invitation grants no management access until accepted. A role in a channel
 never makes somebody else's private reply readable.
 
 If notifications are missing, check delivery preferences, requests, blocks and
-mutes, then email confirmation or browser permission. **Live notifications** is
-an optional interface setting; see its [known navigation limitation](../KNOWN_ISSUES.md).
+mutes, then email confirmation or browser permission. [Live notifications](account-and-safety.md#live-notifications)
+update the unread indicators while the site is open. They are on by default
+and work independently of push and email delivery.
 
 ## Year in review
 

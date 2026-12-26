@@ -103,9 +103,10 @@ in the feed’s **Settings**.
 Open **Home** and select the gear beside it in the navigation menu. On a
 narrow sidebar the gear sits below **Home**. On a phone, open the menu first.
 
-1. Check **Use multiple columns**. The first time you enable columns, Plamenu
-   also selects **Update feeds automatically**. You can change either setting
-   independently.
+Feeds update automatically by default, even with a single column. Clear
+**Update feeds automatically** to pause them in this browser.
+
+1. Check **Use multiple columns**.
 2. Choose a view and select **Add**, or enter a tag and select **Add hashtag**.
    Home comes first. Use the arrows to reorder up to 11 additional views.
 3. Select **Save**. Use **Columns** above the feeds to change your layout.

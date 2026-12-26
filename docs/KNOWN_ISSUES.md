@@ -12,7 +12,6 @@ validation.
 | Encryption-secret rotation | Federation-key rewrap does not migrate TOTP secrets. Do not rotate the shared secret on an enrolled installation without a migration plan; see [key operations](FEDERATION_KEY_OPERATIONS.md#rotate-the-encryption-secret). |
 | Private content | Private mentions are not end-to-end encrypted. Revocation cannot recall delivered copies or rewrite old backups. |
 | Clients | Mastodon compatibility does not expose every native music, video or app feature. The Lemmy adapter has [explicit gaps](LEMMY_API_COMPATIBILITY.md). |
-| Live notifications | The optional web setting can disrupt navigation context/scroll restoration; it defaults off. Disable it if affected. |
 | Video | Native publication is public/unlisted. Browser capture depends on device/browser support; third-party media may lack playable formats or alternatives. |
 | Peer delivery | HTTP playback success does not establish P2P delivery. PeerTube live exchange and cold-origin-loss redundancy have qualification limits. |
 | Live performance | Prior qualification did not establish all decoded-latency/smoothness budgets, including the multi-broadcast workload. Do not advertise a guaranteed live latency or scale from those results. |

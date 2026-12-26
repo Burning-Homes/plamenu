@@ -12,6 +12,7 @@ test('Live feeds keep a deep reading position across native navigation', async (
   test.setTimeout(150_000);
   await page.setViewportSize({width:1536, height:820});
   await signIn(page);
+  await expect(page.locator('body')).toHaveAttribute('data-live-notifications', 'true');
   await page.goto('/compose');
   // Use real multipart submissions, so the fixture exercises pagination over
   // more than the first page and the speculative second page.
@@ -38,7 +39,7 @@ test('Live feeds keep a deep reading position across native navigation', async (
     localStorage.setItem('plamenu.home-columns.v1.' + document.body.dataset.viewer, JSON.stringify({
       // A dedicated tag keeps both scrollports on our test posts. The
       // public feed also contains thousands of unrelated video fixtures.
-      enabled:true, live:true, columns:[
+      enabled:true, columns:[
         {path:'/'}, {path:'/tags/readingposition', title:'#readingposition'}, {path:'/compose'},
       ],
     }));
