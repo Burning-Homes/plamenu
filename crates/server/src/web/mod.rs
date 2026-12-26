@@ -92,6 +92,7 @@ mod sessions;
 mod settings;
 mod strikes;
 mod thread;
+mod timeline_updates;
 pub(crate) mod two_factor;
 mod upload_storage;
 mod user_agent;
@@ -160,6 +161,7 @@ async fn timeline_cache(
     {
         let headers = response.headers_mut();
         headers.append(header::VARY, HeaderValue::from_static("Cookie"));
+        headers.append(header::VARY, HeaderValue::from_static("X-Plamenu-Head"));
         if signed_in {
             headers
                 .entry(header::CACHE_CONTROL)
@@ -1273,6 +1275,7 @@ pub fn router() -> Router<AppState> {
         .route("/assets/app.css", get(assets::css))
         .route("/assets/interface/{tag}", get(assets::browser_messages))
         .route("/assets/app.js", get(assets::js))
+        .route("/assets/timeline-worker.js", get(assets::timeline_worker))
         .route("/assets/altcha.min.js", get(assets::altcha_js))
         .route(assets::EMOJI_CATALOG_RU_PATH, get(assets::emoji_catalog_ru))
         .route(assets::EMOJI_CATALOG_PATH, get(assets::emoji_catalog))

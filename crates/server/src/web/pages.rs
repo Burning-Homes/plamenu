@@ -23,6 +23,7 @@ use super::clock::ViewerClock;
 use super::collapse;
 use super::i18n::Locale;
 use super::session::{MaybeWebUser, WebUser};
+use super::timeline_updates::Head;
 use super::{actions, layout, reactions, view};
 use crate::entities::{
     account_json, allow_direct_media, can_view, filter_viewable, media_json_hls, relationship_json,
@@ -34,7 +35,7 @@ use crate::languages;
 use crate::state::AppState;
 
 /// Timeline page size. Matches the API default so paging behaves the same.
-const LIMIT: i64 = 20;
+pub(super) const LIMIT: i64 = 20;
 
 async fn render_live_rows(
     state: &AppState,
@@ -366,10 +367,14 @@ fn home_settings(locale: Locale, options: status::HomeOptions, first_page: bool)
                         a href="/" data-clear-filters { (locale.text("home-clear")) }
                     }
                     @if first_page {
-                        fieldset.home-layout__columns hidden disabled {
-                            legend { (locale.text("columns-beta")) }
+                        fieldset.home-layout__live hidden disabled {
+                            legend { (locale.text("columns-updates")) }
                             label id="setting-columns-live" { input type="checkbox" name="live"; " " (locale.text("columns-live")) }
                             p.muted { (locale.text("columns-live-help")) }
+                            p.muted data-read hidden { (locale.text("columns-read")) }
+                        }
+                        fieldset.home-layout__columns hidden disabled {
+                            legend { (locale.text("columns-heading")) }
                             label id="setting-columns-enabled" { input type="checkbox" name="enabled"; " " (locale.text("columns-enable")) }
                             p.muted { (locale.text("columns-help")) }
                             ol {}
@@ -383,8 +388,18 @@ fn home_settings(locale: Locale, options: status::HomeOptions, first_page: bool)
                                 }
                                 button type="button" data-add { (locale.text("columns-add")) }
                             }
+                            div.home-layout__actions.home-layout__tag {
+                                input type="text" data-tag maxlength="100" placeholder=(locale.text("columns-tag"))
+                                    autocomplete="off" aria-label=(locale.text("columns-tag"));
+                                button.button--quiet type="button" data-add-tag { (locale.text("columns-add-tag")) }
+                            }
                             div.home-layout__actions data-create-views {}
-                            p.muted data-read hidden { (locale.text("columns-read")) }
+                            template data-column-icons {
+                                @for name in ["home", "compose", "bell", "messages", "list", "search", "bookmark",
+                                    "favourite", "vis-public", "vis-local", "hashtag", "group", "columns", "refresh"] {
+                                    span data-symbol=(name) { (view::icon(name)) }
+                                }
+                            }
                         }
                     }
                     div role="alert" {}
@@ -403,6 +418,7 @@ fn home_settings(locale: Locale, options: status::HomeOptions, first_page: bool)
 /// redirect when the operator switched the landing page off).
 pub async fn home(
     State(state): State<AppState>,
+    headers: HeaderMap,
     MaybeWebUser(session): MaybeWebUser,
     request_locale: Locale,
     Query(page): Query<crate::routes::timelines::HomeQuery>,
@@ -421,7 +437,7 @@ pub async fn home(
     } else {
         "/".to_owned()
     };
-    let statuses = status::home_page(
+    let mut statuses = status::home_page(
         &state.pool,
         viewer_id,
         settings.timeline_order,
@@ -430,6 +446,9 @@ pub async fn home(
         options,
     )
     .await?;
+    let Some(head) = Head::read(&mut statuses, &headers, Some(viewer_id), page.max_id) else {
+        return Ok(Head::unchanged());
+    };
     let mut entities = render_live_rows(&state, &statuses, Some(viewer_id)).await?;
     // Flag posts that reached the feed via a followed hashtag so the card
     // can say so; a no-op for the common case of an account following no tags.
@@ -477,9 +496,12 @@ pub async fn home(
         admin: user.admin_capabilities(),
     };
     let cards = super::thread::group(entities);
+    if head.prepend {
+        return Ok(head.fragment(&viewer, &view::threaded_feed(&cards, &ctx)));
+    }
     let body = html! {
         (home_settings(user.locale, options, page.max_id.is_none()))
-        section.column {
+        section.column data-live-head=(head.revision) {
             @if filtered && statuses.is_empty() {
                 p.muted { (user.locale.text("home-filter-empty")) }
             } @else {
@@ -660,6 +682,7 @@ pub async fn favourites(
 /// does the page bounce to `/login`.
 pub async fn public(
     State(state): State<AppState>,
+    headers: HeaderMap,
     MaybeWebUser(session): MaybeWebUser,
     request_locale: Locale,
     Query(page): Query<PublicPage>,
@@ -683,7 +706,7 @@ pub async fn public(
     let viewer_id = session.as_ref().map(|u| u.current.account.id);
     let settings = session_settings(&state, session.as_ref()).await?;
     let order = settings.as_ref().map_or_default(|s| s.timeline_order);
-    let statuses = status::public_timeline(
+    let mut statuses = status::public_timeline(
         &state.pool,
         local_only,
         viewer_id,
@@ -693,6 +716,9 @@ pub async fn public(
         LIMIT,
     )
     .await?;
+    let Some(head) = Head::read(&mut statuses, &headers, viewer_id, page.max_id) else {
+        return Ok(Head::unchanged());
+    };
     let entities = render_live_rows(&state, &statuses, viewer_id).await?;
     let base = if local_only {
         "/public?local=true"
@@ -711,6 +737,12 @@ pub async fn public(
         clock: clock_for(session.as_ref(), locale),
         admin: session.as_ref().map_or_default(WebUser::admin_capabilities),
     };
+    if head.prepend {
+        return Ok(head.fragment(
+            viewer.as_deref().unwrap_or_default(),
+            &view::feed(&entities, &ctx),
+        ));
+    }
     // Anonymous visitors only get tabs for the scopes their preview flags
     // allow; a lone allowed scope needs no selector at all.
     let federated_label = locale.text("public-tab-federated");
@@ -727,7 +759,7 @@ pub async fn public(
         ));
     }
     let body = html! {
-        section.column {
+        section.column data-live-head=(head.revision) {
             @if scope_tabs.len() > 1 {
                 (view::tab_strip(&locale.text("public-scope-aria"), &scope_tabs))
             }
@@ -5082,6 +5114,7 @@ pub async fn compose_suggestions(
 /// bounced to `/login` unless tag preview is on.
 pub async fn tag(
     State(state): State<AppState>,
+    headers: HeaderMap,
     MaybeWebUser(session): MaybeWebUser,
     request_locale: Locale,
     Path(name): Path<String>,
@@ -5095,7 +5128,11 @@ pub async fn tag(
     let viewer_id = session.as_ref().map(|u| u.current.account.id);
     let settings = session_settings(&state, session.as_ref()).await?;
     let order = settings.as_ref().map_or_default(|s| s.timeline_order);
-    let statuses = tag::timeline(&state.pool, &name, viewer_id, order, page.max_id, LIMIT).await?;
+    let mut statuses =
+        tag::timeline(&state.pool, &name, viewer_id, order, page.max_id, LIMIT).await?;
+    let Some(head) = Head::read(&mut statuses, &headers, viewer_id, page.max_id) else {
+        return Ok(Head::unchanged());
+    };
     let entities = render_statuses(&state.pool, &state.config.domain, &statuses, viewer_id).await?;
     let base = format!("/tags/{name}");
     let viewer = viewer_id.map(|id| id.to_string());
@@ -5110,6 +5147,12 @@ pub async fn tag(
         clock: clock_for(session.as_ref(), locale),
         admin: session.as_ref().map_or_default(WebUser::admin_capabilities),
     };
+    if head.prepend {
+        return Ok(head.fragment(
+            viewer.as_deref().unwrap_or_default(),
+            &view::feed(&entities, &ctx),
+        ));
+    }
     // The follow-this-hashtag control: following injects the tag's
     // public posts into the home timeline. State keys off the stored tag; a
     // never-used tag simply isn't followed yet.
@@ -5121,7 +5164,7 @@ pub async fn tag(
         None => false,
     };
     let body = html! {
-        section.column {
+        section.column data-live-head=(head.revision) {
             div.tag-head {
                 h1.tag-title { "#" (name) }
                 @if let Some(user) = session.as_ref() {

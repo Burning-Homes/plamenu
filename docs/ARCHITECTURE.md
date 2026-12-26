@@ -52,6 +52,43 @@ Each worker is supervised and restarted after an unexpected exit. Release
 builds use `panic = "unwind"` so the supervisor can contain task panics; the
 container restart policy handles process-wide failures.
 
+## Live web timelines
+
+The layout combines [Mastodon’s optional advanced view](https://docs.joinmastodon.org/user/preferences/#choose-your-layout)
+with [Phanpy’s ordered shortcuts](https://github.com/cheeaun/phanpy/blob/50c1a7ed94f1e95a0ca06a8f180f213b3811d5f0/src/components/columns.jsx).
+Plamenu keeps Home first. When space runs out, the switcher opens the selected
+view in the last slot. Moving between slots keeps loaded columns and drafts in
+the document. Only the layout and update preference persist in local storage.
+
+The web client uses the [Mastodon streaming protocol](https://docs.joinmastodon.org/methods/streaming/)
+on the existing PostgreSQL LISTEN/NOTIFY hub. One socket per visible document
+multiplexes subscriptions, including the optional unread indicator. The user
+stream covers Home, notifications and conversations. Local, federated, list and
+hashtag subscriptions follow the visible columns. The reverse proxy must pass
+WebSocket upgrades to `/api/v1/streaming`.
+
+For the same-origin, cookie-authenticated web client, `web_viewer` binds the
+upgrade to the account shown on the page. Status events on this connection
+carry only a string ID. Ordinary streaming clients still receive Mastodon
+entities. A burst schedules one conditional read per affected view, with at
+most one outstanding request per feed. The authorized timeline query runs
+before comparing `X-Plamenu-Head` with the ordered row revisions. An unchanged
+page returns 204. Simple arrivals return a rendered prefix, retaining the
+existing pager. Complex changes use normal page rendering for thread grouping
+and boost collapse. The client bounds accumulated additions at the next
+refresh after 40 visible arrivals. A disconnected client checks every 30
+seconds and reconciles on reconnect because the hub has no event replay.
+
+A SharedWorker owns the socket where supported. Firefox can reject a document
+with an open socket before `pagehide`. Each port gets its own authenticated
+connection, even if two tabs share a worker. Hidden pages release their port
+and stop update requests. Browsers without SharedWorker use a page socket
+with the same lifecycle. History navigation leaves feed DOM and scrollports
+to the [browser’s back/forward cache](https://web.dev/articles/bfcache).
+Verify a cache hit with `pageshow.persisted` and the position of a post several
+pages down. Playwright normally disables this cache in Chromium, so the
+history regression launches full Chrome with that override removed.
+
 ## Deployment boundary
 
 Run one `plamenu serve` process per database. The server enforces this with a

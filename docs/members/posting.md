@@ -9,7 +9,7 @@ warnings, emoji, visibility, quote permissions, text format, and language.
 Use **Preview** to check formatting before publishing.
 
 To write beside your timeline, add **New post** as a
-[Home column](index.md#live-updates-and-home-columns-beta).
+[Home column](index.md#live-updates-and-home-columns).
 Leaving the page or changing accounts can lose the draft.
 
 Choose whether to open the content warning field by default in

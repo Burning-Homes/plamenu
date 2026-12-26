@@ -24,18 +24,17 @@ use super::actions::safe_return;
 use super::collapse;
 use super::i18n::Locale;
 use super::layout;
-use super::pages::{older_link, prefs_of, resolve_handle, settings_for};
+use super::pages::{LIMIT, older_link, prefs_of, resolve_handle, settings_for};
 use super::session::{WebUser, csrf_rejection};
 use super::settings::{
     bad_form, checkbox, error_flash, field, form_pairs, redirect_to, saved_flash,
 };
+use super::timeline_updates::Head;
 use super::view::{self, Ctx};
 use crate::entities::{render_accounts, render_statuses};
 use crate::error::ApiError;
 use crate::state::AppState;
 
-/// Timeline page size, matching the other web timelines.
-const LIMIT: i64 = 20;
 /// Member-list page size, matching the follow/relationship listings.
 const MEMBERS_LIMIT: i64 = 40;
 
@@ -345,6 +344,7 @@ pub async fn create_action(State(state): State<AppState>, user: WebUser, body: B
 /// `GET /lists/{id}` — the list's timeline.
 pub async fn timeline(
     State(state): State<AppState>,
+    headers: axum::http::HeaderMap,
     user: WebUser,
     Path(list_id): Path<i64>,
     Query(query): Query<ListQuery>,
@@ -358,7 +358,7 @@ pub async fn timeline(
         Ok(settings) => settings,
         Err(err) => return err.into_response(),
     };
-    let statuses = match list::timeline(
+    let mut statuses = match list::timeline(
         &state.pool,
         &list,
         settings.timeline_order,
@@ -369,6 +369,9 @@ pub async fn timeline(
     {
         Ok(statuses) => statuses,
         Err(err) => return ApiError::from(err).into_response(),
+    };
+    let Some(head) = Head::read(&mut statuses, &headers, Some(viewer_id), query.max_id) else {
+        return Head::unchanged();
     };
     let entities = match render_statuses(
         &state.pool,
@@ -421,9 +424,12 @@ pub async fn timeline(
         admin: user.admin_capabilities(),
     };
     let cards = super::thread::group(entities);
+    if head.prepend {
+        return head.fragment(&viewer, &view::threaded_feed(&cards, &ctx));
+    }
     let locale = user.locale;
     let body = html! {
-        section.column {
+        section.column data-live-head=(head.revision) {
             (list_tabs(&list, "timeline", locale))
             @if statuses.is_empty() {
                 p.empty { (locale.text("lists-timeline-empty")) }

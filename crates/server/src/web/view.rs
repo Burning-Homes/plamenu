@@ -1593,6 +1593,7 @@ pub fn icon(name: &str) -> Html {
         "delete" => {
             r#"<path d="M3 6h18"/><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/>"#
         }
+        "refresh" => r#"<path d="M20 10a8 8 0 1 0 0 5M20 4v6h-6"/>"#,
         "columns" => {
             r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M10 4v16M16 4v16"/>"#
         }

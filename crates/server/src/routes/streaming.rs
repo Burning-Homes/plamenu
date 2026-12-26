@@ -49,6 +49,9 @@ pub struct StreamingQuery {
     tag: Option<String>,
     list: Option<String>,
     only_media: Option<String>,
+    /// First-party browser subscriptions request compact status invalidations.
+    /// The viewer can only veto the cookie, never authenticate a request.
+    web_viewer: Option<String>,
 }
 
 /// `GET /api/v1/streaming/health` — liveness, no authentication.
@@ -85,6 +88,12 @@ pub async fn streaming(
         .or(session_token)
         .ok_or_else(|| ApiError::Unauthorized("Missing access token".into()))?;
     let current = auth::user_for_token(&state, token).await?;
+
+    if let Some(viewer) = &query.web_viewer
+        && (session_token != Some(token) || viewer != &current.account.id.to_string())
+    {
+        return Err(ApiError::Unauthorized("Session changed".into()));
+    }
 
     // Admit the connection against the per-account/global ceiling before
     // upgrading, so an abusive account cannot open unbounded (slow) sockets.
@@ -282,6 +291,7 @@ struct Session {
     state: AppState,
     connection: u64,
     current: CurrentUser,
+    web: bool,
     sender: mpsc::Sender<String>,
     /// Shared per-connection close signal, handed to every subscription so
     /// the hub can drop this connection if its queue overflows.
@@ -301,13 +311,16 @@ impl Session {
     ) -> Result<(), StreamError> {
         let (channel, notifications) =
             resolve_channel(&self.state, &self.current, stream, tag, list).await?;
-        self.hub().subscribe(
+        self.hub().register(
             self.connection,
             channel,
-            self.current.account.id,
-            notifications,
-            self.sender.clone(),
-            self.close.clone(),
+            crate::streaming::Subscriber {
+                viewer: self.current.account.id,
+                notifications,
+                compact: self.web,
+                sender: self.sender.clone(),
+                close: self.close.clone(),
+            },
         );
         Ok(())
     }
@@ -340,6 +353,7 @@ async fn run_connection(
         connection: hub.connection_id(),
         state,
         current,
+        web: query.web_viewer.is_some(),
         sender,
         close,
     };

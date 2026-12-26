@@ -276,6 +276,59 @@ async fn same_origin_web_session_cookie_authenticates_stream(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn web_viewer_hints_share_the_socket_and_preserve_api_entities(pool: PgPool) {
+    let state = test_state_with(pool.clone(), std::sync::Arc::default());
+    let addr = start_server(&state).await;
+    let (alice, token) = user_with_token(&pool, "alice", "read").await;
+    let request = |viewer| {
+        let mut request = format!("ws://{addr}/api/v1/streaming?web_viewer={viewer}")
+            .into_client_request()
+            .unwrap();
+        request.headers_mut().insert(
+            "cookie",
+            format!("__Host-plamenu_session={token}").parse().unwrap(),
+        );
+        request
+            .headers_mut()
+            .insert("origin", "https://plamenu.test".parse().unwrap());
+        request
+    };
+    let wrong = tokio_tungstenite::connect_async(request(alice.id + 1))
+        .await
+        .unwrap_err();
+    assert!(matches!(wrong, WsError::Http(response) if response.status() == 401));
+    let (mut web, _) = tokio_tungstenite::connect_async(request(alice.id))
+        .await
+        .unwrap();
+    for stream in ["user", "public:local"] {
+        subscribe(&mut web, json!({"type":"subscribe", "stream":stream})).await;
+    }
+    wait_subscribed(&state, 2).await;
+    let private = post_with_visibility(&state, "alice", "only on Home", "private").await;
+    assert_eq!(
+        next_json(&mut web).await,
+        json!({
+            "stream":["user"], "event":"update", "payload": private.id.to_string()
+        })
+    );
+
+    let mut api = connect(addr, &format!("?access_token={token}&stream=public:local")).await;
+    wait_subscribed(&state, 3).await;
+    let public = post(&state, "alice", "ordinary API entity").await;
+    for stream in ["user", "public:local"] {
+        assert_eq!(
+            next_json(&mut web).await,
+            json!({
+                "stream":[stream], "event":"update", "payload":public.id.to_string()
+            })
+        );
+    }
+    let entity = payload_json(&next_json(&mut api).await);
+    assert_eq!(entity["id"], public.id.to_string());
+    assert_eq!(entity["account"]["username"], "alice");
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn user_stream_carries_own_and_followed_posts(pool: PgPool) {
     let state = test_state_with(pool.clone(), std::sync::Arc::default());
     let addr = start_server(&state).await;

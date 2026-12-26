@@ -2431,6 +2431,63 @@ async fn session_cookie_unlocks_home(pool: PgPool) {
 }
 
 #[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
+async fn live_html_is_conditional_and_keeps_the_viewer_and_thread_rules(pool: PgPool) {
+    let alice = seed_alice(&pool).await;
+    let app = common::test_app(pool.clone());
+    let cookie = login(&app).await;
+    let make = |text, parent| {
+        status::create_local(
+            &pool,
+            status::NewLocalStatus::new(alice.id, text, "public", parent),
+        )
+    };
+    let first = make("<p>anchor</p>", None).await.unwrap();
+    let before = get(&app, "/", Some(&cookie)).await;
+    assert_eq!(before.cache_control, "private, no-cache");
+    let revision = before
+        .body
+        .split_once("data-live-head=\"")
+        .unwrap()
+        .1
+        .split('"')
+        .next()
+        .unwrap();
+    let read = |viewer: i64, path: &str| {
+        send(
+            &app,
+            Request::builder()
+                .uri(path)
+                .header(header::COOKIE, &cookie)
+                .header("x-plamenu-viewer", viewer.to_string())
+                .header("x-plamenu-head", revision)
+                .body(Body::empty())
+                .unwrap(),
+        )
+    };
+    assert_eq!(read(alice.id + 1, "/").await.status, StatusCode::CONFLICT);
+    for path in ["/", "/public", "/public?local=true"] {
+        assert_eq!(read(alice.id, path).await.status, StatusCode::NO_CONTENT);
+    }
+    make("<p>second card</p>", None).await.unwrap();
+    for path in ["/", "/public", "/public?local=true"] {
+        let changes = read(alice.id, path).await;
+        assert!(changes.body.contains("data-prepend"));
+        assert!(changes.body.contains("second card"));
+        assert!(!changes.body.contains("<p>anchor</p>"));
+        assert!(!changes.body.contains("app-shell"));
+        assert_eq!(changes.cache_control, "private, no-store");
+    }
+    make("<p>third reply</p>", Some(first.id)).await.unwrap();
+    let changes = read(alice.id, "/").await;
+    assert!(!changes.body.contains("data-prepend"));
+    assert!(changes.body.contains("thread-group"));
+    assert!(changes.body.contains("third reply"));
+    let filtered = read(alice.id, "/?exclude_replies=true").await;
+    assert!(filtered.body.contains("second card"));
+    assert!(!filtered.body.contains("third reply"));
+}
+
+#[sqlx::test(migrator = "plamenu_db::MIGRATOR")]
 async fn logout_clears_and_revokes_the_session(pool: PgPool) {
     let app = app_with_alice(pool).await;
     let cookie = cookie_pair(
@@ -2551,7 +2608,13 @@ async fn pwa_install_surface_is_complete(pool: PgPool) {
     assert!(script.body.contains("if (menu.open) opened()"));
     assert!(script.body.contains("(display-mode: standalone)"));
     assert!(script.body.contains("bindLinkLookups"));
-    assert!(script.body.contains("stream=user:notification"));
+    assert!(script.body.contains(r#"wanted.add("user:notification")"#));
+    assert!(script.body.contains("/assets/timeline-worker.js"));
+    let timeline = get(&app, "/assets/timeline-worker.js", None).await;
+    assert_eq!(timeline.status, StatusCode::OK);
+    assert!(timeline.content_type.starts_with("text/javascript"));
+    assert!(timeline.body.contains("/api/v1/streaming"));
+    assert!(timeline.body.contains("web_viewer"));
     assert!(script.body.contains("showLiveNotification"));
     assert!(
         script

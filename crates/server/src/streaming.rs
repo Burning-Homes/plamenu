@@ -81,16 +81,17 @@ impl Channel {
 pub(crate) const CONNECTION_QUEUE_CAP: usize = 256;
 
 /// One websocket's interest in one channel.
-struct Subscriber {
-    sender: mpsc::Sender<String>,
-    viewer: i64,
+pub(crate) struct Subscriber {
+    pub compact: bool,
+    pub sender: mpsc::Sender<String>,
+    pub viewer: i64,
     /// Whether this `user` stream carries notification events — granted
     /// only when the token may read notifications (Mastodon's scope split).
-    notifications: bool,
+    pub notifications: bool,
     /// Fires when this connection must close because its bounded outbound
     /// queue overflowed. The connection task selects on it and tears the
     /// socket down (finding 27 — a slow reader is dropped, not buffered).
-    close: Arc<Notify>,
+    pub close: Arc<Notify>,
 }
 
 /// Live websocket connection counts, total and per authenticated viewer.
@@ -197,20 +198,27 @@ impl Hub {
         sender: mpsc::Sender<String>,
         close: Arc<Notify>,
     ) {
+        self.register(
+            connection,
+            channel,
+            Subscriber {
+                sender,
+                viewer,
+                notifications,
+                close,
+                compact: false,
+            },
+        );
+    }
+
+    pub(crate) fn register(&self, connection: u64, channel: Channel, mut subscriber: Subscriber) {
+        // Media-only routing needs the rendered attachments in either case.
+        subscriber.compact &= !channel.media_only();
         self.channels
-            .lock()
-            .unwrap()
+            .lock_or_recover()
             .entry(channel)
             .or_default()
-            .insert(
-                connection,
-                Subscriber {
-                    sender,
-                    viewer,
-                    notifications,
-                    close,
-                },
-            );
+            .insert(connection, subscriber);
     }
 
     pub fn unsubscribe(&self, connection: u64, channel: &Channel) {
@@ -318,9 +326,28 @@ impl Hub {
         self.send_filtered(channel, event, payload, |_| true);
     }
 
-    /// Sends to the subscribers of `channel` whose viewer is in `allowed`.
-    fn send_to_viewers(&self, channel: &Channel, event: &str, payload: &str, allowed: &[i64]) {
-        self.send_filtered(channel, event, payload, |s| allowed.contains(&s.viewer));
+    /// The web client renders through the authorized HTML timeline. Suppress
+    /// duplicate entity work when no native API client needs the full status.
+    fn needs_entity(&self, channel: &Channel) -> bool {
+        self.channels
+            .lock_or_recover()
+            .get(channel)
+            .is_some_and(|subs| subs.values().any(|sub| !sub.compact))
+    }
+
+    fn send_status(
+        &self,
+        channel: &Channel,
+        event: &str,
+        id: i64,
+        entity: Option<&str>,
+        allowed: Option<&[i64]>,
+    ) {
+        let visible = |s: &Subscriber| allowed.is_none_or(|ids| ids.contains(&s.viewer));
+        self.send_filtered(channel, event, &id.to_string(), |s| s.compact && visible(s));
+        if let Some(payload) = entity {
+            self.send_filtered(channel, event, payload, |s| !s.compact && visible(s));
+        }
     }
 
     /// Sends a notification to `account_id`'s streams: `user:notification`
@@ -347,19 +374,25 @@ impl Hub {
         let Some(subscribers) = channels.get_mut(channel) else {
             return;
         };
-        let message = json!({
-            "stream": channel.stream_name(),
-            "event": event,
-            "payload": payload,
-        })
-        .to_string();
+        let message = std::cell::OnceCell::new();
+        let encode = || {
+            json!({
+                "stream": channel.stream_name(),
+                "event": event,
+                "payload": payload,
+            })
+            .to_string()
+        };
         // A consumer whose bounded queue is full is lagging: rather than
         // hand it a gappy stream (or let its queue grow without bound),
         // signal its task to close and drop the subscription now. A closed
         // receiver means the connection is already going away.
         let mut lagging: Vec<u64> = Vec::new();
         for (connection, subscriber) in subscribers.iter().filter(|(_, s)| include(s)) {
-            match subscriber.sender.try_send(message.clone()) {
+            match subscriber
+                .sender
+                .try_send(message.get_or_init(encode).clone())
+            {
                 Ok(()) => {}
                 Err(mpsc::error::TrySendError::Full(_)) => {
                     subscriber.close.notify_one();
@@ -806,31 +839,36 @@ async fn route_status(state: &AppState, status_id: i64, event: &str) -> Result<(
     } else {
         list::streams_receiving(&state.pool, &list_candidates, item.id).await?
     };
-    let mut recipients: Vec<i64> = home_recipients
+    let targets = home_recipients
+        .into_iter()
+        .map(|id| (Channel::User(id), id))
+        .chain(
+            receiving
+                .iter()
+                .map(|entry| (Channel::List(entry.list_id), entry.owner_id)),
+        )
+        .collect::<Vec<_>>();
+    let mut recipients = targets
         .iter()
-        .copied()
-        .chain(receiving.iter().map(|entry| entry.owner_id))
-        .collect();
+        .filter(|(channel, _)| hub.needs_entity(channel))
+        .map(|(_, id)| *id)
+        .collect::<Vec<_>>();
     recipients.sort_unstable();
     recipients.dedup();
-    if !recipients.is_empty() {
-        let rendered = crate::entities::render_status_for_viewers(
+    let rendered = if recipients.is_empty() {
+        HashMap::new()
+    } else {
+        crate::entities::render_status_for_viewers(
             &state.pool,
             &state.config.domain,
             &item,
             &recipients,
         )
-        .await?;
-        for viewer in &home_recipients {
-            if let Some(entity) = rendered.get(viewer) {
-                hub.send(&Channel::User(*viewer), event, &entity.to_string());
-            }
-        }
-        for entry in &receiving {
-            if let Some(entity) = rendered.get(&entry.owner_id) {
-                hub.send(&Channel::List(entry.list_id), event, &entity.to_string());
-            }
-        }
+        .await?
+    };
+    for (channel, viewer) in targets {
+        let payload = rendered.get(&viewer).map(Value::to_string);
+        hub.send_status(&channel, event, item.id, payload.as_deref(), None);
     }
 
     // Silenced authors (own silence or a domain silence) never reach the
@@ -922,12 +960,19 @@ async fn fan_out_to_shared_channels(
     let allowed = events::unhidden_viewers(&state.pool, &candidates, item.account_id).await?;
     // One anonymous render serves every shared stream, like Mastodon's
     // broadcast payloads.
-    let entity =
-        crate::entities::render_status(&state.pool, &state.config.domain, item, None).await?;
-    let has_media = entity["media_attachments"]
-        .as_array()
+    let entity = if channel_viewers
+        .iter()
+        .any(|(channel, _)| hub.needs_entity(channel))
+    {
+        Some(crate::entities::render_status(&state.pool, &state.config.domain, item, None).await?)
+    } else {
+        None
+    };
+    let has_media = entity
+        .as_ref()
+        .and_then(|e| e["media_attachments"].as_array())
         .is_some_and(|items| !items.is_empty());
-    let payload = entity.to_string();
+    let payload = entity.map(|value| value.to_string());
     for (channel, viewers) in channel_viewers {
         if channel.media_only() && !has_media {
             continue;
@@ -936,7 +981,13 @@ async fn fan_out_to_shared_channels(
             .into_iter()
             .filter(|viewer| allowed.contains(viewer))
             .collect();
-        hub.send_to_viewers(&channel, event, &payload, &channel_allowed);
+        hub.send_status(
+            &channel,
+            event,
+            item.id,
+            payload.as_deref(),
+            Some(&channel_allowed),
+        );
     }
     Ok(())
 }

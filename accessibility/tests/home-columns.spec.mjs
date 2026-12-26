@@ -85,7 +85,7 @@ test('Home fits ordered columns, preserves drafts and publishes replies in place
 
 test('Live Home works independently of columns and skips a hidden feed', async ({ page }) => {
   await page.setViewportSize({ width: 1200, height: 800 });
-  await page.clock.install();
+
   await signIn(page);
   const launch = page.getByRole('button', { name: 'Home settings' });
   const home = page.locator('.sidebar a.nav-link[href="/"]');
@@ -95,21 +95,15 @@ test('Live Home works independently of columns and skips a hidden feed', async (
   const multi = dialog.getByLabel('Use multiple columns');
   const requests = [];
   page.on('request', request => {
-    if (request.resourceType() === 'fetch') requests.push(new URL(request.url()).pathname);
+    if (request.resourceType() === 'fetch' && request.method() === 'GET') requests.push(new URL(request.url()).pathname);
   });
-  const tick = async () => {
-    requests.length = 0;
-    await page.clock.fastForward(31_000);
-  };
-  await tick();
-  expect(requests).not.toContain('/');
   const row = await home.boundingBox();
   const gear = await launch.boundingBox();
   expect(gear.x).toBeGreaterThanOrEqual(row.x + row.width - 1);
   expect(Math.abs(gear.y - row.y)).toBeLessThan(2);
   await launch.click();
   await expect(dialog.getByRole('heading')).toHaveText('Home settings');
-  await expect(dialog.locator('.home-layout__columns legend')).toContainText('beta');
+  await expect(dialog.locator('.home-layout__columns legend')).toHaveText('Columns');
   await expect(live).not.toBeChecked();
   await expect(multi).not.toBeChecked();
   await live.check();
@@ -119,27 +113,34 @@ test('Live Home works independently of columns and skips a hidden feed', async (
   await expect(page.locator('.home-columns')).toHaveCount(0);
 
   async function publishElsewhere(text) {
-    const other = await page.context().newPage();
-    await other.goto('/compose');
-    await other.locator('textarea[name=status]').fill(text);
-    await other.locator('button[name=op][value=post]').click();
-    await other.waitForURL(url => /^\/@[^/]+\/\d+$/.test(url.pathname));
-    const id = new URL(other.url()).pathname.split('/').pop();
-    await other.close();
-    await page.bringToFront();
+    const id = await page.evaluate(async text => {
+      const composer = document.querySelector('[data-compose]') ||
+        new DOMParser().parseFromString(await (await fetch('/compose')).text(), 'text/html').querySelector('[data-compose]');
+      const data = new FormData(composer);
+      data.set('op', 'post');
+      data.set('status', text);
+      const response = await fetch('/web/compose', {
+        method:'POST', body:data, headers:{'X-Compose-Column':'1'}, redirect:'error',
+      });
+      if (response.status !== 201) throw new Error('Unexpected post response');
+      return response.headers.get('Location').split('/').pop();
+    }, text);
     return page.locator(`main .feed a[data-reply-to="${id}"]`);
   }
   const singlePost = await publishElsewhere('A fresh post for the live Home test');
-  await tick();
   await expect(singlePost).toBeVisible();
   await launch.click();
   await expect(live).toBeChecked();
   await expect(multi).not.toBeChecked();
   await multi.check();
+  const connected = page.waitForResponse(response =>
+    response.status() === 204 && new URL(response.url()).pathname === '/');
   await save.click();
+  await connected;
   const editor = page.locator('.home-pane textarea[name=status]');
+  await expect(page.locator('.column-tools')).not.toContainText('Live');
+  await expect(page.locator('.column-status')).toBeHidden();
   await editor.fill('Keep this draft');
-  const columnPost = await publishElsewhere('A fresh post for the column test');
   await page.setViewportSize({ width: 1200, height: 200 });
   const scroller = page.locator('.home-pane__body').first();
   const offset = await scroller.evaluate(el => {
@@ -147,21 +148,33 @@ test('Live Home works independently of columns and skips a hidden feed', async (
     return el.scrollTop;
   });
   expect(offset).toBeGreaterThan(0);
-  await tick();
+  requests.length = 0;
+  const columnPost = await publishElsewhere('A fresh post for the column test');
+  const pending = page.getByRole('button', { name: 'Show updates' });
+  await expect(pending).toBeVisible();
   expect(requests).not.toContain('/');
   await expect(columnPost).toHaveCount(0);
-  await scroller.evaluate(el => { el.scrollTop = 0; });
-  await page.setViewportSize({ width: 1200, height: 800 });
-  await tick();
+  expect(await scroller.evaluate(el => el.scrollTop)).toBe(offset);
+  await pending.click();
   await expect(columnPost).toBeVisible();
+  await expect(pending).toBeHidden();
+  await page.setViewportSize({ width: 1200, height: 800 });
   expect(requests).not.toContain('/notifications');
   expect(requests).not.toContain('/compose');
   await expect(editor).toHaveValue('Keep this draft');
   await launch.click();
   await live.uncheck();
   await save.click();
-  await tick();
+  await expect(page.locator('.column-status')).toHaveText('Updates paused');
+  requests.length = 0;
+  const paused = await publishElsewhere('A post that must wait for resume');
+  await expect(paused).toHaveCount(0);
   expect(requests).not.toContain('/');
+  await launch.click();
+  await live.check();
+  await save.click();
+  await expect(page.locator('.column-status')).toBeHidden();
+  await expect(paused).toBeVisible();
   await expect(editor).toHaveValue('Keep this draft');
 });
 
@@ -219,4 +232,74 @@ test('Home stays first and reverts to page scrolling at one column', async ({ pa
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(home).toBeVisible();
   await expect(page.locator('.home-columns')).toHaveCount(0);
+});
+
+test('Overflow switches visible streams and keeps drafts even on narrow screens', async ({ page, browserName }, info) => {
+  await page.setViewportSize({ width: 1200, height: 780 });
+  await signIn(page);
+  // Observe the browser's real transport without replacing delivery.
+  await page.evaluate(() => {
+    window.commands = [];
+    window.connections = 0;
+    const name = window.SharedWorker ? 'SharedWorker' : 'WebSocket';
+    window[name] = class extends window[name] {
+      constructor(...args) {
+        super(...args);
+        window.connections++;
+        const channel = this.port || this;
+        const method = this.port ? 'postMessage' : 'send';
+        const send = channel[method].bind(channel);
+        channel[method] = (message, ...rest) => {
+          if (typeof message === 'string' && message.startsWith('{')) window.commands.push(JSON.parse(message));
+          send(message, ...rest);
+        };
+      }
+    };
+  });
+  await page.getByRole('button', {name:'Home settings'}).click();
+  const dialog = page.getByRole('dialog');
+  const tag = dialog.getByRole('textbox', {name:'Hashtag'});
+  await tag.fill('../invalid');
+  await tag.press('Enter');
+  await expect(dialog.getByRole('alert')).toContainText('hashtag');
+  await tag.fill('#Harbour');
+  await tag.press('Enter');
+  await expect(dialog.getByLabel('Update feeds automatically')).toBeChecked();
+  await dialog.getByRole('button', {name:'Save'}).click();
+  const picker = page.locator('.column-switcher');
+  const draft = page.locator('.home-pane textarea[name=status]');
+  await draft.fill('Waiting to post');
+  await picker.getByRole('button', {name:'#harbour'}).click();
+  const pane = page.locator('.home-pane[aria-label="#harbour"]');
+  await expect(pane.locator('.column')).toBeVisible();
+  await expect.poll(() => page.evaluate(() => window.commands)).toContainEqual({type:'subscribe', stream:'hashtag', tag:'harbour'});
+  await expect(pane.locator('header a').first()).toHaveAttribute('href','/tags/harbour');
+  expect(await page.evaluate(() => window.connections)).toBe(1);
+  const status = page.locator('.column-status');
+  await expect(status).toBeHidden();
+  if (browserName === 'chromium') {
+    await page.context().setOffline(true);
+    await expect(status).toHaveText('Offline');
+    await expect(status).toBeVisible();
+    await page.locator('.column-tools').screenshot({path:info.outputPath('columns-offline.png')});
+    await page.context().setOffline(false);
+    await expect.poll(() => page.evaluate(() => window.commands.filter(
+      command => command.type === 'subscribe' && command.stream === 'hashtag').length)).toBe(2);
+    await expect(status).toBeHidden();
+    await expect(status).toBeEmpty();
+    await page.locator('.column-tools').screenshot({path:info.outputPath('columns-recovered.png')});
+  }
+  await page.setViewportSize({width: 360,height:720});
+  await expect(page.locator('.home-pane:visible')).toHaveCount(1);
+  await picker.getByRole('button', {name:'New post'}).click();
+  await expect(draft).toHaveValue('Waiting to post');
+  await picker.getByRole('button', {name:'Home'}).click();
+  await expect(page.locator('main > section.column')).toBeVisible();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.locator('.column-tools > button').click();
+  await dialog.getByLabel('Update feeds automatically').uncheck();
+  await dialog.getByRole('button', {name:'Save'}).click();
+  await page.reload();
+  await expect(page.locator('.column-status')).toHaveText('Updates paused');
+  await expect(picker.getByRole('button', {name:'#harbour'})).toBeVisible();
 });

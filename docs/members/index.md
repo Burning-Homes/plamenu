@@ -98,30 +98,37 @@ Choose **Custom Feeds → Create feed**, give the feed a title, then open
 To read those accounts separately, enable **Hide these accounts from Home**
 in the feed’s **Settings**.
 
-## Live updates and Home columns (beta)
+## Live updates and Home columns
 
-On the Home page, select the gear beside **Home** in the navigation menu.
-On the narrow sidebar, use the cog below **Home**. On a phone, open the
-menu first. Live updates and columns appear below **Filters**. Both are off
-by default and require JavaScript. The browser saves your layout separately
-for each account.
+Open **Home** and select the gear beside it in the navigation menu. On a
+narrow sidebar the gear sits below **Home**. On a phone, open the menu first.
 
-**Update feeds automatically** checks for new items every 30 seconds, including
-on the ordinary Home timeline. Each feed waits while you’re scrolled down,
-interacting with a post or playing media. Return to the top to resume updates.
-Hidden tabs and columns don’t refresh. The composer keeps your draft. Search
-columns refresh submitted text searches and skip URLs and account addresses.
+1. Check **Use multiple columns**. The first time you enable columns, Plamenu
+   also selects **Update feeds automatically**. You can change either setting
+   independently.
+2. Choose a view and select **Add**, or enter a tag and select **Add hashtag**.
+   Home comes first. Use the arrows to reorder up to 11 additional views.
+3. Select **Save**. Use **Columns** above the feeds to change your layout.
+   JavaScript is required. The browser remembers your choices for this account.
 
-To show several views side by side, check **Use multiple columns** and choose
-**Save**. Home always comes first. You can add, remove and reorder up to 11
-more columns. Choose Local, Federated, Notifications, Search, Messages, New
-post, Bookmarks, Favourites, individual custom feeds or groups. Showing Notifications
-marks activity as read.
+Each column scrolls independently. If some views don’t fit, select their names
+in the row above the feeds. Scroll that row sideways to reach the rest.
+On larger screens the selected view takes the last available slot. On a phone
+you can switch between individual views. Selecting Home returns to the usual
+page scrollbar. Showing Notifications marks activity as read.
 
-Each column scrolls independently and has room for at least 23rem (368 pixels
-at the default text size). As the window narrows, the last columns disappear.
-When only Home fits, it uses the ordinary page layout and scrollbar. The
-other columns return when there’s room.
+Use **Columns → Update feeds automatically** to pause or resume updates.
+The toolbar shows a message while updates are paused or disconnected.
+It clears when the connection returns. Home, Local,
+Federated, hashtags and custom feeds receive live updates, including when
+opened separately. Notifications and Messages update in their columns.
+Search, groups, bookmarks and favourites check periodically. Search skips
+remote lookups and unsaved edits.
+
+New posts appear when you’re at the top. While you’re reading further down,
+select **Show updates** to go to the top or keep reading and return whenever
+you’re ready. Interacting with a post or playing media also pauses that feed.
+Hidden tabs and columns stop updating.
 
 With **New post** visible, choose **Reply** on a post to write beside the feed.
 **Back to new post** restores the draft you were working on. Publishing a reply

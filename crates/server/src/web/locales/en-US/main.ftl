@@ -5666,9 +5666,11 @@ media-validation-unreadable-image = Validation failed: File is not a readable im
 
 columns-title = Home settings
 columns-enable = Use multiple columns
-columns-help = Home always comes first. Add up to 11 more columns in order of priority. When only one fits, you’ll see the usual Home timeline.
+columns-help = Home comes first. Add up to 11 other views. Switch between them when they don’t all fit.
 columns-fixed = Always first
 columns-select = View to add
+columns-tag = Hashtag
+columns-add-tag = Add hashtag
 columns-add = Add
 columns-up = Move up
 columns-down = Move down
@@ -5682,9 +5684,10 @@ columns-storage = This browser couldn’t save the layout.
 columns-directory = Some custom feeds or groups couldn’t be loaded. Reopen Home settings to retry.
 columns-posted = View published post
 columns-unconfirmed = Couldn’t confirm publication. Check your profile or scheduled posts before trying again.
-columns-beta = Live updates and multiple columns (beta)
+columns-heading = Columns
+columns-updates = Live updates
 columns-live = Update feeds automatically
-columns-live-help = Check for updates every 30 seconds, even with a single Home feed. Updates pause while you scroll down or switch tabs.
+columns-live-help = New posts appear at the top. Updates wait while you read, play media or switch tabs.
 
 auth-error-suspended = Your account is suspended.
 settings-posting-default-spoiler-field = Open the content warning field when composing

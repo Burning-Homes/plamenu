@@ -50,6 +50,7 @@ pub async fn browser_messages(
         .into_response()
 }
 
+const TIMELINE_WORKER: &str = include_str!("assets/timeline-worker.js");
 const APP_JS: &str = concat!(
     include_str!("assets/search.js"),
     "\n",
@@ -184,6 +185,7 @@ pub static ASSET_VERSION: LazyLock<String> = LazyLock::new(|| {
     let mut hasher = DefaultHasher::new();
     APP_CSS.hash(&mut hasher);
     APP_JS.hash(&mut hasher);
+    TIMELINE_WORKER.hash(&mut hasher);
     BROWSER_RUNTIME.hash(&mut hasher);
     BROWSER_EN.hash(&mut hasher);
     BROWSER_RU.hash(&mut hasher);
@@ -218,6 +220,16 @@ pub async fn js() -> impl IntoResponse {
             (header::CACHE_CONTROL, CACHE),
         ],
         APP_JS,
+    )
+}
+
+pub async fn timeline_worker() -> impl IntoResponse {
+    (
+        [
+            (header::CONTENT_TYPE, "text/javascript; charset=utf-8"),
+            (header::CACHE_CONTROL, CACHE),
+        ],
+        TIMELINE_WORKER,
     )
 }
 

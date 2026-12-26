@@ -3807,6 +3807,11 @@
     scheduleCheck();
   }
 
+  window.addEventListener("pagehide", () => {
+    for (const state of pagers.values()) state.request?.abort();
+  });
+  window.addEventListener("pageshow", event => { if (event.persisted) scheduleCheck(); });
+
   // Coalesce scroll/resize events across the document and its scrollports.
   function scheduleCheck() {
     if (checkScheduled) return;
@@ -3819,7 +3824,7 @@
           continue;
         }
         const pane = container.closest(".home-pane__body");
-        if (pane && !pane.getClientRects().length) continue;
+        if (document.hidden || !container.getClientRects().length) continue;
         const bottom = pane ? pane.getBoundingClientRect().bottom : window.innerHeight;
         if (state.sentinel && state.sentinel.getBoundingClientRect().top <= bottom) {
           loadMore(container, state);
@@ -3835,8 +3840,10 @@
     const requestUrl = localPagerUrl(link.href);
     if (!requestUrl) return;
     pager.dataset.loading = "1";
+    state.request = new AbortController();
     try {
       const res = await fetch(requestUrl, {
+        signal: state.request.signal,
         headers: { "X-Requested-With": "fetch", ...viewerHeaders() },
       });
       if (!res.ok) throw new Error(res.statusText);
@@ -3875,6 +3882,9 @@
       scheduleCheck();
     } catch (_err) {
       delete pager.dataset.loading; // let a manual click retry
+    } finally {
+      state.request = null;
+      document.dispatchEvent(new Event("plamenu:feed-ready"));
     }
   }
 
@@ -7092,91 +7102,272 @@
     playNotificationCue();
   }
 
-  function bindLiveNotifications() {
-    const body = document.body;
-    if (
-      !body ||
-      body.dataset.liveNotifications !== "true" ||
-      body.dataset.liveNotificationsBound
-    ) return;
-    body.dataset.liveNotificationsBound = "1";
-    // Browsers only allow audio after a user gesture. Prime the tiny synth on
-    // the first interaction so a later streaming event can play immediately.
-    document.addEventListener("pointerdown", primeNotificationAudio, { once: true });
-    document.addEventListener("keydown", primeNotificationAudio, { once: true });
+  // One Mastodon socket per document. Keep the public wire keys identical to
+  // the server's stream arrays, including list ids which exceed MAX_SAFE_INTEGER.
+  function streamFor(path) {
+    if (path === "/") return "user";
+    if (path === "/notifications") return "user:notification";
+    if (path === "/conversations") return "direct";
+    if (path === "/public") return "public";
+    if (path === "/public?local=true") return "public:local";
+    if (/^\/lists\/\d+$/.test(path)) return "list/" + path.slice(7);
+    if (path.startsWith("/tags/")) {
+      try { return "hashtag/" + decodeURIComponent(path.slice(6)).toLowerCase(); } catch {}
+    }
+    return null;
+  }
 
-    let socket = null;
-    let suspended = false;
-    let retries = 0;
-    let reconnectTimer = null;
-    const connect = () => {
-      if (suspended || !navigator.onLine || socket) return;
-      const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
-      let nextSocket;
-      try {
-        nextSocket = new WebSocket(
-          `${scheme}//${window.location.host}/api/v1/streaming?stream=user:notification`,
-        );
-      } catch (_err) {
-        scheduleReconnect();
-        return;
+  const workerVersion = document.currentScript?.src ? new URL(document.currentScript.src).search : "";
+  function timelineSocket(viewer) {
+    if (!window.SharedWorker) {
+      const url = new URL("/api/v1/streaming", location.href);
+      url.protocol = location.protocol === "https:" ? "wss:" : "ws:";
+      url.searchParams.set("web_viewer", viewer);
+      return new WebSocket(url);
+    }
+    const worker = new SharedWorker("/assets/timeline-worker.js" + workerVersion);
+    const { port } = worker;
+    const connection = {
+      readyState: WebSocket.CONNECTING,
+      send: command => port.postMessage(command),
+      close() {
+        connection.readyState = WebSocket.CLOSED;
+        port.postMessage(null);
+        port.close();
+        worker.onerror = null;
+      },
+    };
+    const failed = () => { connection.close(); connection.onclose?.(); };
+    worker.onerror = port.onmessageerror = failed;
+    port.onmessage = ({ data }) => {
+      if (data.type === "open") {
+        connection.readyState = WebSocket.OPEN;
+        connection.onopen?.();
+      } else if (data.type === "message") connection.onmessage?.(data);
+      else failed();
+    };
+    port.postMessage(viewer);
+    return connection;
+  }
+
+  let liveFeeds;
+  function createLiveFeeds(viewer) {
+    const cues = document.body.dataset.liveNotifications === "true";
+    if (cues) {
+      document.addEventListener("pointerdown", primeNotificationAudio, { once: true });
+      document.addEventListener("keydown", primeNotificationAudio, { once: true });
+    }
+    let socket, reconnect, handshake, retries = 0, suspended = false;
+    let notifyStatus = () => {};
+    // Stay quiet during a normal handshake. Once a connection fails, keep
+    // the warning until the replacement socket actually opens.
+    let interrupted = !navigator.onLine;
+    function report() {
+      notifyStatus(feeds.size && interrupted ? (navigator.onLine ? "retry" : "offline") : null);
+    }
+    const active = new Set();
+    const feeds = new Map();
+    const subscribed = () => !!socket && socket.readyState === WebSocket.OPEN;
+    function send(type, key) {
+      const [stream, value] = key.split("/");
+      socket.send(JSON.stringify({ type, stream, ...(stream === "list" ? {list:value} : {tag:value}) }));
+    }
+    function sync() {
+      if (suspended || document.hidden || !navigator.onLine) return;
+      const wanted = new Set(feeds.keys());
+      // User already carries its owner's notifications and conversations.
+      if (cues) wanted.add("user:notification");
+      if (wanted.has("user")) {
+        wanted.delete("user:notification");
+        wanted.delete("direct");
       }
-      socket = nextSocket;
-      nextSocket.addEventListener("open", () => { retries = 0; });
-      nextSocket.addEventListener("message", (event) => {
-        try {
-          const message = JSON.parse(event.data);
-          if (message.event === "notification") {
-            const note = typeof message.payload === "string" ? JSON.parse(message.payload) : message.payload;
-            showLiveNotification(note);
-          }
-        } catch (_err) {
-          // Ignore protocol noise or an extension event this client does not
-          // understand; the socket remains usable.
+      if (!wanted.size) { disconnect(); return; }
+      if (!socket && !reconnect) connect();
+      if (!subscribed()) return;
+      for (const key of active) {
+        if (wanted.has(key)) continue;
+        send("unsubscribe", key);
+        active.delete(key);
+      }
+      for (const key of wanted) {
+        if (active.has(key)) continue;
+        send("subscribe", key);
+        active.add(key);
+      }
+    }
+
+    // One dirty flag, timer and request per visible stream, irrespective of
+    // burst size. A post arriving during a read always causes a trailing read.
+    function queue(feed, notify = false, delay = 450) {
+      feed.dirty = true;
+      if (notify && !feed.arrived) {
+        feed.arrived = true;
+        if (!canUpdateHome(feed.content())) feed.badge.hidden = false;
+      }
+      if (feed.timer || feed.request || suspended || document.hidden || !navigator.onLine) return;
+      feed.timer = setTimeout(async () => {
+        feed.timer = null;
+        if (!canUpdateHome(feed.content())) {
+          if (feed.arrived && feed.content()?.isConnected) feed.badge.hidden = false;
+          return;
         }
-      });
-      nextSocket.addEventListener("close", () => {
-        // A pagehide deliberately detaches `socket` before closing it. Ignore
-        // that close event (and any stale connection's event) so a frozen
-        // bfcache entry never schedules background work.
-        if (socket !== nextSocket) return;
-        socket = null;
-        scheduleReconnect();
-      });
-      nextSocket.addEventListener("error", () => nextSocket.close());
-    };
-    const scheduleReconnect = () => {
-      if (suspended || reconnectTimer) return;
-      const delay = Math.min(30000, 1000 * 2 ** Math.min(retries, 5));
-      retries += 1;
-      reconnectTimer = setTimeout(() => {
-        reconnectTimer = null;
-        connect();
+        const request = new AbortController();
+        feed.request = request;
+        feed.dirty = false;
+        const deadline = setTimeout(() => request.abort(), 20000);
+        let ok = false;
+        try { ok = await feed.update(request.signal); }
+        finally {
+          clearTimeout(deadline);
+          if (feed.request === request) {
+            feed.request = null;
+            if (!ok) queue(feed, false, 5000);
+            else if (feed.dirty) queue(feed);
+            else { feed.arrived = false; feed.badge.hidden = true; }
+          }
+        }
       }, delay);
-    };
-    const suspend = () => {
-      suspended = true;
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-      const active = socket;
+    }
+    function cancel(feed) {
+      clearTimeout(feed.timer);
+      feed.timer = null;
+      feed.request?.abort();
+      feed.request = null;
+    }
+    function receive(event) {
+      let data;
+      try { data = JSON.parse(event.data); } catch { return; }
+      if (!Array.isArray(data?.stream)) return;
+      let key = data.stream.join("/");
+      if (!active.has(key)) return;
+      if (data.event === "notification") {
+        key = "user:notification";
+        if (cues) {
+          try { showLiveNotification(JSON.parse(data.payload)); } catch {}
+        }
+      } else if (data.event === "conversation") {
+        key = "direct";
+      } else if (!["update", "status.update", "delete"].includes(data.event)) return;
+      const feed = feeds.get(key);
+      if (!feed) return;
+      const content = feed.content();
+      // A changed card can sit below the 20-row head after pagination.
+      // Reconcile it on the next safe refresh even if that head is unchanged.
+      if (content && ["delete", "status.update"].includes(data.event) &&
+          /^\d+$/.test(data.payload) && content.querySelector('article[id$="post-' + data.payload + '"]')) {
+        content.dataset.reconcile = "1";
+      }
+      queue(feed, true);
+    }
+    function retry() {
+      if (suspended || document.hidden || reconnect) return;
+      interrupted = true;
+      report();
+      const delay = Math.min(30000, 1000 * 2 ** Math.min(retries++, 5));
+      reconnect = setTimeout(() => { reconnect = null; sync(); }, delay + Math.random() * 400);
+    }
+    function connect() {
+      let next;
+      try { next = timelineSocket(viewer); } catch { retry(); return; }
+      socket = next;
+      handshake = setTimeout(() => { disconnect(); retry(); }, 15000);
+      next.onopen = () => {
+        if (socket !== next) return;
+        clearTimeout(handshake);
+        retries = 0;
+        sync();
+        interrupted = false;
+        report();
+        // LISTEN/NOTIFY has no replay. Cover the handshake and reconnect
+        // gap using the same conditional read as a normal arrival.
+        for (const feed of feeds.values()) {
+          if (feed.subscribed || feed.content()?.dataset.liveHead) queue(feed);
+          feed.subscribed = true;
+        }
+      };
+      next.onmessage = event => { if (socket === next) receive(event); };
+      next.onclose = () => {
+        if (socket !== next) return;
+        clearTimeout(handshake);
+        active.clear();
+        socket = null;
+        retry();
+      };
+      next.onerror = () => next.close();
+    }
+    function disconnect() {
+      clearTimeout(handshake);
+      clearTimeout(reconnect);
+      reconnect = null;
+      active.clear();
+      const previous = socket;
       socket = null;
-      // Open WebSockets can make a page ineligible for the browser's
-      // back/forward cache. Close before navigation; the identity guard in the
-      // close listener keeps this intentional shutdown from reconnecting.
-      if (active) active.close();
-    };
-    const resume = () => {
+      previous?.close();
+    }
+    function suspend() {
+      suspended = true;
+      // Keep the frozen toolbar's geometry unchanged during navigation.
+      if (!document.hidden && !navigator.onLine) { interrupted = true; report(); }
+      disconnect();
+      for (const feed of feeds.values()) cancel(feed);
+    }
+    function resume() {
+      if (document.hidden) return;
+      if (!navigator.onLine) { suspend(); return; }
       suspended = false;
-      connect();
-    };
-    window.addEventListener("online", () => {
-      if (reconnectTimer) clearTimeout(reconnectTimer);
-      reconnectTimer = null;
-      connect();
-    });
+      report();
+      sync();
+    }
+    // Release the connection before freezing. No unload handler, saved
+    // offsets, history replay or rebuilding the page on Back.
     window.addEventListener("pagehide", suspend);
     window.addEventListener("pageshow", resume);
-    connect();
+    window.addEventListener("offline", suspend);
+    window.addEventListener("online", resume);
+    document.addEventListener("visibilitychange", () => document.hidden ? suspend() : resume());
+    function wake() {
+      if (suspended) return;
+      for (const feed of feeds.values()) {
+        if (feed.dirty && !feed.timer && !feed.request && canUpdateHome(feed.content())) queue(feed, false, 150);
+      }
+    }
+    for (const name of ["scroll", "focusout", "toggle", "pause", "selectionchange", "close", "plamenu:feed-ready"]) {
+      document.addEventListener(name, wake, { capture: true, passive: true });
+    }
+    sync();
+    return {
+      watch(views, status = () => {}) {
+        notifyStatus = status;
+        const wanted = new Map(views.map(view => [streamFor(view.path), view]).filter(([key]) => key));
+        for (const [key, feed] of feeds) {
+          if (wanted.get(key) === feed.view) continue;
+          cancel(feed);
+          feed.badge.remove();
+          feeds.delete(key);
+        }
+        for (const [key, view] of wanted) {
+          if (feeds.has(key)) continue;
+          const label = window.plamenuText("browser-columns-new");
+          const badge = columnButton(label, "↑ " + label, () => {
+            if (view.scroller) view.scroller.scrollTop = 0;
+            else window.scrollTo(0, 0);
+            queue(feeds.get(key), false, 0);
+          });
+          badge.className = "feed-updates";
+          badge.hidden = true;
+          if (view.element) view.element.querySelector("header > a").after(badge);
+          else document.querySelector(".app-main").append(badge);
+          const feed = { view, badge, subscribed: subscribed(), content:view.content, update:view.update };
+          feeds.set(key, feed);
+          if (subscribed() && view.content()) queue(feed);
+        }
+        sync();
+        report();
+      },
+      fallback() {
+        if (!subscribed()) for (const feed of feeds.values()) queue(feed, false, 0);
+      },
+    };
   }
 
   function bindFileLimits(root) {
@@ -8305,6 +8496,9 @@
       const url=new URL(link.href);
       let player=musicDock || document.querySelector('.music-player-page:has(audio.music-player-audio)');
       if(!player || !musicNavigationUrl(url)) return;
+      // A docked player can navigate the music catalogue in place, but
+      // replacing an infinite feed here would discard its native history entry.
+      if (document.querySelector(".home-columns, main .feed[data-paged]")) return;
       if(!musicDock) player=dockMusicPlayer(player);
       event.preventDefault();
       if(url.pathname==='/music/player' && !url.searchParams.size){restoreMusicDock();setMusicQueue(player,!player.classList.contains('music-dock--expanded'));return;}
@@ -8321,12 +8515,15 @@
   // ---- Optional, per-account home columns --------------------------------
   // Import only the same signed-in viewer's server-rendered content. Keep IDs
   // local to each copy of a post (including ALT popovers and form labels).
-  async function columnPage(path, signal, submission) {
+  async function columnPage(path, signal, submission, revision) {
+    const headers = viewerHeaders();
+    if (revision) headers["X-Plamenu-Head"] = revision;
     const response = await fetch(path, {
-      signal, cache: "no-store", headers: viewerHeaders(),
+      signal, cache: "no-store", headers,
       ...(submission ? {method: "POST", body: submission, redirect: "follow", mode: "same-origin"} : {redirect: "error"}),
     });
     if (!response.ok) throw Object.assign(new Error(response.statusText), {status:response.status});
+    if (revision && response.status === 204) return null;
     const content = columnContent(await response.text());
     if (submission) {
       const url = new URL(response.url);
@@ -8375,6 +8572,7 @@
   function homeRevision(content) {
     const rows = [...content.querySelectorAll("article.status[id], .conversation, .results .account-card, [data-search-hit]")];
     return JSON.stringify([
+      content.dataset.liveHead,
       content.querySelector(":scope > [data-search-revision]")?.dataset.searchRevision,
       content.querySelector(".notifications")?.dataset.activityHead,
       content.querySelector("[data-announcements-banner]")?.dataset.announcementsBanner,
@@ -8396,7 +8594,7 @@
   // Only refresh an idle view at its leading edge. Check again after the
   // request, since the reader may have scrolled or started playing something.
   function canUpdateHome(content) {
-    if (!content?.isConnected || document.hidden || !navigator.onLine ||
+    if (!content?.isConnected || !content.getClientRects().length || document.hidden || !navigator.onLine ||
         document.querySelector("dialog[open], [data-drawer][open]")) return false;
     const pane = content.closest(".home-pane__body");
     if (pane ? !pane.getClientRects().length || pane.scrollTop > 0 : window.scrollY > 0) return false;
@@ -8417,27 +8615,76 @@
   // Share identical requests for this viewer within one round. Distinct
   // saved IDs need their own fresh authorization even if their text matches.
   const refreshRounds = new WeakMap();
-  async function readHomeUpdate(url, signal) {
-    if (!String(url).startsWith("/search")) return columnPage(url, signal);
+  async function readHomeUpdate(url, signal, content) {
+    if (!String(url).startsWith("/search")) {
+      // Bound the live prefix while leaving the pager and all loaded rows
+      // untouched as long as the reader is away from the leading edge.
+      const revision = content.dataset.reconcile || content.dataset.arrivals >= 40 ? null : content.dataset.liveHead;
+      return columnPage(url, signal, null, revision);
+    }
     if (!refreshRounds.has(signal)) refreshRounds.set(signal, new Map());
     const pages = refreshRounds.get(signal);
     if (!pages.has(url)) pages.set(url, columnPage(url, signal));
     return (await pages.get(url)).cloneNode(true);
   }
 
+  function replaceTimeline(content, fresh) {
+    content.dataset.liveHead = fresh.dataset.liveHead || "";
+    delete content.dataset.arrivals;
+    delete content.dataset.reconcile;
+    content.replaceChildren(...fresh.childNodes);
+    homeRevisions.set(content, homeRevision(content));
+    enhance(content);
+    watchPager(content);
+  }
+
   async function updateHomeView(content, url, signal, apply, unavailable) {
-    if (!canUpdateHome(content)) return;
+    if (!canUpdateHome(content)) return false;
     const first = content.firstElementChild;
     try {
-      const fresh = await readHomeUpdate(url, signal);
-      if (signal.aborted || first !== content.firstElementChild || !canUpdateHome(content)) return;
-      // Keep a complete page through a temporary outage. The next round
-      // retries the same local read, including all its constraints.
-      if (!fresh.hasAttribute("data-incomplete") && homeRevision(fresh) !== homeRevisions.get(content)) apply(fresh);
+      const fresh = await readHomeUpdate(url, signal, content);
+      if (signal.aborted || first !== content.firstElementChild || !canUpdateHome(content)) return false;
+      if (!fresh) return true;
+      if (fresh.hasAttribute("data-incomplete")) return false;
+      if (fresh.hasAttribute("data-prepend")) {
+        const feed = content.querySelector(".feed");
+        const incoming = fresh.querySelector(".feed");
+        if (!feed || !incoming) return false;
+        if (content.closest(".home-pane")) prepareColumn(incoming);
+        content.dataset.liveHead = fresh.dataset.liveHead;
+        content.dataset.arrivals = Number(content.dataset.arrivals || 0) + incoming.childElementCount;
+        const rows = [...incoming.children];
+        feed.prepend(...rows);
+        rows.forEach(enhance);
+      } else if (content.dataset.reconcile || content.dataset.arrivals || homeRevision(fresh) !== homeRevisions.get(content)) {
+        apply(fresh);
+      }
+      return true;
     } catch (error) {
-      if (!signal.aborted && [401,403,404,410].includes(error.status) &&
-          first === content.firstElementChild && canUpdateHome(content)) unavailable?.();
+      if (!signal.aborted && [401,403,404,409,410].includes(error.status)) {
+        if (first === content.firstElementChild && canUpdateHome(content)) unavailable?.();
+        return true;
+      }
+      return false;
     }
+  }
+
+  function singleFeed(content, path) {
+    const url = location.pathname + location.search;
+    homeRevisions.set(content, homeRevision(content));
+    return {path, content: () => content, update: signal =>
+      updateHomeView(content, url, signal, fresh => replaceTimeline(content, fresh))};
+  }
+
+  function columnIcon(path) {
+    const names = {
+      "/":"home", "/compose":"compose", "/notifications":"bell", "/search":"search",
+      "/conversations":"messages", "/public":"vis-public", "/public?local=true":"vis-local",
+      "/bookmarks":"bookmark", "/favourites":"favourite", columns:"columns", refresh:"refresh",
+    };
+    const name = names[path] || (path.startsWith("/lists/") ? "list" : path.startsWith("/tags/") ?
+      "hashtag" : path.startsWith("/search?") ? "search" : "group");
+    return document.querySelector("[data-column-icons]").content.querySelector('[data-symbol="' + name + '"] svg').cloneNode(true);
   }
 
   // Music navigation replaces main in place while keeping the sidebar alive.
@@ -8446,7 +8693,22 @@
     unbindHome?.();
     const settings = root.querySelector(".home-layout");
     const viewer = document.body.dataset.viewer;
-    if (!settings || !viewer || !window.ResizeObserver || !window.HTMLDialogElement ||
+    if (!viewer || !liveFeeds) return;
+    const key = "plamenu.home-columns.v1." + viewer;
+    let saved;
+    try { saved = JSON.parse(localStorage.getItem(key)); } catch {}
+    if (!settings) {
+      const content = root.querySelector("section.column[data-live-head]");
+      const path = location.pathname === "/public" && ["1","true"].includes(new URLSearchParams(location.search).get("local"))
+        ? "/public?local=true" : location.pathname;
+      if (saved?.live && content?.dataset.liveHead && streamFor(path)) {
+        liveFeeds.watch([singleFeed(content, path)]);
+        const fallback = setInterval(liveFeeds.fallback, 30000);
+        unbindHome = () => { clearInterval(fallback); liveFeeds.watch([]); unbindHome = null; };
+      }
+      return;
+    }
+    if (!window.ResizeObserver || !window.HTMLDialogElement ||
         !window.plamenuText || !CSS.supports("selector(:has(*))")) return;
     const dialog = settings.querySelector("dialog");
     const labels = dialog.dataset;
@@ -8455,18 +8717,24 @@
     const add = form.querySelector("[data-add]");
     const list = form.querySelector("ol");
     const alert = form.querySelector("[role=alert]");
-    const key = "plamenu.home-columns.v1." + viewer;
+    const tag = form.querySelector("[data-tag]");
+    const addTag = form.querySelector("[data-add-tag]");
+    const text = key => window.plamenuText(`browser-columns-${key}`);
     // At 16px/rem a 5120px display fits twelve 23rem tracks plus the
     // sidebar, shell padding, scrollbars and gaps.
     const limit = 12;
     const views = new Map([...select.options].map(option => [option.value, option.text]));
     views.set("/", labels.home);
-    const isDirectoryView = path => /^\/search\?saved=\d+&home=1$/.test(path) || /^\/(?:lists\/\d+|[@!][^/\\?#\s]+)$/.test(path);
+    const tagName = /^[\p{L}\p{N}_][\p{L}\p{M}\p{N}_]{0,99}$/u;
+    function isTag(path) {
+      try { return path.startsWith("/tags/") && tagName.test(decodeURIComponent(path.slice(6))); }
+      catch { return false; }
+    }
+    const isDirectoryView = path => isTag(path) || /^\/search\?saved=\d+&home=1$/.test(path) || /^\/(?:lists\/\d+|[@!][^/\\?#\s]+)$/.test(path);
     let enabled = false;
     let live = false;
     let paths = ["/", "/compose", "/notifications"];
     try {
-      const saved = JSON.parse(localStorage.getItem(key));
       live = saved?.live === true;
       if (Array.isArray(saved?.columns)) {
         // Older beta layouts could move or remove Home. Repair those at load.
@@ -8485,7 +8753,8 @@
     if (dialog.hidePopover && dialog.matches(":popover-open")) dialog.hidePopover();
     dialog.removeAttribute("popover");
     const layout = form.querySelector(".home-layout__columns");
-    layout.hidden = layout.disabled = false;
+    const liveSettings = form.querySelector(".home-layout__live");
+    liveSettings.hidden = liveSettings.disabled = layout.hidden = layout.disabled = false;
     const filters = [...form.querySelectorAll(".home-filters input")];
     const clearLink = form.querySelector("[data-clear-filters]");
     const clear = columnButton(clearLink.textContent, clearLink.textContent, () => {
@@ -8508,7 +8777,7 @@
           const fixed = document.createElement("small");
           fixed.className = "muted";
           fixed.textContent = labels.fixed;
-          row.append(name, fixed);
+          row.append(columnIcon(path), name, fixed);
           list.append(row);
           return;
         }
@@ -8521,7 +8790,7 @@
         const down = columnButton(labels.down, "↓", () => move(1));
         up.disabled = index === 1;
         down.disabled = index === draft.length - 1;
-        row.append(name, up, down, columnButton(labels.remove, "×", () => move(0)));
+        row.append(columnIcon(path), name, up, down, columnButton(labels.remove, "×", () => move(0)));
         for (const control of row.querySelectorAll("button")) {
           control.setAttribute("aria-label", control.title + " · " + name.textContent);
         }
@@ -8537,6 +8806,7 @@
       if (!select.selectedOptions[0] || select.selectedOptions[0].disabled) {
         select.selectedIndex = [...select.options].findIndex(option => !option.disabled);
       }
+      tag.disabled = addTag.disabled = draft.length >= limit;
       add.disabled = select.disabled = draft.length >= limit || select.selectedIndex < 0;
       form.querySelector("[data-read]").hidden = !draft.includes("/notifications");
     }
@@ -8577,22 +8847,25 @@
     }
 
     function openSettings(event) {
-      const drawer = event.currentTarget.closest("[data-drawer]");
+      const drawer = event?.currentTarget.closest("[data-drawer]");
       if (drawer) {
         drawer.open = false;
         drawer.querySelector("summary").focus();
       }
-      event.preventDefault();
+      event?.preventDefault();
       filters.forEach(input => { input.checked = input.defaultChecked; });
       updateClear();
       draft = paths.slice();
       form.elements.enabled.checked = enabled;
       form.elements.live.checked = live;
+      tag.value = "";
+      liveChosen = typeof saved?.live === "boolean";
       alert.textContent = "";
       renderChoices();
       dialog.showModal();
       select.querySelectorAll("optgroup").forEach(group => loadChoices(group, group.dataset.directory));
     }
+    let liveChosen;
     const launchers = document.querySelectorAll(".home-settings");
     function markFilters() {
       const active = filters.some(input => input.defaultChecked);
@@ -8613,10 +8886,31 @@
     cancel.removeAttribute("popovertarget");
     cancel.addEventListener("click", () => dialog.close());
     dialog.addEventListener("close", () => saving?.abort());
-    add.addEventListener("click", () => {
-      draft.push(select.value);
+    form.elements.live.addEventListener("change", () => { liveChosen = true; });
+    form.elements.enabled.addEventListener("change", () => {
+      if (!liveChosen) form.elements.live.checked = form.elements.enabled.checked;
+    });
+    function addView(path) {
+      if (!draft.includes(path) && draft.length < limit) draft.push(path);
+      if (!form.elements.enabled.checked && !liveChosen) form.elements.live.checked = true;
       form.elements.enabled.checked = true;
-      renderChoices(draft.length - 1);
+      renderChoices(draft.indexOf(path));
+    }
+    add.addEventListener("click", () => addView(select.value));
+    addTag.addEventListener("click", () => {
+      const name = tag.value.trim().replace(/^#/, "").toLowerCase();
+      if (!tagName.test(name)) {
+        alert.textContent = text("invalid-tag");
+        tag.focus();
+        return;
+      }
+      const path = "/tags/" + encodeURIComponent(name);
+      views.set(path, "#" + name);
+      tag.value = alert.textContent = "";
+      addView(path);
+    });
+    tag.addEventListener("keydown", event => {
+      if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); addTag.click(); }
     });
     form.addEventListener("submit", async event => {
       event.preventDefault();
@@ -8633,13 +8927,17 @@
       saving = request;
       const submit = form.querySelector("button[type=submit]");
       const group = form.querySelector(".home-filters");
-      submit.disabled = group.disabled = layout.disabled = true;
+      submit.disabled = group.disabled = liveSettings.disabled = layout.disabled = true;
       alert.textContent = "";
       try {
         const content = filtering ? await columnPage(url, request.signal) : null;
         if (request.signal.aborted || !dialog.open || !settings.isConnected) return;
         if (changed || autoUpdate !== live) {
-          try { localStorage.setItem(key, JSON.stringify({ enabled: next, live: autoUpdate, columns })); }
+          try {
+            const config = { enabled: next, live: autoUpdate, columns };
+            localStorage.setItem(key, JSON.stringify(config));
+            saved = config;
+          }
           catch { alert.textContent = labels.storage; return; }
         }
         stopUpdates();
@@ -8648,7 +8946,7 @@
           filters.forEach(input => { input.defaultChecked = input.checked; });
           markFilters();
           panes.get("/")?.setHomeUrl(url.pathname + url.search);
-          replaceHome(content);
+          replaceTimeline(home, content);
           if (grid.hidden) window.scrollTo(0, 0);
           else home.parentElement.scrollTop = 0;
         }
@@ -8656,13 +8954,13 @@
         enabled = next;
         paths = draft;
         dialog.close();
-        if (changed) arrange();
+        if (changed) { selected = "/"; arrange(); }
         startUpdates();
       } catch {
         if (!request.signal.aborted) alert.textContent = labels.error;
       } finally {
         saving = null;
-        submit.disabled = group.disabled = layout.disabled = false;
+        submit.disabled = group.disabled = liveSettings.disabled = layout.disabled = false;
       }
     });
 
@@ -8688,50 +8986,73 @@
       });
     }
     const panes = new Map();
+    const tools = document.createElement("div");
+    tools.className = "column-tools";
+    const switcher = document.createElement("div");
+    switcher.className = "column-switcher";
+    switcher.setAttribute("role", "group");
+    switcher.setAttribute("aria-label", text("manage"));
+    const manage = columnButton(text("manage"), text("manage"), openSettings);
+    manage.prepend(columnIcon("columns"));
+    const status = document.createElement("span");
+    status.className = "column-status";
+    status.setAttribute("role", "status");
+    tools.append(switcher, status, manage);
+    let selected = "/";
+    function report(issue) {
+      const message = !live ? text("paused") : issue ? text(issue) : "";
+      if (status.textContent !== message) status.textContent = message;
+    }
+    let single;
+    function subscribeViews() {
+      if (!live) { liveFeeds.watch([], report); return; }
+      if (grid.hidden) {
+        single ||= singleFeed(home, "/");
+        liveFeeds.watch([single], report);
+      } else {
+        liveFeeds.watch([...panes.values()].filter(pane => !pane.element.hidden), report);
+      }
+    }
     if (live || enabled) homeRevisions.set(home, homeRevision(home));
 
     let timer;
     let updating;
     function stopUpdates() {
       clearInterval(timer);
+      liveFeeds.watch([]);
+      single = null;
       updating?.abort();
       updating = null;
     }
-    function replaceHome(fresh) {
-      home.replaceChildren(...fresh.childNodes);
-      homeRevisions.set(home, homeRevision(home));
-      enhance(home);
-      watchPager(home);
-    }
     function startUpdates() {
+      subscribeViews();
       if (!live) return;
       if (!homeRevisions.has(home)) homeRevisions.set(home, homeRevision(home));
       timer = setInterval(async () => {
-        if (document.hidden || updating) return;
+        if (document.hidden || updating || !navigator.onLine) return;
+        liveFeeds.fallback();
+        if (grid.hidden) return;
+        const visible = [...panes.values()].filter(pane => !pane.element.hidden && pane.path !== "/compose" && !streamFor(pane.path));
+        if (!visible.length) return;
         const request = new AbortController();
         updating = request;
         // A slow view must not stall the others or overlap the next round.
         const deadline = setTimeout(() => request.abort(), 25000);
         try {
-          if (!grid.hidden) {
-            const visible = [...panes.values()].filter(pane => !pane.element.hidden);
-            const search = visible.filter(pane => pane.element.querySelector("[data-search-page]"));
-            const others = visible.filter(pane => !search.includes(pane));
-            const refreshSearch = async slot => {
-              for (let i = slot; i < search.length; i += 2) {
-                if (request.signal.aborted || document.hidden) return;
-                // Limit a layout to two simultaneous searches, even when
-                // many slow columns are visible on a wide desktop.
-                await new Promise(done => setTimeout(done, 300 + slot * 220 + Math.random() * 230));
-                if (!request.signal.aborted && !search[i].element.hidden && !document.hidden) {
-                  await search[i].update(request.signal);
-                }
+          const search = visible.filter(pane => pane.element.querySelector("[data-search-page]"));
+          const others = visible.filter(pane => !search.includes(pane));
+          const refreshSearch = async slot => {
+            for (let i = slot; i < search.length; i += 2) {
+              if (request.signal.aborted || document.hidden) return;
+              // Limit a layout to two simultaneous searches, even when
+              // many slow columns are visible on a wide desktop.
+              await new Promise(done => setTimeout(done, 300 + slot * 220 + Math.random() * 230));
+              if (!request.signal.aborted && !search[i].element.hidden && !document.hidden) {
+                await search[i].update(request.signal);
               }
-            };
-            await Promise.all([...others.map(pane => pane.update(request.signal)), refreshSearch(0), refreshSearch(1)]);
-          } else {
-            await updateHomeView(home, location.pathname + location.search, request.signal, replaceHome);
-          }
+            }
+          };
+          await Promise.all([...others.map(pane => pane.update(request.signal)), refreshSearch(0), refreshSearch(1)]);
         } finally {
           clearTimeout(deadline);
           if (updating === request) updating = null;
@@ -8750,26 +9071,36 @@
         - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight) - parseFloat(style.columnGap);
       const gap = parseFloat(getComputedStyle(grid).columnGap);
       const minimum = 23 * parseFloat(getComputedStyle(document.documentElement).fontSize);
-      const slots = Math.min(paths.length, Math.floor((available + gap) / (minimum + gap)));
+      const slots = Math.max(1, Math.min(paths.length, Math.floor((available + gap) / (minimum + gap))));
+      // Keep Home on the left when possible. A view beyond the available
+      // slots takes the last one, leaving other scrollports and drafts intact.
+      const showing = paths.slice(0, slots);
+      if (!showing.includes(selected)) showing[slots - 1] = selected;
+      switcher.hidden = slots >= paths.length;
+      [...switcher.children].forEach((button, index) => {
+        button.setAttribute("aria-pressed", String(showing.includes(paths[index])));
+      });
       // A single view belongs in the document scrollport, with the same
       // gutters and mobile tab-bar clearance as any other timeline.
-      const single = slots < 2;
+      const single = slots === 1 && selected === "/";
       if (single && !grid.hidden) {
-        const scroll = home.parentElement.scrollTop;
+        const scroll = home.parentElement === main ? 0 : home.parentElement.scrollTop;
         main.append(home);
         grid.hidden = true;
         window.scrollTo(0, scroll);
       }
+      home.hidden = !showing.includes("/");
       const entering = !single && grid.hidden;
       const scroll = entering ? window.scrollY : 0;
       grid.hidden = single;
-      paths.forEach((path, index) => {
+      paths.forEach(path => {
         const pane = panes.get(path);
-        pane.element.hidden = single || index >= slots;
+        pane.element.hidden = single || !showing.includes(path);
         if (!pane.element.hidden) pane.start();
         else pane.element.querySelectorAll("audio,video").forEach(media => media.pause());
       });
-      if (entering) home.parentElement.scrollTop = scroll;
+      if (entering && !home.hidden) home.parentElement.scrollTop = scroll;
+      subscribeViews();
       scheduleCheck();
     }
     // Moving Home between scrollports changes the document height. Defer
@@ -8778,6 +9109,8 @@
     function arrange() {
       if (!enabled || paths.length === 1) {
         observer.disconnect();
+        tools.remove();
+        home.hidden = false;
         const scroll = grid.hidden ? window.scrollY : home.parentElement.scrollTop;
         if (home.parentElement !== main) main.append(home);
         grid.hidden = true;
@@ -8796,6 +9129,17 @@
       }
       grid.style.maxInlineSize = "calc(" + paths.length + " * (var(--measure) + var(--space-3)))";
       if (!grid.isConnected) main.append(grid);
+      settings.after(tools);
+      switcher.replaceChildren();
+      for (const path of paths) {
+        const name = views.get(path);
+        const button = columnButton(name, name, () => {
+          selected = path;
+          fit();
+          if (!grid.hidden) panes.get(path).scroller.focus({preventScroll:true});
+        });
+        switcher.append(button);
+      }
       for (const path of paths) {
         if (!panes.has(path)) panes.set(path, homePane(path, views, labels, home, openSearch));
         grid.append(panes.get(path).element);
@@ -8813,7 +9157,10 @@
       event.preventDefault();
       composer.load(link.dataset.replyTo ? "/compose?reply=" + link.dataset.replyTo : link.getAttribute("href"));
     });
+    const cancelReads = () => updating?.abort();
+    window.addEventListener("pagehide", cancelReads);
     unbindHome = () => {
+      window.removeEventListener("pagehide", cancelReads);
       stopUpdates();
       observer.disconnect();
       saving?.abort();
@@ -8862,13 +9209,17 @@
       : columnButton(labels.exit, labels.exit, () => load(path));
     if (pinned) exit.setAttribute("aria-label", exit.title);
     exit.hidden = true;
-    header.append(link, refresh);
+    refresh.replaceChildren(columnIcon("refresh"));
+    header.append(columnIcon(path), link, refresh);
     if (composer || pinned) header.append(exit);
     element.append(header, message, body);
 
     function show(content, url) {
       // Keep one Home section across layout changes, including after refresh.
       if (path === "/" && content !== home) {
+        home.dataset.liveHead = content.dataset.liveHead || "";
+        delete home.dataset.arrivals;
+        delete home.dataset.reconcile;
         home.replaceChildren(...content.childNodes);
         content = home;
         homeRevisions.delete(home);
@@ -8889,6 +9240,7 @@
         saved.remove();
       }
       // The pane header replaces the standalone heading or public scope switch.
+      if (path.startsWith("/tags/")) content.querySelector(".tag-title")?.remove();
       if (path.startsWith("/public")) content.querySelector(":scope > nav.nav-select")?.remove();
       const heading = content.querySelector(":scope > h1, :scope > .inbox-heading > h1");
       link.textContent = composer && heading ? heading.textContent : title;
@@ -8960,6 +9312,7 @@
         if (pending === request) {
           pending = null;
           body.inert = false;
+          document.dispatchEvent(new Event("plamenu:feed-ready"));
         }
       }
     }
@@ -9079,9 +9432,9 @@
       } else load(path);
     }
     async function update(signal) {
-      if (composer || pending || !started) return;
+      if (composer || pending || !started) return false;
       const content = body.firstElementChild;
-      await updateHomeView(content, current, signal, fresh => {
+      return updateHomeView(content, current, signal, fresh => {
         if (pending || content !== body.firstElementChild) return;
         if (content.matches("[data-search-page]")) {
           // A full chronological page loses its last rows on a new
@@ -9113,7 +9466,7 @@
       link.href = url;
       message.textContent = "";
     }
-    return { element, start, load, keepDraft, update, setHomeUrl };
+    return { path, element, scroller: body, content: () => body.firstElementChild, start, load, keepDraft, update, setHomeUrl };
   }
 
   // ---- Wiring -----------------------------------------------------------
@@ -9215,7 +9568,6 @@
     bindWebauthn(root);
     bindPush(root);
     bindRemoteHistory(root);
-    bindLiveNotifications();
     bindLiveSchedules(root);
     refreshTimes(root);
   }
@@ -9232,6 +9584,7 @@
     registerAppWorker();
     bindNavigation();
     bindInboxState();
+    if (document.body.dataset.viewer) liveFeeds = createLiveFeeds(document.body.dataset.viewer);
     bindMusicWorkspace();
     bindHomeColumns(document);
     enhance(document);
